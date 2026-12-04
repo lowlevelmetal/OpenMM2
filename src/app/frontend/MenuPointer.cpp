@@ -47,10 +47,11 @@ void drawMenuPointer(Frontend& fe, ui::UiFrame& f) { drawMenuPointer(fe.ctx, f);
 // OpenMM2 (not in MM2, whose menus read no gamepad): a gamepad's left stick
 // moves the pointer, faster the further it is pushed (squared, for fine
 // aim), at most 1.2 screen heights a second; the hovered item takes the
-// focus as under the mouse, so A presses it.
-void stickPointer(Context& ctx, double dt) {
+// focus as under the mouse, so A presses it. Off (the default), the stick
+// steps the focus as the D-pad does (ui::NavReader).
+bool stickPointer(Context& ctx, double dt) {
     if (!tweakOn(ctx.settings.ini, "GamepadMenus"))
-        return;
+        return false;
     constexpr float kDeadZone = 0.2f;
     constexpr float kSpeed = 1.2f; // screen heights per second at full tilt
     Vec2 stick{};
@@ -62,11 +63,12 @@ void stickPointer(Context& ctx, double dt) {
     }
     const float mag = std::sqrt(stick.x * stick.x + stick.y * stick.y);
     if (mag <= kDeadZone)
-        return;
+        return true;
     const float t = std::min((mag - kDeadZone) / (1.0f - kDeadZone), 1.0f);
     const float height = static_cast<float>(ctx.device().outputExtent().height);
     const float step = t * t * kSpeed * height * static_cast<float>(dt) / mag;
     ctx.input.moveMouse(ctx.window(), {stick.x * step, stick.y * step});
+    return true;
 }
 
 } // namespace mm2::app::frontend

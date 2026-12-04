@@ -55,7 +55,11 @@ struct NavInput {
 // layer reports only the initial key press).
 class NavReader {
 public:
-    NavInput read(const platform::Input& input, const render::UiLayout& layout, double dt);
+    // `stickSteps`: a gamepad's left stick pushed past half way steps the
+    // focus as the D-pad does (OpenMM2 extra; off while [Tweaks]
+    // GamepadMenus makes the stick move the pointer instead).
+    NavInput read(const platform::Input& input, const render::UiLayout& layout, double dt,
+                  bool stickSteps = true);
 
 private:
     struct Repeat {

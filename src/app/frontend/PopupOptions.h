@@ -111,8 +111,9 @@ std::vector<int> keyMapSlots(controls::Controller c);
 // window (MenuPointer.cpp).
 void drawMenuPointer(Context& ctx, ui::UiFrame& f);
 // The left stick moves the menu pointer (MenuPointer.cpp); call before
-// reading the menus' input.
-void stickPointer(Context& ctx, double dt);
+// reading the menus' input. True while it does ([Tweaks] GamepadMenus on),
+// when the menus do not step the focus with the stick (ui::NavReader).
+bool stickPointer(Context& ctx, double dt);
 
 // What the race does when the OPTIONS pages change something.
 struct PopupOptionsHost {

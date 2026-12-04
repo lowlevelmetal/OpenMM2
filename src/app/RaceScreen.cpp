@@ -4393,8 +4393,8 @@ private:
         if (!m_popupSounds)
             m_popupSounds = std::make_unique<frontend::PopupSounds>(ctx);
         const render::UiLayout layout = render::computeUiLayout(ctx.device().outputExtent(), ctx.display.uiScale);
-        frontend::stickPointer(ctx, dt); // OpenMM2: the gamepad's pointer
-        ui::NavInput nav = m_nav.read(ctx.input, layout, dt);
+        const bool stickPoints = frontend::stickPointer(ctx, dt); // OpenMM2: the gamepad's pointer
+        ui::NavInput nav = m_nav.read(ctx.input, layout, dt, !stickPoints);
         // OpenMM2: Start, which opened the main menu, closes it as Escape
         // does (in the menus it otherwise presses the focused item).
         if (m_popup == Popup::Main && startPressed(ctx)) {

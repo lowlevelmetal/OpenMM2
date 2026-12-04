@@ -276,7 +276,7 @@ inline constexpr std::array kTweaks{
     // mouse): Start opens and closes the race's menu, as Escape does, and
     // Back the enhancements panel, each only while no control is bound to it
     // (RaceScreen::padMenuPressed); the left stick moves the pointer
-    // (frontend::stickPointer).
+    // (frontend::stickPointer) instead of stepping the focus.
     control("GamepadMenus", "CAMERA", "Gamepad menus",
             "Start opens and closes the race menu and Back this panel (unless a control is bound to them); "
             "the left stick moves the menu pointer.",
