@@ -105,6 +105,14 @@ endforeach()
 # audio/SynthReverb follows OpenMPT's Waves Reverb emulation (BSD-3-Clause).
 install(FILES "${OPENMM2_PACKAGING_DIR}/licenses/openmpt.txt" DESTINATION "${OPENMM2_INSTALL_LICENSEDIR}"
         COMPONENT app)
+# A MinGW-w64 build links the MinGW-w64 runtime (winpthreads among it) into
+# the programs: the notices it asks binaries to carry (upstream's
+# COPYING.MinGW-w64-runtime.txt). GCC's own runtime needs none (the GCC
+# Runtime Library Exception); MSVC builds ship Microsoft's runtime DLLs.
+if(MINGW)
+    install(FILES "${OPENMM2_PACKAGING_DIR}/licenses/mingw-w64-runtime.txt"
+            DESTINATION "${OPENMM2_INSTALL_LICENSEDIR}" COMPONENT app)
+endif()
 
 # --- Linux desktop integration ---------------------------------------------
 if(UNIX AND NOT APPLE)
