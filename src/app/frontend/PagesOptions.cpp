@@ -139,10 +139,22 @@ const std::uint32_t kBad = rgba(255, 110, 100);   // not found
 ui::FontSpec font(int size) { return {"Arial Bold", size, size, 0, 400}; }
 } // namespace discs_ui
 
+// Whether byte `at` of UTF-8 text continues a character (10xxxxxx): the
+// shortened texts below are cut between whole characters, not inside one
+// (which the card would draw as a broken character before the "...").
+bool continuesCharacter(std::string_view s, std::size_t at) {
+    return at < s.size() && (static_cast<unsigned char>(s[at]) & 0xC0) == 0x80;
+}
+
 std::string shortPath(const std::filesystem::path& p) {
     const std::string s = str::fromPath(p);
     constexpr std::size_t kMax = 40;
-    return s.size() <= kMax ? s : "..." + s.substr(s.size() - (kMax - 3));
+    if (s.size() <= kMax)
+        return s;
+    std::size_t from = s.size() - (kMax - 3);
+    while (continuesCharacter(s, from))
+        ++from;
+    return "..." + s.substr(from);
 }
 std::string fileName(const std::string& path) {
     return str::fromPath(str::toPath(path).filename());
@@ -160,7 +172,12 @@ std::string readableError(std::string error, const std::string& path) {
              at = error.find(path, at + name.size()))
             error.replace(at, path.size(), name);
     constexpr std::size_t kMax = 140;
-    return error.size() <= kMax ? error : error.substr(0, kMax - 3) + "...";
+    if (error.size() <= kMax)
+        return error;
+    std::size_t cut = kMax - 3;
+    while (cut > 0 && continuesCharacter(error, cut))
+        --cut;
+    return error.substr(0, cut) + "...";
 }
 
 // Why the last file picked in the dialog was refused (empty: none). Kept for
