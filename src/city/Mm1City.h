@@ -3,7 +3,7 @@
 // A Midtown Madness 1 city (Chicago), as MM1's mmCullCity and asRenderWeb
 // load it: cells (the rooms, each with prebuilt meshes), the portals between
 // them, the facades and the props. MM2 has no such city; OpenMM2 reads it
-// for the Enhanced fork. See docs/formats/mm1city.md.
+// for its MM1 cities (not in MM2). See docs/formats/mm1city.md.
 //
 // After Open1560 (GPL-3.0): asRenderWeb::LoadCells / LoadPortals
 // (mmcity/renderweb.cpp) and mmCellRenderer::Init (game.asm).
@@ -61,7 +61,7 @@ struct Mm1GizmoPart {
     Vec3 position;
     Vec3 axisPoint;
     bool leaf() const { return model.starts_with("tpdrawbridge"); }
-    // Inferred from the data (mmAnimDOF::Init is unported): x along the
+    // mmAnimDOF::Init (game.asm): x = unit(p1 - p0) on the ground, along the
     // hinge, y up, z = x cross y, at `position`.
     Mat34 matrix() const;
 };

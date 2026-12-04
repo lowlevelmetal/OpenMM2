@@ -49,7 +49,7 @@ struct AiPathEnd {
     std::uint16_t unknown3 = 0;
     Vec3 trafficLightPos;
     Vec3 trafficLightAxis;
-    // OpenMM2 Enhanced, MM1 cities only (mm1ToAiMap): the light's own model
+    // OpenMM2, MM1 cities only (mm1ToAiMap): the light's own model
     // (MM1 names it per path); empty picks the city's single/dual model.
     std::string trafficLightModel;
 };
@@ -96,7 +96,7 @@ struct AiMap {
     // The last `numShortcuts` paths are the shortcut roads of
     // <city>_sup.bai (see addShortcuts).
     std::size_t numShortcuts = 0;
-    // OpenMM2 Enhanced: converted from an MM1 .bai (mm1ToAiMap). MM1's
+    // OpenMM2: converted from an MM1 .bai (mm1ToAiMap). MM1's
     // traffic drives at each road's own limit (aiGoalRandomDrive::
     // SolveVelocity adds only the car's excess), with no race-file limit and
     // no per-lane freeway bonus.

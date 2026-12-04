@@ -4,7 +4,7 @@
 // bnd/<city>city/bound<N>.bnd per cell and bnd/<city>_hitid.bnd for the
 // whole city) and the physics materials they name (mtl/physics.db). MM2 has
 // neither (its binary bounds are another format, see bnd.md); OpenMM2 reads
-// them for the Enhanced fork's MM1 cities. See docs/formats/mm1city.md.
+// them for its MM1 cities (not in MM2). See docs/formats/mm1city.md.
 //
 // After Open1560 (GPL-3.0): mmBoundTemplate and mmPolygon (mmdyna/
 // bndtmpl.h, poly.h) and mmBoundTemplate::Load's binary branch (game.asm).

@@ -3,7 +3,7 @@
 // Midtown Madness 1 city object lists: city/<city>.bng (props and other
 // placed objects) and city/<city>.fcd (facades: the building fronts, walls,
 // tunnels and rails along the streets). MM2 never reads these; OpenMM2
-// reads them to bring MM1's Chicago into the fork. See docs/formats/mm1city.md.
+// reads them for its MM1 cities (not in MM2). See docs/formats/mm1city.md.
 //
 // Read as MM1's mmCullCity::LoadBangers / LoadFacades do (Open1560
 // code/midtown/game.asm, GPL-3.0): a u32 count, then fixed records each
@@ -35,8 +35,10 @@ inline constexpr std::uint16_t Terrain = 0x800;
 } // namespace Mm1InstFlag
 
 // One .bng record (0x1C bytes + name): AddInstance(cell, name, 0, flags,
-// &position, &ahead, nullptr, 0). `ahead` is a point 1 m in front of the
-// object (verified: |ahead - position| = 1 for every Chicago record).
+// &position, &ahead, nullptr, 0). `ahead` is a point in front of the object:
+// usually 1 m away, but 85 of Chicago's records are other distances and 18
+// lie above or below it, so only its horizontal direction counts
+// (mmUnhitBangerInstance::Init).
 struct Mm1Banger {
     std::uint16_t cell = 0;
     std::uint16_t flags = 0;

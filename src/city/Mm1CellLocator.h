@@ -1,6 +1,6 @@
 #pragma once
 
-// OpenMM2 Enhanced (not in MM2): which cell of a Midtown Madness 1 city a
+// OpenMM2 (not in MM2): which cell of a Midtown Madness 1 city a
 // point is in, from the city's footprints (bnd/<city>_hitid.bnd, a polygon
 // set per cell, asRenderWeb::LoadHitId). Shared by the collision
 // (game::Mm1Level), the AI's room lookups and the road network's

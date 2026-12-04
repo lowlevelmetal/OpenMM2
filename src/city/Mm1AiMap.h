@@ -3,7 +3,7 @@
 // Midtown Madness 1's AI road network (city/<city>/<city>.bai) and its
 // conversion to MM2's (city::AiMap), so MM2's traffic, pedestrians and
 // police can drive an MM1 city. MM2 never reads this; OpenMM2 reads it for
-// the Enhanced fork. See docs/formats/mm1city.md.
+// its MM1 cities (not in MM2). See docs/formats/mm1city.md.
 //
 // Layout after Open1560's aiMap / aiPath / aiIntersection::ReadBinary
 // (game.asm, GPL-3.0) and the class layouts in mmai/aiPath.h and

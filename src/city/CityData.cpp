@@ -39,7 +39,7 @@ std::vector<CityInfo> listCities(const vfs::Vfs& v) {
                 out.push_back(std::move(info));
         }
     }
-    // OpenMM2 Enhanced: MM1's cities, when MM1's data is mounted (MM1 has
+    // OpenMM2: MM1's cities, when MM1's data is mounted (MM1 has
     // no .cinfo; the name is the map's, capitalised).
     const std::string mm1City = std::string(vfs::kMm1Prefix) + "city/";
     for (const auto& e : v.listFiles()) {
@@ -153,7 +153,7 @@ std::optional<CityData> loadCity(const vfs::Vfs& v, std::string_view city, std::
     };
 
     if (!v.exists(cityDir + ".psdl") && hasMm1City(v, map)) {
-        // OpenMM2 Enhanced: an MM1 city. Its streets are MM1's cells; the
+        // OpenMM2: an MM1 city. Its streets are MM1's cells; the
         // PSDL stays empty but for the bounds and sphere the game reads.
         std::string mm1Error;
         auto mm1 = loadMm1City(v, map, &mm1Error);

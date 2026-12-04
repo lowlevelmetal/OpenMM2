@@ -1,8 +1,8 @@
 #pragma once
 
 // Midtown Madness 1 mesh sets (bms/<object>/<part>_<lod>.bms). See
-// docs/formats/bms.md. MM2 never reads these; OpenMM2 reads them to bring
-// MM1's Chicago into the fork.
+// docs/formats/bms.md. MM2 never reads these; OpenMM2 reads them for
+// its MM1 cities (not in MM2).
 //
 // Layout after Open1560's agiMeshSet::BinaryLoad (code/midtown/agiworld/
 // meshload.cpp, GPL-3.0). A mesh set has positions, and "adjuncts": the

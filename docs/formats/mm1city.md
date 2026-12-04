@@ -1,8 +1,10 @@
 # MM1 cities (Chicago)
 
-Status: work in progress, for bringing MM1's Chicago into the OpenMM2
-Enhanced fork. MM2 never reads any of this. Readers live beside their MM2
-counterparts and are named `Mm1*`; this page collects what is known so far.
+Status: work in progress. OpenMM2 reads MM1's Chicago from the player's
+own MM1 disc (`OPENMM2_MM1_SOURCE`, else the `mm1Source` setting) and offers it
+beside MM2's cities; MM2 never reads any of this. Readers live beside
+their MM2 counterparts and are named `Mm1*`; this page collects what is
+known so far.
 
 Sources: Open1560 (GPL-3.0): its C++ where rewritten, else `code/midtown/game.asm`.
 Data: the user's own MM1 disc; nothing here is kept in git.
@@ -162,8 +164,8 @@ environment variable (`vfs::mountMm1Source` mounts `CORE.AR` under `mm1/`,
 below everything else). Then `openmm2 --quickstart chicago` drives into it.
 
 MM1's cities appear in the menus' city lists (`city::listCities`: every
-`mm1/city/<map>.cells`, named after the map, with `CityInfo::mm1` set and no
-races yet, so only cruise is offered). The race menu shows MM1's own map of
+`mm1/city/<map>.cells`, named after the map, with `CityInfo::mm1` set and
+the races of MM1's own `.cinfo`; see Races below). The race menu shows MM1's own map of
 the city, `mm1/bmp16/<map>640.jpg` from `UI.AR` (mounted beside `CORE.AR`);
 MM1 stores those pictures upside down, so the UI flips `mm1/` images.
 
@@ -171,7 +173,7 @@ MM1 stores those pictures upside down, so the UI flips `mm1/` images.
 has `mm1/city/<map>.cells` (`CityData::mm1`; the PSDL keeps only bounds and
 sphere, from `.ext`). `CityRenderer` hands its drawing to
 `game::Mm1CityRenderer`, which draws the cells and facades through the same
-mesh and texture paths as MM2's city, so the fork's graphics apply. MM1
+mesh and texture paths as MM2's city, so the same graphics options apply. MM1
 textures go through `TextureLibrary` as `mm1:<name>`, resolved by the texture
 sheet, uploaded unflipped (verified in game: upright, and the night
 alternates light the windows).
@@ -290,8 +292,9 @@ Drawbridges (`city/<city>.gizmo`, `mmBridgeMgr::Init` and
 by the same name, each line `<tab><model>,<ignored>,x0,y0,z0,x1,y1,z1`.
 The leaves (`tpdrawbridge04`/`06`, 40 m wide, reaching 32.5 m toward -Z)
 hinge at the first point about the axis toward the second; Chicago's nine
-bridges have a leaf on each bank of a 65 m gap. Inferred from the data
-(`mmAnimDOF::Init` is unported): x along the hinge, y up, z = x cross y.
+bridges have a leaf on each bank of a 65 m gap. The frame is
+`mmAnimDOF::Init`'s (game.asm; see Part frame below): x along the hinge,
+y up, z = x cross y.
 The leaves draw with their `RAIL` group and collide with their own bound
 (`bnd/<model>_bnd.bnd`, in the leaf's frame).
 
@@ -334,8 +337,9 @@ an instance source of the level. Verified in game: the gates close, the
 leaves rise, and the car drives up a raised leaf. The sets sound with
 MM2's "drawbridge" object (`BridgeAudio`, active while a leaf turns, between
 the two hinges), whose samples are MM1's own `bridgemove` and `bridgebell`
-(MM2's data kept them; MM1's mmBridgeAudMgr's mixing is not ported). Not ported: the gates
-breaking.
+(MM2's data kept them; MM1's mmBridgeAudMgr's mixing is not ported). The
+gates are props (`Mm1Bridges::attachGates`; MM1's `mmDofBangerInstance` has
+`mmUnhitBangerInstance`'s Impact), so a car knocks one loose.
 
 Traffic (`aiPath::HasBridge`): the `.bai` path's fifth flag
 (`aiPath::ReadBinary`), to which `mmBridgeSet::Init` adds the paths its
@@ -354,8 +358,8 @@ u16 indices); patches (u16 SRes, TRes, flags, ROpts, material, texture,
 physics; SRes x TRes vertices of u16 id, normal, uv, u32 colour; a name as a
 u32 length and bytes, inferred from Chicago's files); then the vertices.
 
-Not yet: MM1's racer physics (Realism 0) and grid, portal culling, MM1's exact levels of
-detail and the facades' side clipping.
+Not yet: MM1's racer physics (Realism 0) and grid, portal culling and MM1's
+exact levels of detail.
 
 ## Cops and Robbers
 

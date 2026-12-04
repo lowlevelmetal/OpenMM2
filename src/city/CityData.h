@@ -51,14 +51,14 @@ struct CityData {
     // MM2 cities' streets. For an MM1 city (mm1 set) it has no rooms; only
     // its bounds and sphere are filled, from the MM1 city's extent.
     Psdl psdl;
-    // OpenMM2 Enhanced: a Midtown Madness 1 city (Chicago), loaded from the
+    // OpenMM2: a Midtown Madness 1 city (Chicago), loaded from the
     // MM1 files under vfs::kMm1Prefix when the city has no PSDL. Not in MM2.
     std::optional<Mm1City> mm1;
     std::vector<Instance> instances;   // city/<map>.inst
     std::vector<Instance> aiInstances; // city/<map>_ai.inst (signs, signals)
     std::optional<RoomPvs> pvs;        // city/<map>.cpvs
     std::optional<AiMap> aiMap;        // city/<map>.bai
-    // OpenMM2 Enhanced: an MM1 city's own road network (MM1's .bai; converted for the AI, and the collision's
+    // OpenMM2: an MM1 city's own road network (MM1's .bai; converted for the AI, and the collision's
     // elevated-road guard).
     std::shared_ptr<const Mm1AiMap> mm1Ai;
     std::array<std::optional<LightingDef>, kTimesOfDay * kWeathers> lighting;
@@ -67,7 +67,7 @@ struct CityData {
     // ambient levels from.
     std::array<std::uint32_t, kTimesOfDay * kWeathers> ambientBeforeLoad = defaultAmbients();
     std::vector<FogDef> fog;
-    // OpenMM2 Enhanced: an MM1 city's snow (MM1's weather 3, which MM2's 16
+    // OpenMM2: an MM1 city's snow (MM1's weather 3, which MM2's 16
     // tables have no place for), one per time of day; empty otherwise.
     std::array<std::optional<LightingDef>, kTimesOfDay> snowLighting;
     std::array<FogDef, kTimesOfDay> snowFog;
