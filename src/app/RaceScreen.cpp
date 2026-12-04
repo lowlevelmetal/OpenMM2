@@ -831,12 +831,13 @@ public:
                 dev.setSceneFocus(m_drawPose.body.m3);
         }
         // OpenMM2 wet roads "In rain": dry unless it rains. The heat
-        // shimmer only on a clear noon.
+        // shimmer only on a clear noon, and not over the roads the rays
+        // make wet (ssr.frag keeps it off only its own wet roads).
         const bool dry = (tweakValue(drawnTweaks(ctx.settings.ini, ctx.originalLook), "WetRoads") == 1 &&
                           m_result.config.weather != game::Weather::Rain) ||
                          frame.ground.x > 0.0f;
         const bool hot = m_result.config.timeOfDay == game::TimeOfDay::Noon &&
-                         m_result.config.weather == game::Weather::Clear;
+                         m_result.config.weather == game::Weather::Clear && frame.ground.x <= 0.0f;
         {
             render::PostProcess post = dev.postProcess();
             if ((dry && post.wetness > 0.0f) || (!hot && post.heat > 0.0f)) {
