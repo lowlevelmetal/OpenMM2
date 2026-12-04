@@ -292,7 +292,7 @@ settings (cops, traffic, time of day, weather; circuits also laps and
 opponents) and no cheat was used (`RegisterFinish`); OpenMM2's frontend
 makes the same check when it records the result after the race
 (`Progress::recordable`). OpenMM2: a race whose time of day, weather or
-traffic the F1 panel's World tab (or the F3 panel) changed is not recorded
+traffic the F2 panel's World tab (or the F3 panel) changed is not recorded
 from then on, restarts included, even if the settings are put back
 (`RaceScreen::m_worldChanged`, handed on as the cheat flag).
 

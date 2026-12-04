@@ -145,9 +145,9 @@ rain); it has no snow.
 OpenMM2's snow option draws MM1's leftover `tune/snow.asbirthrule` (frames
 5–7) from 6 m above and 6 m ahead of the camera (OpenMM2 addition), in the
 same 200-particle pool.
-OpenMM2's heavier weather (`[Tweaks] HeavyWeather`, the F1 panel's Surfaces
-tab: Rain and snow, Heavy; off by default, on in both Enhanced looks, not in
-MM2 or MM1) draws the rain at 2.5 and the snow at 4 times the rule's radius
+OpenMM2's heavier weather (`[Tweaks] HeavyWeather`, the F2 panel's Surfaces
+tab: Rain and snow, Heavy; off by default, on in the Enhanced and Enhanced RT
+looks, not in MM2 or MM1) draws the rain at 2.5 and the snow at 4 times the rule's radius
 and radius variance, the snow spewed 6 times as fast, from a pool of 1000
 (`fx::Weather`'s heavy; values chosen by eye: at MM2's size the drops and
 flakes are a few pixels where they fall round the car). Changing it makes

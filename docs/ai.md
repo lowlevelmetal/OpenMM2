@@ -82,7 +82,7 @@ with the city.
   retail lacks), reaction ticks 8 - trunc(frand x -17), speed excess cycling
   0, 8, 6, 4, 2 m/s, and acceleration 5 + 3f and separation 0.5 + 2.5f from
   one draw f, all fixed for the session. Density 0: no pool.
-* OpenMM2: the F1 panel's World tab changes the density during a single-player
+* OpenMM2: the F2 panel's World tab changes the density during a single-player
   race (`World::setTrafficDensity`, `Traffic::setDensity`). Every ambient car
   leaves the lists and goes back to the pool, which is only built again when
   it gains or loses its cars (density 0; the slots otherwise keep their
