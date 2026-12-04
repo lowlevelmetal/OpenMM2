@@ -253,11 +253,37 @@ inline float smoothstep01(float x) {
     return x * x * (3.0f - 2.0f * x);
 }
 
-inline GpuMotionBlurConstants motionBlurConstants(const Mat44& proj, const Mat34& camera,
-                                                  const Mat44& prevProj, const Mat34& prevCamera,
-                                                  const PostProcess& p, float frameTime,
-                                                  const std::optional<Vec3>& focus = std::nullopt,
-                                                  const StillUv& still = {}) {
+// Whether the camera cut between the previous frame and this one (the
+// motion blur and the TAA history must not join them): it jumped more than
+// 8 m or turned more than ~25 degrees (another view, a reset, a new race),
+// its lens changed (P00 or P11 by more than 1%: the dashboard, the wide
+// angle), or it jumped against the car it follows (`focus`, then
+// `prevFocus`, in the world) faster than a camera rig moves: 2 m in a
+// frame, or 100 m/s at low frame rates (the dashboard cutting in a few
+// metres from the chase camera with the same lens). Thresholds inferred.
+inline bool cameraCut(const Mat44& proj, const Mat34& camera, const Mat44& prevProj, const Mat34& prevCamera,
+                      float frameTime, const std::optional<Vec3>& focus,
+                      const std::optional<Vec3>& prevFocus) {
+    const Vec3 moved = camera.m3 - prevCamera.m3;
+    if (moved.dot(moved) > 8.0f * 8.0f || camera.m2.dot(prevCamera.m2) < 0.9f)
+        return true;
+    auto lens = [](float now, float before) { return std::abs(now - before) > 0.01f * std::abs(before); };
+    if (lens(proj.m[0][0], prevProj.m[0][0]) || lens(proj.m[1][1], prevProj.m[1][1]))
+        return true;
+    if (focus && prevFocus) {
+        const Vec3 jump = (camera.m3 - *focus) - (prevCamera.m3 - *prevFocus);
+        const float limit = std::max(2.0f, 100.0f * frameTime);
+        if (jump.dot(jump) > limit * limit)
+            return true;
+    }
+    return false;
+}
+
+// `prevFocus`: `focus` in the previous frame (cameraCut).
+inline GpuMotionBlurConstants
+motionBlurConstants(const Mat44& proj, const Mat34& camera, const Mat44& prevProj, const Mat34& prevCamera,
+                    const PostProcess& p, float frameTime, const std::optional<Vec3>& focus = std::nullopt,
+                    const StillUv& still = {}, const std::optional<Vec3>& prevFocus = std::nullopt) {
     GpuMotionBlurConstants c{};
     std::copy(still.begin(), still.end(), c.still);
     const Mat44 toPrevious = Mat44::fromMat34(camera) * Mat44::fromMat34(prevCamera.fastInverse()) * prevProj;
@@ -267,10 +293,10 @@ inline GpuMotionBlurConstants motionBlurConstants(const Mat44& proj, const Mat34
     c.params[2] = projectionFar(proj);
     // The motion of one 1/60 s exposure x strength, whatever the frame rate.
     c.params[3] = frameTime > 1e-5f ? p.motionBlur * (1.0f / 60.0f) / frameTime : 0.0f;
-    // No blur across a cut (another camera view, a reset, a new race) or a
-    // long stall: the "motion" there is a jump, not movement.
+    // No blur across a cut or a long stall: the "motion" there is a jump,
+    // not movement.
     const Vec3 moved = camera.m3 - prevCamera.m3;
-    if (moved.dot(moved) > 8.0f * 8.0f || camera.m2.dot(prevCamera.m2) < 0.9f || frameTime > 0.25f)
+    if (cameraCut(proj, camera, prevProj, prevCamera, frameTime, focus, prevFocus) || frameTime > 0.25f)
         c.params[3] = 0.0f;
     // Eased in with the camera's speed (chosen by eye): none below 5 m/s
     // (11 mph), full from 15 m/s (34 mph), so turning or swinging the camera
@@ -303,7 +329,8 @@ inline GpuMotionBlurConstants motionBlurConstants(const Mat44& proj, const Mat34
 inline GpuTaaConstants taaConstants(const Mat44& proj, const Mat34& camera, const Mat44& prevProj,
                                     const Mat34& prevCamera, Vec2 jitter, bool reset, bool bottomUp,
                                     const std::optional<Vec3>& focus, const std::optional<Rect>& still,
-                                    Extent2D scene) {
+                                    Extent2D scene, float frameTime = 1.0f / 60.0f,
+                                    const std::optional<Vec3>& prevFocus = std::nullopt) {
     GpuTaaConstants c{};
     const Mat44 toPrevious = Mat44::fromMat34(camera) * Mat44::fromMat34(prevCamera.fastInverse()) * prevProj;
     std::memcpy(c.toPrevious, toPrevious.m, sizeof(c.toPrevious));
@@ -311,8 +338,7 @@ inline GpuTaaConstants taaConstants(const Mat44& proj, const Mat34& camera, cons
     c.params[1] = proj.m[1][1];
     c.params[2] = projectionFar(proj);
     c.params[3] = 0.9f;
-    const Vec3 moved = camera.m3 - prevCamera.m3;
-    if (reset || moved.dot(moved) > 8.0f * 8.0f || camera.m2.dot(prevCamera.m2) < 0.9f)
+    if (reset || cameraCut(proj, camera, prevProj, prevCamera, frameTime, focus, prevFocus))
         c.params[3] = 0.0f;
     c.jitter[0] = jitter.x * 0.5f;
     c.jitter[1] = (bottomUp ? 0.5f : -0.5f) * jitter.y;

@@ -147,6 +147,44 @@ TEST(MotionBlur, FocusInViewSpace) {
     EXPECT_FLOAT_EQ(detail::motionBlurConstants(proj, camera, proj, camera, p, 1.0f / 60.0f).focus[3], 0.0f);
 }
 
+// A change of lens (the dashboard, the wide angle) is a cut: no blur and no
+// TAA history across it, however little the camera moved.
+TEST(MotionBlur, LensChangeIsACut) {
+    const Mat44 before = Mat44::perspective(1.0f, 16.0f / 9.0f, 0.1f, 500.0f, true);
+    const Mat44 after = Mat44::perspective(1.2f, 16.0f / 9.0f, 0.1f, 500.0f, true);
+    PostProcess p;
+    p.motionBlur = 1.0f;
+    const float dt = 1.0f / 60.0f;
+    Mat34 prev, now;
+    now.m3 = {0.0f, 0.0f, -20.0f * dt}; // 45 mph: fully blurred with the same lens
+    EXPECT_FLOAT_EQ(detail::motionBlurConstants(before, now, before, prev, p, dt).params[3], 1.0f);
+    EXPECT_FLOAT_EQ(detail::motionBlurConstants(after, now, before, prev, p, dt).params[3], 0.0f);
+    const auto taa = [&](const Mat44& proj) {
+        return detail::taaConstants(proj, now, before, prev, {}, false, false, std::nullopt, std::nullopt,
+                                    {640, 480})
+            .params[3];
+    };
+    EXPECT_GT(taa(before), 0.0f);
+    EXPECT_FLOAT_EQ(taa(after), 0.0f);
+}
+
+// A jump against the followed car (the dashboard cutting in a few metres
+// from the chase camera) is a cut; following the car at speed is not.
+TEST(MotionBlur, JumpAgainstTheFocusIsACut) {
+    const Mat44 proj = Mat44::perspective(1.0f, 16.0f / 9.0f, 0.1f, 500.0f, true);
+    PostProcess p;
+    p.motionBlur = 1.0f;
+    const float dt = 1.0f / 60.0f;
+    const Vec3 prevCar{0.0f, 0.0f, -6.0f}, car{0.0f, 0.0f, -6.0f - 30.0f * dt}; // 30 m/s
+    Mat34 prev, follows, jumps;
+    follows.m3 = {0.0f, 0.0f, -30.0f * dt};
+    jumps.m3 = {0.0f, 0.0f, -30.0f * dt - 4.0f};
+    EXPECT_GT(detail::motionBlurConstants(proj, follows, proj, prev, p, dt, car, {}, prevCar).params[3],
+              0.0f);
+    EXPECT_FLOAT_EQ(detail::motionBlurConstants(proj, jumps, proj, prev, p, dt, car, {}, prevCar).params[3],
+                    0.0f);
+}
+
 // The mirror's rectangle in the post passes' uv, rows top first (Vulkan) or
 // bottom first (OpenGL); none without one.
 TEST(PostPasses, StillRectInUv) {

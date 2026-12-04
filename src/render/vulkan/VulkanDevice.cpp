@@ -436,6 +436,7 @@ private:
     // Motion blur: the previous frame's scene camera, projection and time.
     std::optional<Mat44> m_prevProjection;
     std::optional<Mat34> m_prevCamera;
+    std::optional<Vec3> m_prevFocus; // sceneFocus (detail::cameraCut)
     float m_prevTime = 0.0f;
     const PostTarget* m_postCurrent = nullptr; // the last post image written this frame (null: the scene)
     VkDescriptorSet m_sceneDepthSet = VK_NULL_HANDLE; // the scene depth, point sampled
@@ -2074,6 +2075,7 @@ void VulkanDevice::runAo(VkCommandBuffer cmd) {
         ~KeepPrevious() {
             d.m_prevProjection = d.sceneProjection();
             d.m_prevCamera = d.sceneCamera();
+            d.m_prevFocus = d.sceneFocus();
             d.m_prevTime = d.postProcess().time;
         }
     } keep{*this};
@@ -2150,8 +2152,9 @@ void VulkanDevice::runAo(VkCommandBuffer cmd) {
         }
     }
     if (movingOn) {
-        const auto mc = detail::motionBlurConstants(proj, *sceneCamera(), *m_prevProjection, *m_prevCamera,
-                                                    post, post.time - m_prevTime, sceneFocus(), still);
+        const auto mc =
+            detail::motionBlurConstants(proj, *sceneCamera(), *m_prevProjection, *m_prevCamera, post,
+                                        post.time - m_prevTime, sceneFocus(), still, m_prevFocus);
         if (mc.params[3] > 0.0f) {
             drawPostPass(cmd, m_blurScene, m_blurPipeline, postSourceSet(), m_aoDepth.set, &mc, sizeof(mc));
             m_postCurrent = &m_blurScene;
@@ -2161,9 +2164,10 @@ void VulkanDevice::runAo(VkCommandBuffer cmd) {
         PostTarget& out = m_taa[m_taaIndex];
         const PostTarget& history = m_taa[m_taaIndex ^ 1u];
         const bool reset = !m_taaValid || !m_prevCamera || !m_prevProjection;
-        const auto tc = detail::taaConstants(proj, *sceneCamera(), m_prevProjection ? *m_prevProjection : proj,
-                                             m_prevCamera ? *m_prevCamera : *sceneCamera(), taaJitter(), reset,
-                                             false, sceneFocus(), stillRect(), m_sceneExtent);
+        const auto tc = detail::taaConstants(
+            proj, *sceneCamera(), m_prevProjection ? *m_prevProjection : proj,
+            m_prevCamera ? *m_prevCamera : *sceneCamera(), taaJitter(), reset, false, sceneFocus(),
+            stillRect(), m_sceneExtent, post.time - m_prevTime, m_prevFocus);
         // Without a history yet (never written: its layout undefined) the
         // frame itself stands in; it is not read (weight 0).
         drawPostPass(cmd, out, m_taaPipeline, postSourceSet(), m_aoDepth.set, &tc, sizeof(tc),
