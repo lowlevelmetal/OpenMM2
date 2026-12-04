@@ -9074,9 +9074,11 @@ private:
         sectionHeader("Picture");
         ImGui::TextDisabled("Window %u x %u   3D view %u x %u", out.width, out.height, scene.width, scene.height);
         static constexpr float kScales[] = {0.5f, 0.67f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
-        int best = 3;
+        // Lit only on the scale in use: one set in the settings file between these lights none, so that each
+        // button, pressed, applies its scale.
+        int best = -1;
         for (int i = 0; i < 7; ++i)
-            if (std::abs(kScales[i] - ctx.display.renderScale) < std::abs(kScales[best] - ctx.display.renderScale))
+            if (std::abs(kScales[i] - ctx.display.renderScale) < 0.005f)
                 best = i;
         if (rowButtons("Render scale", "##renderscale", best, {"50%", "67%", "75%", "100%", "125%", "150%", "200%"},
                        "The 3D view's resolution against the window's. Below 100% it is upscaled: faster and softer. Above "
