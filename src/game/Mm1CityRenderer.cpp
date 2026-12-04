@@ -25,6 +25,14 @@ constexpr float kBuildingMaxDist = 1200.0f;
 // mmInstance::GetMeshSetSet's names for a group's levels.
 constexpr std::array<std::string_view, 4> kLodSuffix{"h", "m", "l", "vl"};
 
+// OpenMM2 ray traced views' static capture in parts (DetailSettings::roomPart): each part draws the
+// cells and facades whose index is its number modulo the parts. (Without this every part drew the
+// whole city, and the ray scene held one copy of it per part.)
+bool inPart(std::size_t index, const DetailSettings& detail) {
+    return detail.roomParts <= 1 ||
+           static_cast<int>(index % static_cast<std::size_t>(detail.roomParts)) == detail.roomPart;
+}
+
 // A facade side quad cut off below `clip` (its own frame): each corner
 // under it moves up its column (the corners at the same x, z) to the clip
 // height, its texture coordinates moving with it toward the column's top.
@@ -293,6 +301,7 @@ Mm1CityRenderer::Mm1CityRenderer(render::Device& device, TextureLibrary& texture
 int Mm1CityRenderer::addPartFacade(const std::string& model, const Mat34& transform, bool rail) {
     // Drawn as facades are: plain H/M/L/VL meshes (and a leaf's RAIL group).
     Facade fac;
+    fac.moving = true;
     fac.transform = transform;
     fac.world = Mat44::fromMat34(fac.transform);
     Aabb box;
@@ -466,17 +475,10 @@ void Mm1CityRenderer::draw(const Camera& camera, const Frustum& frustum, const D
     const Vec3 eye = camera.position();
     const Mat44 identity = Mat44::fromMat34(Mat34::identity());
     const bool full = detail.fullDetail || detail.streetsFull;
-    // OpenMM2 ray traced views' static capture in parts (DetailSettings::roomPart): each part draws the
-    // cells and facades whose index is its number modulo the parts. (Without this every part drew the
-    // whole city, and the ray scene held one copy of it per part.)
-    const bool parts = detail.roomParts > 1;
-    auto inPart = [&](std::size_t index) {
-        return !parts || static_cast<int>(index % static_cast<std::size_t>(detail.roomParts)) == detail.roomPart;
-    };
 
     std::size_t cellIndex = 0;
     for (auto& cell : m_cells) {
-        if (!inPart(cellIndex++))
+        if (!inPart(cellIndex++, detail))
             continue;
         if (!frustum.intersectsSphere(cell.centre, cell.radius))
             continue;
@@ -501,11 +503,25 @@ void Mm1CityRenderer::draw(const Camera& camera, const Frustum& frustum, const D
                 drawMesh(*a, identity, stats, true);
         }
     }
+    drawFacades(camera, frustum, detail, farClip, stats, detail.movingParts ? Facades::All : Facades::Fixed);
+}
 
+void Mm1CityRenderer::drawMoving(const Camera& camera, const Frustum& frustum, const DetailSettings& detail,
+                                 float farClip, Stats& stats) {
+    if (!m_night || *m_night != m_textures.night() || m_weather != m_textures.mm1Weather())
+        resolveMaterials(m_textures.night());
+    drawFacades(camera, frustum, detail, farClip, stats, Facades::Moving);
+}
+
+void Mm1CityRenderer::drawFacades(const Camera& camera, const Frustum& frustum, const DetailSettings& detail,
+                                  float farClip, Stats& stats, Facades which) {
+    const bool full = detail.fullDetail || detail.streetsFull;
     const Mat34 view = camera.transform;
     std::size_t facadeIndex = 0;
     for (auto& fac : m_facades) {
-        if (!inPart(facadeIndex++))
+        if (!inPart(facadeIndex++, detail))
+            continue;
+        if (which != Facades::All && fac.moving != (which == Facades::Moving))
             continue;
         if (fac.hidden || !frustum.intersectsSphere(fac.centre, fac.radius))
             continue;

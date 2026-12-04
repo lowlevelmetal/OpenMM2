@@ -134,6 +134,12 @@ struct DetailSettings {
     // levels of detail about where they change (objectLodFade) rather than
     // switching (the pop of a model swapping); the other views switch.
     bool fades = false;
+    // OpenMM2 Enhanced: an MM1 city's moving parts (the drawbridges' leaves
+    // and gates, the El train, the plane) drawn with the city. The views
+    // kept over many frames (the ray scene's static layer, the far sun
+    // shadow cascades) leave them out, or they stay where they were; the
+    // ray scene draws them every frame instead (drawMovingParts).
+    bool movingParts = true;
 };
 
 // Draws the static city: PSDL street geometry, instances and the sky.
@@ -168,6 +174,11 @@ public:
         if (env.sky)
             drawSky(camera, env);
     }
+    // OpenMM2 Enhanced: an MM1 city's moving parts alone (DetailSettings::
+    // movingParts), for a view that keeps the city without them; nothing in
+    // MM2's cities, whose moving gizmos are dynamic objects.
+    void drawMovingParts(const Camera& camera, const Frustum& frustum, const Environment& env,
+                         const DetailSettings& detail);
 
     struct Stats {
         int cameraRoom = 0;

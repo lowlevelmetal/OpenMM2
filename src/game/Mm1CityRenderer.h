@@ -45,9 +45,14 @@ public:
         int drawCalls = 0;
     };
 
-    // Inside a scene pass, after the frame constants are set.
+    // Inside a scene pass, after the frame constants are set. Without
+    // DetailSettings::movingParts, the moving parts (setBridgePart,
+    // setMovingModel) are left out.
     void draw(const Camera& camera, const Frustum& frustum, const DetailSettings& detail, float farClip,
               Stats& stats);
+    // The moving parts alone (CityRenderer::drawMovingParts).
+    void drawMoving(const Camera& camera, const Frustum& frustum, const DetailSettings& detail, float farClip,
+                    Stats& stats);
 
     // mmSky: the dome (bms/mmsky.bms) around the camera with the sky texture
     // of the look, sky_<time><weather> (mmEnvSetup: times m, n, s, d;
@@ -96,7 +101,11 @@ private:
         float radius = 0.0f;
         Vec3 localCentre; // the meshes' centre in the facade's frame (moving ones)
         bool hidden = false;
+        bool moving = false; // a drawbridge part or a moving model (addPartFacade)
     };
+    enum class Facades { All, Fixed, Moving };
+    void drawFacades(const Camera& camera, const Frustum& frustum, const DetailSettings& detail,
+                     float farClip, Stats& stats, Facades which);
 
     // A facade of `model`'s plain meshes (and a drawbridge leaf's RAIL
     // group) at `transform`; its index, -1 without meshes.

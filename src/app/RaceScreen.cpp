@@ -1252,7 +1252,11 @@ public:
                 drawLevel(ctx, m_camera, frustum, playerBody, 0.0f);
                 continue;
             }
+            // The far two are kept for many frames: without an MM1 city's moving parts, which would cast
+            // where they were (as MM2's gizmos, only the nearer two take them).
+            m_detail.movingParts = i < 2;
             m_cityRenderer->draw(m_camera, frustum, m_env, m_detail);
+            m_detail.movingParts = true;
             if (i == 1) {
                 if (m_bangers)
                     m_bangers->draw(dev, *m_models, *m_textures, m_cards, frustum, m_camera,
@@ -1341,7 +1345,9 @@ public:
             m_detail.roomParts = whole ? 1 : kRayParts;
             game::Environment noSky = m_env; // the dome goes in the dynamic layer, where the camera is
             noSky.sky = false;
+            m_detail.movingParts = false; // an MM1 city's: in the dynamic layer, where they are now
             m_cityRenderer->draw(m_camera, around(800.0f), noSky, m_detail);
+            m_detail.movingParts = true;
             m_detail.streetsByRoom = false;
             m_detail.fullDetail = false;
             m_detail.roomPart = 0;
@@ -1371,6 +1377,8 @@ public:
             const game::ObjectDetail objects = m_detail.objects;
             m_detail.objects.med = m_detail.objects.low = m_detail.objects.vlow = 1e9f;
             drawLevel(ctx, m_camera, near, playerBody, 0.0f, false);
+            // An MM1 city's moving parts as far out as the static layer reaches.
+            m_cityRenderer->drawMovingParts(m_camera, around(800.0f), m_env, m_detail);
             m_detail.objects = objects;
             game::setSceneLightTarget(nullptr);
         }

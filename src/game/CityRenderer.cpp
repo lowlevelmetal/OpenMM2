@@ -830,4 +830,13 @@ void CityRenderer::listRooms(const Camera& camera, const Frustum& frustum, const
     listVisibleRooms(camera, frustum, detail);
 }
 
+void CityRenderer::drawMovingParts(const Camera& camera, const Frustum& frustum, const Environment& env,
+                                   const DetailSettings& detail) {
+    if (!m_mm1)
+        return;
+    Mm1CityRenderer::Stats s;
+    m_mm1->drawMoving(camera, frustum, detail, env.farClip, s);
+    m_stats.drawCalls += s.drawCalls;
+}
+
 } // namespace mm2::game
