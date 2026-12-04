@@ -1,16 +1,15 @@
 // MM1's AI road network (.bai) and its conversion to MM2's.
+#include "TestData.h"
+#include "asset/AssetTestUtil.h"
+#include "city/AiMap.h"
 #include "city/Mm1AiMap.h"
-
+#include "city/Mm1City.h"
 #include "vfs/Mm1Source.h"
 #include "vfs/Vfs.h"
+
 #include <gtest/gtest.h>
 
 #include <bit>
-#include <algorithm>
-#include <fstream>
-#include <cstdlib>
-#include <cstdio>
-#include <cmath>
 #include <cstring>
 #include <string_view>
 #include <vector>
@@ -20,32 +19,15 @@ using namespace mm2::city;
 
 namespace {
 
-struct Writer {
-    std::vector<std::byte> d;
-    Writer& u16(std::uint16_t v) {
-        d.push_back(std::byte(v & 0xFF));
-        d.push_back(std::byte(v >> 8));
-        return *this;
-    }
-    Writer& u32(std::uint32_t v) { return u16(v & 0xFFFF).u16(v >> 16); }
-    Writer& f32(float v) { return u32(std::bit_cast<std::uint32_t>(v)); }
-    Writer& vec(float x, float y, float z) { return f32(x).f32(y).f32(z); }
-    Writer& name(std::string_view s) {
-        for (std::size_t i = 0; i < 32; ++i)
-            d.push_back(std::byte(i < s.size() ? s[i] : 0));
-        return *this;
-    }
-};
-
 // One path from intersection `src` to `sink` along x (z = 0), five vertices,
 // one lane 2.5 m to its right and a sidewalk at 7.5 m.
-void path(Writer& w, int id, int src, int sink, int oncoming, float dir, std::string_view light, int type) {
+void path(Bytes& w, int id, int src, int sink, int oncoming, float dir, std::string_view light, int type) {
     const int vc = 5;
     w.u16(static_cast<std::uint16_t>(id)).u16(vc).u16(1).u16(1); // id, vertices, lanes, sidewalks
     w.u16(0).u16(static_cast<std::uint16_t>(type));              // stop light index, intersection type
     for (int i = 0; i < 6; ++i)                                  // blocked, ped blocked, divided, flat, bridge, alley
         w.u16(i == 2 ? 1 : 0);
-    w.f32(40).f32(15).name(light);
+    w.f32(40).f32(15).fixed(light, 32);
     w.u32(static_cast<std::uint32_t>(oncoming)).u32(0).u32(0);
     for (int i = 0; i < 2 * vc + vc; ++i)
         w.f32(0); // sub-section and centre offsets
@@ -76,7 +58,7 @@ void path(Writer& w, int id, int src, int sink, int oncoming, float dir, std::st
 }
 
 std::vector<std::byte> sampleBai() {
-    Writer w;
+    Bytes w;
     w.u16(2).u16(2);
     path(w, 0, 0, 1, 1, 1.0f, "tplttrafcdual", 1);
     path(w, 1, 1, 0, 0, -1.0f, "tplttrafc", 0); // a stop sign whatever its name
@@ -89,7 +71,7 @@ std::vector<std::byte> sampleBai() {
     w.u32(2);              // cells
     w.u32(0).u32(2).u32(0).u32(1); // near: cell 0 none, cell 1 both
     w.u32(0).u32(1).u32(1);        // in: cell 0 none, cell 1 path 1
-    return w.d;
+    return w.data;
 }
 
 } // namespace
@@ -113,6 +95,63 @@ TEST(Mm1AiMap, ParsesPathsIntersectionsAndCellLists) {
     auto truncated = sampleBai();
     truncated.pop_back();
     EXPECT_FALSE(parseMm1Bai(truncated, &err));
+}
+
+TEST(Mm1AiMap, RejectsNumbersThatAreNotFiniteOrFarOut) {
+    // The first path's centre vertex 2 (x = 20): the 4-byte header, then
+    // 144 bytes of the path's fields and offsets and two rows of 5 vertices.
+    constexpr std::size_t kCentre2X = 4 + 144 + 2 * 60 + 2 * 12;
+    for (float x : {std::bit_cast<float>(0x7FC00000u), 1.0e9f}) {
+        auto b = sampleBai();
+        float was = 0;
+        std::memcpy(&was, b.data() + kCentre2X, 4);
+        ASSERT_EQ(was, 20.0f);
+        std::memcpy(b.data() + kCentre2X, &x, 4);
+        std::string err;
+        EXPECT_FALSE(parseMm1Bai(b, &err)) << x;
+        EXPECT_EQ(err, "path 0: a number is not finite or beyond 100 km");
+    }
+    // A path built by hand gets no curve points for a length that is not
+    // finite, and at most 256 for a long one.
+    auto m = parseMm1Bai(sampleBai());
+    ASSERT_TRUE(m);
+    Mm1AiPath p = m->paths[0];
+    p.center[2].x = std::bit_cast<float>(0x7F800000u); // +inf
+    EXPECT_EQ(mm1CurveSplits(p, 5.0f)[1], 0);
+    p.center[2].x = 1.0e9f;
+    EXPECT_EQ(mm1CurveSplits(p, 5.0f)[1], 256);
+}
+
+TEST(Mm1AiMap, KeepsTheFilesBridgeFlag) {
+    // aiPath::ReadBinary's fifth flag is HasBridge; markMm1BridgePaths only adds.
+    auto b = sampleBai();
+    b[4 + 20] = std::byte{1}; // the first path's
+    auto m = parseMm1Bai(b);
+    ASSERT_TRUE(m);
+    EXPECT_TRUE(m->paths[0].hasBridge);
+    EXPECT_FALSE(m->paths[1].hasBridge);
+    EXPECT_EQ(markMm1BridgePaths(*m, {}), 1);
+    EXPECT_EQ(mm1ToAiMap(*m).paths[0].right.roadType & 3, 3);
+}
+
+// Chicago's road network from OPENMM2_MM1_SOURCE: parses to its last byte,
+// converts, and passes MM2's checks.
+TEST(Mm1AiMap, ChicagoConvertsCleanly) {
+    MM2_REQUIRE_MM1_DATA();
+    const vfs::Vfs& v = *test::mm1Data();
+    auto bytes = v.readAll(std::string(vfs::kMm1Prefix) + "city/chicago/chicago.bai");
+    ASSERT_TRUE(bytes);
+    std::string err;
+    auto bai = parseMm1Bai(*bytes, &err);
+    ASSERT_TRUE(bai) << err;
+    EXPECT_GT(bai->paths.size(), 500u);
+    EXPECT_GT(bai->intersections.size(), 100u);
+    auto chicago = loadMm1City(v, "chicago", &err);
+    ASSERT_TRUE(chicago) << err;
+    const AiMap map = mm1ToAiMap(*bai);
+    EXPECT_EQ(map.paths.size() * 2, bai->paths.size()); // every MM1 path has its oncoming one
+    const auto issues = validateAiMap(map, static_cast<std::size_t>(chicago->maxCells));
+    EXPECT_TRUE(issues.empty()) << issues.size() << " issues, the first: " << issues.front();
 }
 
 TEST(Mm1AiMap, PairsOncomingPathsIntoTwoSidedRoads) {

@@ -33,7 +33,7 @@ struct Mm1AiPath {
     int numLanes = 0, numSidewalks = 0;
     int stopLightIndex = 0;
     int intersectionType = 0;
-    bool alwaysBlocked = false, pedBlocked = false, divided = false, flat = false, bridge = false, alley = false;
+    bool alwaysBlocked = false, pedBlocked = false, divided = false, flat = false, alley = false;
     float length = 0, speedLimit = 0;
     std::string stopLight; // the stop light's model: tplttrafc, tplttrafcdual, tpsstop (a stop sign)
     int oncoming = -1;     // the path the other way
@@ -55,9 +55,10 @@ struct Mm1AiPath {
     // StopLightPos[0..1]: the light's pole and a point it lines up with
     // (aiTrafficLightInstance::Init: X along pos[1] - pos[0], at pos[0]).
     std::array<Vec3, 2> stopLightPos{};
-    // aiPath::HasBridge (set at load by mmBridgeSet::Init; not in the file):
-    // MM1's ambient traffic and pedestrians never take the path. See
-    // markMm1BridgePaths.
+    // aiPath::HasBridge: the file's fifth flag (aiPath::ReadBinary reads it
+    // before IsAlley), to which mmBridgeSet::Init adds the paths its leaves'
+    // cells list. MM1's ambient traffic and pedestrians never take the path.
+    // See markMm1BridgePaths.
     bool hasBridge = false;
 };
 
@@ -97,8 +98,8 @@ AiMap mm1ToAiMap(const Mm1AiMap& mm1);
 // runs straight between points, so the conversion adds points along those
 // curves (every row of the path alike, so the sections stay aligned) at most
 // `spacing` metres apart; y runs straight. `splits[i]` is how many points go
-// into segment i (from vertex i); the first and last segments (to the
-// intersections' centres) are left alone.
+// into segment i (from vertex i, at most 256); the first and last segments
+// (to the intersections' centres) are left alone.
 std::vector<int> mm1CurveSplits(const Mm1AiPath& path, float spacing);
 Mm1AiPath densifyMm1Path(const Mm1AiPath& path, const std::vector<int>& splits);
 // One curve point (CalcXZPosition): t in 0..1 from p0 to p1.
@@ -107,7 +108,8 @@ Vec3 mm1RailCurve(const Vec3& p0, const Vec3& p1, const Vec3& t0, const Vec3& t1
 // mmBridgeSet::Init flags the paths its leaf's portal cell lists (asRenderWeb's,
 // unported). Inferred stand-in: the paths whose centre line passes over a
 // leaf's deck, given as each leaf's frame and its bound's box in that frame
-// (1 m of slack around it). Returns how many paths it flagged. The
+// (1 m of slack around it). The file's own flags are kept. Returns how
+// many paths are flagged afterwards. The
 // conversion closes both sides of a flagged road to ambient traffic and
 // pedestrians (MM2's road types 1 and 2).
 struct Mm1LeafDeck {

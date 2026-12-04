@@ -15,8 +15,9 @@ void setError(std::string* error, std::string msg) {
         *error = std::move(msg);
 }
 
-// Generous limits for a corrupt file.
+// Generous limits for a corrupt file (Chicago spans 3 km).
 constexpr int kMaxCount = 1 << 16;
+constexpr float kMaxCoordinate = 1.0e5f;
 
 } // namespace
 
@@ -25,7 +26,19 @@ std::optional<Mm1AiMap> parseMm1Bai(std::span<const std::byte> data, std::string
     Mm1AiMap map;
     const int intersections = r.u16();
     const int paths = r.u16();
-    auto vec3 = [&] { return r.vec3(); };
+    // Every number is checked: positions, offsets and lengths later size the
+    // curve points (mm1CurveSplits), so a NaN or a vertex at 1e9 is refused.
+    bool sane = true;
+    auto f32 = [&] {
+        const float v = r.f32();
+        if (!std::isfinite(v) || std::fabs(v) > kMaxCoordinate)
+            sane = false;
+        return v;
+    };
+    auto vec3 = [&] {
+        const float x = f32(), y = f32(), z = f32();
+        return Vec3{x, y, z};
+    };
     auto vecs = [&](std::size_t n) {
         std::vector<Vec3> v(n);
         for (auto& x : v)
@@ -47,10 +60,10 @@ std::optional<Mm1AiMap> parseMm1Bai(std::span<const std::byte> data, std::string
         p.pedBlocked = r.u16() != 0;
         p.divided = r.u16() != 0;
         p.flat = r.u16() != 0;
-        p.bridge = r.u16() != 0;
+        p.hasBridge = r.u16() != 0;
         p.alley = r.u16() != 0;
-        p.length = r.f32();
-        p.speedLimit = r.f32();
+        p.length = f32();
+        p.speedLimit = f32();
         p.stopLight = str::lower(r.fixedString(32));
         p.oncoming = static_cast<std::int32_t>(r.u32());
         p.edgeIndex = static_cast<std::int32_t>(r.u32());
@@ -64,10 +77,10 @@ std::optional<Mm1AiMap> parseMm1Bai(std::span<const std::byte> data, std::string
         const auto vc = static_cast<std::size_t>(p.vertexCount);
         p.subSectionOffsets.resize(static_cast<std::size_t>(rows) * vc);
         for (auto& f : p.subSectionOffsets)
-            f = r.f32(); // SubSectionOffsets
+            f = f32(); // SubSectionOffsets
         p.centerOffsets.resize(vc);
         for (auto& f : p.centerOffsets)
-            f = r.f32(); // CenterOffsets: cumulative, aiPath::CenterLength
+            f = f32(); // CenterOffsets: cumulative, aiPath::CenterLength
         p.sink = static_cast<std::int32_t>(r.u32());
         p.source = static_cast<std::int32_t>(r.u32());
         p.rows.resize(static_cast<std::size_t>(rows));
@@ -81,14 +94,19 @@ std::optional<Mm1AiMap> parseMm1Bai(std::span<const std::byte> data, std::string
         p.edge = vecs(vc); // Boundaries: the outer edge row, then the curb row
         p.curb = vecs(vc);
         p.leftCurb = vecs(vc);
-        p.stopLightPos[0] = r.vec3();
-        p.stopLightPos[1] = r.vec3();
+        p.stopLightPos[0] = vec3();
+        p.stopLightPos[1] = vec3();
         for (auto& w : p.laneWidths)
-            w = r.f32();
+            w = f32();
+        // LaneLengths: (left, right) edge offsets per row; [2 * numLanes - 1] is the road's right edge.
         for (auto& w : p.laneLengths)
-            w = r.f32(); // LaneLengths: (left, right) edge offsets per row; [2 * numLanes - 1] is the road's right edge
+            w = f32();
         if (p.id != k) {
             setError(error, std::format("path {} has id {}", k, p.id));
+            return std::nullopt;
+        }
+        if (!sane) {
+            setError(error, std::format("path {}: a number is not finite or beyond 100 km", k));
             return std::nullopt;
         }
     }
@@ -116,9 +134,13 @@ std::optional<Mm1AiMap> parseMm1Bai(std::span<const std::byte> data, std::string
         for (int i = 0; i < sinks + sources; ++i)
             n.paths.push_back(static_cast<std::int32_t>(r.u32()));
         for (int i = 0; i < sinks + sources; ++i)
-            n.directions.push_back(r.f32());
+            n.directions.push_back(f32());
         if (n.id != k) {
             setError(error, std::format("intersection {} has id {}", k, n.id));
+            return std::nullopt;
+        }
+        if (!sane) {
+            setError(error, std::format("intersection {}: a number is not finite or beyond 100 km", k));
             return std::nullopt;
         }
     }
@@ -173,9 +195,13 @@ Vec3 mm1RailCurve(const Vec3& p0, const Vec3& p1, const Vec3& t0, const Vec3& t1
 std::vector<int> mm1CurveSplits(const Mm1AiPath& path, float spacing) {
     const std::size_t vc = path.center.size();
     std::vector<int> splits(vc > 0 ? vc - 1 : 0, 0);
+    // At most kMaxSplits a segment, and none for a length that is not a
+    // finite number (parseMm1Bai refuses those; a hand-built path may not).
+    constexpr float kMaxSplits = 256.0f;
     for (std::size_t i = 1; i + 2 < vc; ++i) {
         const float len = path.center[i].dist(path.center[i + 1]);
-        splits[i] = std::max(0, static_cast<int>(std::ceil(len / spacing)) - 1);
+        const float n = std::ceil(len / spacing) - 1.0f;
+        splits[i] = std::isfinite(n) ? static_cast<int>(std::clamp(n, 0.0f, kMaxSplits)) : 0;
     }
     return splits;
 }

@@ -10,6 +10,8 @@
 namespace mm2::city {
 namespace {
 
+constexpr float kMaxGrid = 4096.0f;
+
 // Whether (x, z) lies inside the convex polygon in the ground plane (either winding).
 bool insideXZ(const std::array<Vec3, 4>& v, int n, float x, float z) {
     int sign = 0;
@@ -66,9 +68,18 @@ std::optional<Mm1CellLocator> Mm1CellLocator::load(const vfs::Vfs& vfs, std::str
     }
     if (!box.valid())
         return loc;
+    // parseMm1Bound keeps the vertices within 100 km; a grid that still comes
+    // out over 4096 cells a side (131 km) is refused rather than allocated.
+    const float w = (box.max.x - box.min.x) / loc.m_gridCell, h = (box.max.z - box.min.z) / loc.m_gridCell;
+    if (!(w >= 0.0f && w < kMaxGrid && h >= 0.0f && h < kMaxGrid)) {
+        if (error)
+            *error = std::format("{}: footprints span {:.0f} x {:.0f} m", path, box.max.x - box.min.x,
+                                 box.max.z - box.min.z);
+        return std::nullopt;
+    }
     loc.m_gridMin = box.min;
-    loc.m_gridW = static_cast<int>((box.max.x - box.min.x) / loc.m_gridCell) + 1;
-    loc.m_gridH = static_cast<int>((box.max.z - box.min.z) / loc.m_gridCell) + 1;
+    loc.m_gridW = static_cast<int>(w) + 1;
+    loc.m_gridH = static_cast<int>(h) + 1;
     loc.m_grid.resize(static_cast<std::size_t>(loc.m_gridW) * static_cast<std::size_t>(loc.m_gridH));
     for (std::size_t i = 0; i < loc.m_footprints.size(); ++i) {
         Aabb fb;
@@ -90,27 +101,36 @@ std::optional<Mm1CellLocator> Mm1CellLocator::load(const vfs::Vfs& vfs, std::str
 const std::vector<int>* Mm1CellLocator::bucket(float x, float z) const {
     if (m_grid.empty())
         return nullptr;
-    const int gx = static_cast<int>(std::floor((x - m_gridMin.x) / m_gridCell));
-    const int gz = static_cast<int>(std::floor((z - m_gridMin.z) / m_gridCell));
-    if (gx < 0 || gz < 0 || gx >= m_gridW || gz >= m_gridH)
+    // Range-checked in float first: a position far outside (or NaN) would
+    // overflow the conversion.
+    const float fx = std::floor((x - m_gridMin.x) / m_gridCell);
+    const float fz = std::floor((z - m_gridMin.z) / m_gridCell);
+    if (!(fx >= 0.0f && fz >= 0.0f && fx < static_cast<float>(m_gridW) && fz < static_cast<float>(m_gridH)))
         return nullptr;
-    return &m_grid[static_cast<std::size_t>(gz) * static_cast<std::size_t>(m_gridW) + static_cast<std::size_t>(gx)];
+    const auto gx = static_cast<std::size_t>(fx), gz = static_cast<std::size_t>(fz);
+    return &m_grid[gz * static_cast<std::size_t>(m_gridW) + gx];
 }
 
 int Mm1CellLocator::find(const Vec3& position, int hint) const {
     const auto* list = bucket(position.x, position.z);
     if (!list)
         return 0;
+    // The highest footprint under the position of another cell and of the
+    // hint's, kept apart so the hint's 0.5 m preference does not depend on
+    // the order the footprints are listed in.
     int best = 0, above = 0;
-    float bestY = -1e30f, aboveY = 1e30f;
+    float bestY = -1e30f, hintY = -1e30f, aboveY = 1e30f;
+    bool hinted = false;
     for (int i : *list) {
         const Footprint& f = m_footprints[static_cast<std::size_t>(i)];
         if (!insideXZ(f.v, f.count, position.x, position.z))
             continue;
         const float y = f.heightAt(position.x, position.z);
-        const bool preferHint = f.cell == hint;
         if (y <= position.y + 1.0f) {
-            if (y > bestY + (preferHint ? -0.5f : 0.0f)) {
+            if (hint > 0 && f.cell == hint) {
+                hintY = hinted ? std::max(hintY, y) : y;
+                hinted = true;
+            } else if (y > bestY) {
                 bestY = y;
                 best = f.cell;
             }
@@ -119,6 +139,8 @@ int Mm1CellLocator::find(const Vec3& position, int hint) const {
             above = f.cell;
         }
     }
+    if (hinted && (!best || hintY >= bestY - 0.5f))
+        return hint;
     return best ? best : above;
 }
 

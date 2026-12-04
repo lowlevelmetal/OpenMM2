@@ -1,4 +1,5 @@
 // MM1 city object lists (.bng, .fcd) and their placement matrices.
+#include "TestData.h"
 #include "city/CityData.h"
 #include "city/Mm1City.h"
 #include "city/Mm1Instances.h"
@@ -96,11 +97,12 @@ TEST(Mm1Instances, MatrixFromPointsStretchesAlongTheFront) {
 }
 
 TEST(Mm1Instances, FacadeMatrixDropsTheSlope) {
-    // tfskyway: the end 7.5 m below the start. mmYInstance keeps only m0's
-    // x and z, so the facade stays level at the lowered origin.
-    const Vec3 start{-469.9f, 22.5f, -276.8f}, end{-455.3f, 15.0f, -280.1f};
-    const Mat34 full = mm1MatrixFromPoints(start, end, 24.6f);
-    const Mat34 m = mm1FacadeMatrix(start, end, 24.6f);
+    // A facade whose end is 6.5 m below its start (as an elevated road's
+    // are). mmYInstance keeps only m0's x and z, so the facade stays level
+    // at the lowered origin.
+    const Vec3 start{-120.5f, 18.0f, 64.25f}, end{-106.0f, 11.5f, 61.0f};
+    const Mat34 full = mm1MatrixFromPoints(start, end, 22.0f);
+    const Mat34 m = mm1FacadeMatrix(start, end, 22.0f);
     EXPECT_EQ(m.m0.y, 0.0f);
     EXPECT_FLOAT_EQ(m.m0.x, full.m0.x);
     EXPECT_FLOAT_EQ(m.m0.z, full.m0.z);
@@ -108,7 +110,7 @@ TEST(Mm1Instances, FacadeMatrixDropsTheSlope) {
     EXPECT_EQ(m.m2.y, 0.0f);
     EXPECT_NEAR(m.m2.mag(), 1.0f, 1e-5f);
     EXPECT_NEAR(m.m2.dot(m.m0), 0.0f, 1e-5f);
-    EXPECT_FLOAT_EQ(m.m3.y, 15.0f);
+    EXPECT_FLOAT_EQ(m.m3.y, 11.5f);
     // Both ends of the mesh at the same height.
     EXPECT_FLOAT_EQ(m.transform({-24.0f, -1.0f, 0.0f}).y, m.transform({24.0f, -1.0f, 0.0f}).y);
     // A level front is unchanged.
@@ -187,10 +189,11 @@ TEST(Mm1City, ParsesPortalsIntoPolygons) {
 }
 
 TEST(Mm1City, ParsesBridgeSetsAndLeafFrames) {
+    // Invented positions in the .gizmo layout: two leaves 66 m apart and a gate.
     const auto sets = parseMm1Gizmo("DrawBridge3\r\n"
-                                    "\ttpdrawbridge06,0,162.6,0.0,-552.6,177.6,0.0,-552.6\r\n"
-                                    "\ttpcrossgate06,0,177.6,0.15,-551.6,178.6,0.15,-551.6\r\n"
-                                    "\ttpdrawbridge06,0,162.6,0.0,-617.4,147.6,0.0,-617.4\r\n"
+                                    "\ttpdrawbridge06,0,40.0,0.0,-200.0,55.0,0.0,-200.0\r\n"
+                                    "\ttpcrossgate06,0,55.0,0.15,-199.0,56.0,0.15,-199.0\r\n"
+                                    "\ttpdrawbridge06,0,40.0,0.0,-266.0,25.0,0.0,-266.0\r\n"
                                     "DrawBridge3\r\n"
                                     "DrawBridge4\r\n"
                                     "\ttpdrawbridge06,0,1,0,2,3,0,2\r\n"
@@ -201,12 +204,12 @@ TEST(Mm1City, ParsesBridgeSetsAndLeafFrames) {
     EXPECT_TRUE(sets[0].parts[0].leaf());
     EXPECT_FALSE(sets[0].parts[1].leaf());
     EXPECT_EQ(sets[1].parts.size(), 1u);
-    // Both leaves reach 32.5 m along their -Z into the 65 m gap between them.
+    // Both leaves reach 32.5 m along their -Z into the gap between them.
     const Vec3 tip1 = sets[0].parts[0].matrix().transform({0, 0, -32.5f});
     const Vec3 tip2 = sets[0].parts[2].matrix().transform({0, 0, -32.5f});
-    EXPECT_NEAR(tip1.z, -585.1f, 0.01f);
-    EXPECT_NEAR(tip2.z, -584.9f, 0.01f);
-    EXPECT_NEAR(tip1.x, 162.6f, 0.01f);
+    EXPECT_NEAR(tip1.z, -232.5f, 0.01f);
+    EXPECT_NEAR(tip2.z, -233.5f, 0.01f);
+    EXPECT_NEAR(tip1.x, 40.0f, 0.01f);
 }
 
 TEST(Mm1City, ParsesLightingRows) {
@@ -343,20 +346,21 @@ TEST(Mm1BridgeTuning, DefaultsAreMm1Constructors) {
 }
 
 TEST(Mm1BridgeTuning, FileOverridesInOrderAndKeepsTheRest) {
-    // The layout of MM1's tune/*.mmbridgemgr.
-    const char* text = "mmBridgeMgr :07c4e688 {\r\n"
-                       "    BridgeDelta 0.199999 \r\n"
-                       "    BridgeOnDelay 1.5\r\n"
-                       "    GateOffDelay 5.3\r\n"
+    // Invented values in the layout of MM1's tune/*.mmbridgemgr (MSVC's
+    // spellings of infinity and of exponents included).
+    const char* text = "mmBridgeMgr :00000000 {\r\n"
+                       "    BridgeDelta 0.25 \r\n"
+                       "    BridgeOnDelay 1.25\r\n"
+                       "    GateOffDelay 6.5\r\n"
                        "    Bridges [\r\n"
-                       "         mmBridgeSet :07c4e6ac {\r\n"
+                       "         mmBridgeSet :00000000 {\r\n"
                        "             InitialPos 1 \r\n"
-                       "             DownInterval 20 \r\n"
-                       "             UpInterval 10\r\n"
+                       "             DownInterval 12 \r\n"
+                       "             UpInterval 7\r\n"
                        "             Triggered 1 \r\n"
                        "             TriggerTimeout 1.#INF \r\n"
-                       "             TriggerPos -17.7 6.5e-005 -547.5\r\n"
-                       "             TriggerDist2 67185.3 \r\n"
+                       "             TriggerPos 40.5 2e-005 -120.25\r\n"
+                       "             TriggerDist2 900.5 \r\n"
                        "         }\r\n"
                        "        ]\r\n"
                        "}\r\n";
@@ -364,17 +368,72 @@ TEST(Mm1BridgeTuning, FileOverridesInOrderAndKeepsTheRest) {
     defaults.sets.resize(2);
     defaults.sets[1].downInterval = 33.0f;
     const auto t = parseMm1BridgeTuning(text, defaults);
-    EXPECT_FLOAT_EQ(t.bridgeDelta, 0.199999f);
-    EXPECT_FLOAT_EQ(t.bridgeOnDelay, 1.5f);
-    EXPECT_FLOAT_EQ(t.gateOffDelay, 5.3f);
+    EXPECT_FLOAT_EQ(t.bridgeDelta, 0.25f);
+    EXPECT_FLOAT_EQ(t.bridgeOnDelay, 1.25f);
+    EXPECT_FLOAT_EQ(t.gateOffDelay, 6.5f);
     EXPECT_FLOAT_EQ(t.gateDelta, 0.6f); // not in the file
     ASSERT_EQ(t.sets.size(), 2u);
     EXPECT_EQ(t.sets[0].initialPos, 1);
-    EXPECT_FLOAT_EQ(t.sets[0].downInterval, 20.0f);
-    EXPECT_FLOAT_EQ(t.sets[0].upInterval, 10.0f);
+    EXPECT_FLOAT_EQ(t.sets[0].downInterval, 12.0f);
+    EXPECT_FLOAT_EQ(t.sets[0].upInterval, 7.0f);
     EXPECT_TRUE(t.sets[0].triggered);
     EXPECT_TRUE(std::isinf(t.sets[0].triggerTimeout));
-    EXPECT_FLOAT_EQ(t.sets[0].triggerPos.z, -547.5f);
-    EXPECT_FLOAT_EQ(t.sets[0].triggerDist2, 67185.3f);
+    EXPECT_FLOAT_EQ(t.sets[0].triggerPos.y, 2e-5f);
+    EXPECT_FLOAT_EQ(t.sets[0].triggerPos.z, -120.25f);
+    EXPECT_FLOAT_EQ(t.sets[0].triggerDist2, 900.5f);
     EXPECT_FLOAT_EQ(t.sets[1].downInterval, 33.0f); // the file lists one set
+}
+
+TEST(Mm1BridgeTuning, NumbersThatAreNotFiniteReadAsZero) {
+    // from_chars reads "nan" and "inf"; only MSVC's "1.#INF" is MM1's infinity.
+    const auto t = parseMm1BridgeTuning("mmBridgeMgr :0 {\nBridgeDelta nan\nBridges [\nmmBridgeSet :0 {\n"
+                                        "InitialPos nan\nDownInterval 1e300\n}\n]\n}\n",
+                                        Mm1BridgeTuning{});
+    EXPECT_EQ(t.bridgeDelta, 0.0f);
+    ASSERT_EQ(t.sets.size(), 1u);
+    EXPECT_EQ(t.sets[0].initialPos, 0);
+    EXPECT_EQ(t.sets[0].downInterval, 0.0f);
+    const auto rows = parseMm1Lighting("header\r\n"
+                                       "nan,inf,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,600,1,2,3,4,5,6,7,\r\n");
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0].timeOfDay, 0);
+    EXPECT_EQ(rows[0].weather, 0);
+}
+
+// Chicago from OPENMM2_MM1_SOURCE: every file loadMm1City reads parses (the
+// .fcd and .bng to their last byte), and MM1's room flags mark the river and
+// lake cells as water and Lower Wacker as covered.
+TEST(Mm1City, LoadsRetailChicago) {
+    MM2_REQUIRE_MM1_DATA();
+    std::string err;
+    const auto c = loadMm1City(*test::mm1Data(), "chicago", &err);
+    ASSERT_TRUE(c) << err;
+    // The only warnings are the 63 portals to cells the .cells file lacks.
+    int danglingPortals = 0;
+    for (const auto& w : c->warnings) {
+        if (w.starts_with("portal ") && w.ends_with(": no such cell"))
+            ++danglingPortals;
+        else
+            ADD_FAILURE() << w;
+    }
+    EXPECT_EQ(danglingPortals, 63);
+    EXPECT_EQ(c->facades.size(), 3389u);
+    EXPECT_EQ(c->bangers.size(), 5941u);
+    EXPECT_GT(c->cells.size(), 900u);
+    EXPECT_FALSE(c->portals.empty());
+    EXPECT_FALSE(c->lighting.empty());
+    EXPECT_TRUE(c->extent);
+    EXPECT_TRUE(c->cellLocator);
+    EXPECT_FALSE(c->bridges.empty());
+    const auto flags = mm1LevelRoomFlags(*c);
+    int water = 0, covered = 0;
+    for (std::size_t cell = 0; cell < flags.size(); ++cell) {
+        if (flags[cell] & LevelRoomFlag::WaterOfDeath) {
+            ++water;
+            EXPECT_TRUE(cell >= 81 && cell <= 95) << cell;
+        }
+        covered += (flags[cell] & LevelRoomFlag::Covered) ? 1 : 0;
+    }
+    EXPECT_EQ(water, 15);
+    EXPECT_GT(covered, 0);
 }

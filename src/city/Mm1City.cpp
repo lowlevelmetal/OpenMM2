@@ -34,6 +34,21 @@ std::optional<int> toInt(std::string_view s) {
     return v;
 }
 
+// A number of an MM1 text file as a float; 0 when it is none, not finite
+// (std::from_chars reads "nan" and "inf") or beyond a float's range.
+float finiteFloat(std::string_view s) {
+    const auto v = str::parseDouble(s);
+    if (!v || !std::isfinite(*v) || std::fabs(*v) > std::numeric_limits<float>::max())
+        return 0.0f;
+    return static_cast<float>(*v);
+}
+
+// A float read as a small integer (a mode, a time of day); 0 when it is not
+// finite or beyond +-1e6, where the conversion would be undefined.
+int smallInt(float v) {
+    return std::isfinite(v) && std::fabs(v) <= 1.0e6f ? static_cast<int>(v) : 0;
+}
+
 Vec3 vec3At(const std::byte* p) { return {loadLE<float>(p), loadLE<float>(p + 4), loadLE<float>(p + 8)}; }
 
 std::string_view textOf(const std::vector<std::byte>& b) {
@@ -232,7 +247,7 @@ std::vector<Mm1BridgeSet> parseMm1Gizmo(std::string_view text) {
         const auto f = str::split(line, ',');
         if (f.size() < 8)
             continue;
-        auto num = [&](std::size_t i) { return static_cast<float>(str::parseDouble(f[i]).value_or(0.0)); };
+        auto num = [&](std::size_t i) { return finiteFloat(f[i]); };
         open->parts.push_back(
             Mm1GizmoPart{str::lower(f[0]), Vec3{num(2), num(3), num(4)}, Vec3{num(5), num(6), num(7)}});
     }
@@ -246,7 +261,7 @@ Mm1BridgeTuning parseMm1BridgeTuning(std::string_view text, const Mm1BridgeTunin
         if (s.find("#INF") != std::string_view::npos)
             return s.starts_with('-') ? -std::numeric_limits<float>::infinity()
                                       : std::numeric_limits<float>::infinity();
-        return static_cast<float>(str::parseDouble(s).value_or(0.0));
+        return finiteFloat(s);
     };
     int set = -1; // the mmBridgeSet block being read
     int nextSet = 0;
@@ -277,7 +292,7 @@ Mm1BridgeTuning parseMm1BridgeTuning(std::string_view text, const Mm1BridgeTunin
         if (set >= 0) {
             Mm1BridgeSetTuning& b = t.sets[static_cast<std::size_t>(set)];
             if (key == "InitialPos")
-                b.initialPos = static_cast<int>(number(f[1]));
+                b.initialPos = smallInt(number(f[1]));
             else if (key == "DownInterval")
                 b.downInterval = number(f[1]);
             else if (key == "UpInterval")
@@ -331,11 +346,11 @@ std::vector<Mm1Lighting> parseMm1Lighting(std::string_view text) {
         const auto f = str::split(line, ',');
         if (f.size() < 28)
             continue;
-        auto num = [&](std::size_t i) { return static_cast<float>(str::parseDouble(f[i]).value_or(0.0)); };
+        auto num = [&](std::size_t i) { return finiteFloat(f[i]); };
         auto byte = [&](std::size_t i) { return static_cast<std::uint8_t>(std::clamp(num(i), 0.0f, 255.0f)); };
         Mm1Lighting l;
-        l.timeOfDay = static_cast<int>(num(0));
-        l.weather = static_cast<int>(num(1));
+        l.timeOfDay = smallInt(num(0));
+        l.weather = smallInt(num(1));
         l.sunHeading = num(2);
         l.sunPitch = num(3);
         l.sunColor = {num(4), num(5), num(6)};

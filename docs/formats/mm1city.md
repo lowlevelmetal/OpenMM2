@@ -30,6 +30,16 @@ ground and landmarks are prebuilt meshes per cell, and the buildings are
 
 Chicago has 978 cells. The `_h`/`_m`/`_l` meshes are the streets; `_h2`,
 `_m2`, `_l2` and `_a2` hold more (the lake, the elevated Loop, landmarks).
+63 of its portals name a cell that `.cells` lacks; `loadMm1City` drops
+them with a warning.
+
+With `OPENMM2_MM1_SOURCE` set, ctest checks the retail files: every `.bms`
+(`Bms.RetailMeshesAllParse`), bound and `physics.db`
+(`Mm1Bound.RetailBoundsAllParse`), `tex16*` texture and `global.tsh`
+(`Dds.RetailTexturesAllDecode`), `.dlp` (`Dlp.RetailTemplatesAllParse`),
+Chicago's files and room flags (`Mm1City.LoadsRetailChicago`), its road
+network (`Mm1AiMap.ChicagoConvertsCleanly`) and its collision's water
+(`Mm1Level.ChicagosWaterFollowsItsRoomFlags`).
 
 ## `.bng` and `.fcd`
 
@@ -287,11 +297,13 @@ the two hinges), whose samples are MM1's own `bridgemove` and `bridgebell`
 (MM2's data kept them; MM1's mmBridgeAudMgr's mixing is not ported). Not ported: the gates
 breaking.
 
-Traffic (`aiPath::HasBridge`): `mmBridgeSet::Init` flags the paths its
-leaf's portal cell lists, and MM1's ambient traffic (`aiMap` link choice,
-`aiGoalRandomDrive`) and pedestrians never take a flagged path, whatever the
-bridge's state. OpenMM2 flags the paths whose centre line passes over a
-leaf's deck (`city::markMm1BridgePaths`, inferred: the portal web's lists are
+Traffic (`aiPath::HasBridge`): the `.bai` path's fifth flag
+(`aiPath::ReadBinary`), to which `mmBridgeSet::Init` adds the paths its
+leaf's portal cell lists (outside network games); MM1's ambient traffic
+(`aiMap` link choice, `aiGoalRandomDrive`) and pedestrians never take a
+flagged path, whatever the bridge's state. OpenMM2 keeps the file's flags
+and adds the paths whose centre line passes over a leaf's deck
+(`city::markMm1BridgePaths`, inferred: the portal web's lists are
 unported), 18 in Chicago (one road per bridge), and closes both sides of
 those roads to ambient traffic and pedestrians (MM2's road types 1 and 2).
 `mm2tool mm1cityinfo` lists them.
@@ -627,10 +639,21 @@ are in range, their normals unit, and all but two lie on their planes.
 Most wind counter-clockwise about their normals, as MM2's collector expects;
 the rest are turned round on load.
 
-`mtl/physics.db` is big-endian: a u32 count (98), then 88-byte records, a
-32-byte name and 14 floats (inferred: friction, elasticity, ...). The names
-confirm the 1-based indexing: cell 1000's polygons use 73, 74 and 75,
-`RINTER`, `RWALK` and `SDWLK`, the textures of its mesh.
+`mtl/physics.db` is big-endian: a u32 count (98), then 88-byte records,
+`agiPhysParameters` (Open1560 `agi/physdef.h`):
+
+```
+char    name[32]
+f32     friction, elasticity, drag
+f32     bumpHeight, bumpWidth, bumpDepth, sinkDepth
+u32     type, sound
+f32     velocity[2], ptxColor[3]
+```
+
+`asset::parseMm1PhysicsDb` reads every field; only the names are used so
+far (`Mm1Level` maps them to MM2's materials). The names confirm the
+1-based indexing: cell 1000's polygons use 73, 74 and 75, `RINTER`,
+`RWALK` and `SDWLK`, the textures of its mesh.
 
 ## Verification
 
