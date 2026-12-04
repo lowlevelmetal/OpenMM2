@@ -1,7 +1,8 @@
 # One test executable per module (tests/<module>/test_*.cpp) so a module can be
 # tested in isolation. Tests needing retail game data read the location from
-# OPENMM2_GAME_DATA (a disc image, disc mount or install directory) and call
-# GTEST_SKIP() when it is unset.
+# OPENMM2_GAME_DATA (a disc image, disc mount or install directory), those
+# needing Midtown Madness 1's from OPENMM2_MM1_SOURCE, and call GTEST_SKIP()
+# when it is unset.
 include(GoogleTest)
 
 foreach(module IN LISTS OPENMM2_MODULES)

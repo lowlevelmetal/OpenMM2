@@ -21,6 +21,12 @@ namespace mm2::test {
 // shared by all tests in the executable.
 const vfs::Vfs* gameData();
 
+// Midtown Madness 1's archives mounted from $OPENMM2_MM1_SOURCE (an MM1 disc
+// image, a folder holding CORE.AR, or CORE.AR itself) under vfs::kMm1Prefix,
+// as the game mounts them (vfs::mountMm1Source), or nullptr when unavailable.
+// Mounted once and shared by all tests in the executable.
+const vfs::Vfs* mm1Data();
+
 } // namespace mm2::test
 
 // Skips the current test when retail game data is not available.
@@ -28,4 +34,11 @@ const vfs::Vfs* gameData();
     do {                                                                                                     \
         if (!::mm2::test::gameData())                                                                        \
             GTEST_SKIP() << "set OPENMM2_GAME_DATA to a Midtown Madness 2 disc image or install directory"; \
+    } while (0)
+
+// Skips the current test when MM1's data is not available.
+#define MM2_REQUIRE_MM1_DATA()                                                                               \
+    do {                                                                                                     \
+        if (!::mm2::test::mm1Data())                                                                         \
+            GTEST_SKIP() << "set OPENMM2_MM1_SOURCE to a Midtown Madness 1 disc image, folder or CORE.AR";   \
     } while (0)

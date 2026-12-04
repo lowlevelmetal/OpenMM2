@@ -190,6 +190,10 @@ at a disc image, disc or installation:
 OPENMM2_GAME_DATA=~/Downloads/midtown2.iso ctest --preset linux-gcc-release
 ```
 
+The tests of the MM1 cities' formats likewise read Midtown Madness 1's
+archives from `OPENMM2_MM1_SOURCE` (an MM1 disc image, a folder holding
+`CORE.AR`, or `CORE.AR` itself) and are skipped without it.
+
 ### Packages
 
 ```sh

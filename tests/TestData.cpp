@@ -3,6 +3,7 @@
 #include "core/Log.h"
 #include "core/StringUtil.h"
 #include "vfs/GameSource.h"
+#include "vfs/Mm1Source.h"
 
 #include <cstdlib>
 
@@ -22,6 +23,22 @@ const vfs::Vfs* gameData() {
         auto v = std::make_unique<vfs::Vfs>();
         if (!vfs::mountGameSource(*v, *source, &error)) {
             log::error("OPENMM2_GAME_DATA: {}", error);
+            return nullptr;
+        }
+        return v;
+    }();
+    return instance.get();
+}
+
+const vfs::Vfs* mm1Data() {
+    static const std::unique_ptr<vfs::Vfs> instance = []() -> std::unique_ptr<vfs::Vfs> {
+        const char* env = std::getenv("OPENMM2_MM1_SOURCE");
+        if (!env || !*env)
+            return nullptr;
+        std::string error;
+        auto v = std::make_unique<vfs::Vfs>();
+        if (!vfs::mountMm1Source(*v, str::toPath(env), &error)) {
+            log::error("OPENMM2_MM1_SOURCE: {}", error);
             return nullptr;
         }
         return v;
