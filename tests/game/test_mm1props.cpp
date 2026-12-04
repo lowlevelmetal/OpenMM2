@@ -8,56 +8,59 @@ using namespace mm2::game::bangers;
 
 namespace {
 
-// MM1's tune/tpltst.mmbangerdata (a street light), as shipped.
-constexpr std::string_view kStreetLight = R"(mmBangerData :05e1f360 {
-    NodeName "tpltst"
-    AudioId 3 
-    Size 5.876 12.64 0.7594
-    CG -2.786 6.322 -4.917e-007
+// A synthetic street light in MM1's mmBangerData layout, with invented values:
+// MiniParser's object addresses, the birth rule's class name, MSVC's
+// three-digit exponents, trailing spaces after values and the PartNames list
+// MM2's reader does not know.
+constexpr std::string_view kStreetLight = R"(mmBangerData :0badf00d {
+    NodeName "tpsynlamp"
+    AudioId 7
+    Size 3.5 9.25 0.5
+    CG -1.5 4.75 -2.5e-007
     Offset 0 0 0
-    GlowOffset -2.26 6.27 0
-    Mass 2000 
-    Elasticity 0.5 
-    Friction 0.9 
-    ImpulseLimit2 9.6e+007 
-    SpinAxis 0 
-    Flash 0 
-    CollisionType 4 
-    NumParts 2 
+    GlowOffset -1.25 4.5 0
+    Mass 1500
+    Elasticity 0.25
+    Friction 0.75
+    ImpulseLimit2 4.5e+007
+    SpinAxis 0
+    Flash 0
+    CollisionType 4
+    NumParts 2
     PartNames [
-"BREAK_PROPLIGHT01"         
-"BREAK_PROPLIGHT02"         
+"BREAK_SYNLAMP01"
+"BREAK_SYNLAMP02"
         ]
-    BirthRule asBirthRule :05e1f3ec {
-            Position 0 0 0
-            PositionVar 0 0 0
-            Velocity 0 0 0
-            VelocityVar 0 0 0
-            Life 1 
-            LifeVar 0 
-            Mass 1 
-            MassVar 0 
-            Radius 1 
-            RadiusVar 0 
-            Drag 0 
-            DragVar 0 
-            DRadius 0 
-            DRadiusVar 0 
-            DAlpha 0 
-            DAlphaVar 0 
-            DRotation 0 
-            DRotationVar 0 
-            InitialBlast 0 
-            SpewRate 0 
-            SpewTimeLimit 0 
-            Gravity -9.8 
-            TexFrameStart 0 
-            TexFrameEnd 0 
-            BirthFlags 0 
+    BirthRule asBirthRule :0badf04c {
+            Position 0 0.5 0
+            PositionVar 0.25 0 0.25
+            Velocity 0 2 0
+            VelocityVar 1 0.5 1
+            Life 2.5
+            LifeVar 0.5
+            Mass 3
+            MassVar 0
+            Radius 0.75
+            RadiusVar 0.25
+            Drag 0.5
+            DragVar 0
+            DRadius 0.125
+            DRadiusVar 0
+            DAlpha -4
+            DAlphaVar 0
+            DRotation 6
+            DRotationVar 2
+            InitialBlast 5
+            SpewRate 0
+            SpewTimeLimit 0
+            Gravity -4.5
+            TexFrameStart 0
+            TexFrameEnd 3
+            BirthFlags 0
         }
-    TexNumber 0 
+    TexNumber 0
     BillFlags 32
-    YRadius 0.152 
+    YRadius 0.125
 }
 )";
 
@@ -65,21 +68,29 @@ constexpr std::string_view kStreetLight = R"(mmBangerData :05e1f360 {
 
 TEST(Mm1Props, Mm2ReadsMm1BangerData) {
     std::string err;
-    auto d = parseMm1BangerData("tpltst", kStreetLight, &err);
+    auto d = parseMm1BangerData("tpsynlamp", kStreetLight, &err);
     ASSERT_TRUE(d) << err;
-    EXPECT_FLOAT_EQ(d->size.y, 12.64f);
-    EXPECT_FLOAT_EQ(d->cg.x, -2.786f);
-    EXPECT_FLOAT_EQ(d->mass, 2000.0f);
+    EXPECT_FLOAT_EQ(d->size.y, 9.25f);
+    EXPECT_FLOAT_EQ(d->cg.x, -1.5f);
+    EXPECT_FLOAT_EQ(d->cg.z, -2.5e-7f);
+    EXPECT_FLOAT_EQ(d->mass, 1500.0f);
+    EXPECT_FLOAT_EQ(d->impulseLimit2, 4.5e7f);
     // MM1's CollisionType 4 (a prop colliding with terrain and movers) as
     // MM2's 0x10, and MM1's bound (bnd/<name>_bnd.bnd) for it.
     EXPECT_EQ(d->collisionType, 0x10);
     EXPECT_TRUE(d->mm1);
     EXPECT_EQ(d->numParts, 2);
     EXPECT_EQ(d->billFlags, 32);
-    EXPECT_FLOAT_EQ(d->yRadius, 0.152f);
+    EXPECT_FLOAT_EQ(d->yRadius, 0.125f);
+    // MM1's AudioId is the prop's impact sound.
+    EXPECT_EQ(d->colliderId, 7);
     ASSERT_EQ(d->glowOffsets.size(), 1u);
-    EXPECT_FLOAT_EQ(d->glowOffsets[0].x, -2.26f);
+    EXPECT_FLOAT_EQ(d->glowOffsets[0].x, -1.25f);
+    // The birth rule behind its class name and address, read by field name.
     ASSERT_TRUE(d->birthRule);
+    EXPECT_FLOAT_EQ(d->birthRule->life, 2.5f);
+    EXPECT_FLOAT_EQ(d->birthRule->gravity, -4.5f);
+    EXPECT_EQ(d->birthRule->texFrameEnd, 3);
 }
 
 // MM1's trees (BillFlags 31) are billboards at every level of detail

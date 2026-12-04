@@ -18,10 +18,10 @@ std::vector<Vec3> squareLoop() {
 } // namespace
 
 TEST(Mm1Anim, ParsesPointLists) {
-    const auto p = parseMm1AnimPath("40.125,12.0002,-75.5\r\n40.25,12.0001,-50.375\n\nbad\n");
+    const auto p = parseMm1AnimPath("40.125,9.5,-75.25\r\n41.5,9.25,-60.75\n\nbad\n");
     ASSERT_EQ(p.size(), 2u);
     EXPECT_FLOAT_EQ(p[0].x, 40.125f);
-    EXPECT_FLOAT_EQ(p[1].z, -50.375f);
+    EXPECT_FLOAT_EQ(p[1].z, -60.75f);
 }
 
 TEST(Mm1Anim, TrainCurvePassesThroughThePoints) {

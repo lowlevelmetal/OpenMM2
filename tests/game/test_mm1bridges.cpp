@@ -29,18 +29,19 @@ Part gate() {
     return p;
 }
 
-// A set as Chicago's: a leaf, two gates, the other leaf, two gates.
+// A synthetic set laid out as MM1's are: a leaf, two gates, the other leaf
+// (65 m across the water, facing the first), two gates.
 city::Mm1City cityWithOneBridge() {
     city::Mm1City c;
     city::Mm1BridgeSet set;
-    set.name = "DrawBridge3";
+    set.name = "TestBridge";
     auto part = [](const char* model, Vec3 a, Vec3 b) { return city::Mm1GizmoPart{model, a, b}; };
-    set.parts = {part("tpdrawbridge06", {162.6f, 0, -552.6f}, {177.6f, 0, -552.7f}),
-                 part("tpcrossgate06", {177.6f, 0.15f, -551.6f}, {178.6f, 0.15f, -551.7f}),
-                 part("tpcrossgate06", {147.6f, 0.15f, -551.4f}, {146.6f, 0.15f, -551.3f}),
-                 part("tpdrawbridge06", {162.6f, 0, -617.4f}, {147.6f, 0, -617.4f}),
-                 part("tpcrossgate06", {147.6f, 0.15f, -618.5f}, {146.6f, 0.15f, -618.5f}),
-                 part("tpcrossgate06", {177.6f, 0.15f, -618.5f}, {178.6f, 0.15f, -618.5f})};
+    set.parts = {part("tpdrawbridge06", {100.0f, 0, -500.0f}, {115.0f, 0, -500.0f}),
+                 part("tpcrossgate06", {116.0f, 0.25f, -499.0f}, {117.0f, 0.25f, -499.0f}),
+                 part("tpcrossgate06", {84.0f, 0.25f, -499.0f}, {83.0f, 0.25f, -499.0f}),
+                 part("tpdrawbridge06", {100.0f, 0, -565.0f}, {85.0f, 0, -565.0f}),
+                 part("tpcrossgate06", {84.0f, 0.25f, -566.0f}, {83.0f, 0.25f, -566.0f}),
+                 part("tpcrossgate06", {116.0f, 0.25f, -566.0f}, {117.0f, 0.25f, -566.0f})};
     c.bridges.push_back(set);
     return c;
 }
@@ -130,9 +131,10 @@ TEST(Mm1Bridges, RaceTuningTriggersNearTheBridge) {
     const auto& s = t.sets[0];
     EXPECT_TRUE(s.triggered);
     EXPECT_EQ(s.initialPos, 0);
-    // The leaves' midpoint, four times their distance (as race6's 67185).
-    EXPECT_NEAR(s.triggerPos.z, -585.0f, 1e-3f);
-    EXPECT_NEAR(s.triggerDist2, 64.8f * 64.8f * 16.0f, 1.0f);
+    // The leaves' midpoint, four times their distance.
+    EXPECT_NEAR(s.triggerPos.x, 100.0f, 1e-3f);
+    EXPECT_NEAR(s.triggerPos.z, -532.5f, 1e-3f);
+    EXPECT_NEAR(s.triggerDist2, 65.0f * 65.0f * 16.0f, 1.0f);
     EXPECT_TRUE(std::isinf(s.triggerTimeout));
     EXPECT_NEAR(t.bridgeOnGoal, 0.314159f, 1e-5f);
 }
@@ -160,7 +162,7 @@ TEST(Mm1Bridges, SetCyclesAndTriggers) {
         std::ofstream f(dir / "mm1" / "tune" / "race1.mmbridgemgr");
         f << "mmBridgeMgr :0 {\n    Bridges [\n        mmBridgeSet :0 {\n"
              "            DownInterval 2\n            UpInterval 1\n            Triggered 1\n"
-             "            TriggerPos 162 0 -585\n            TriggerDist2 100\n        }\n    ]\n}\n";
+             "            TriggerPos 100 0 -532.5\n            TriggerDist2 100\n        }\n    ]\n}\n";
     }
     vfs::Vfs vfs;
     vfs.mount(std::make_shared<vfs::DirectoryFs>(dir));
@@ -177,7 +179,7 @@ TEST(Mm1Bridges, SetCyclesAndTriggers) {
         b.update(0.1f, Vec3{0, 0, 0});
     EXPECT_EQ(b.sets()[0].state, 3);
     // Within 10 m: the parts switch up and the set moves.
-    b.update(0.1f, Vec3{162, 0, -585});
+    b.update(0.1f, Vec3{100, 0, -532.5f});
     EXPECT_EQ(b.sets()[0].state, 2);
     EXPECT_EQ(b.sets()[0].switchOn, 1);
     // Up within a few seconds (leaves: 0.9 s delay, 5 s turning).
