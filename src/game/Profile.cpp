@@ -48,8 +48,9 @@ bool isProgressCity(std::string_view name) {
 // OpenMM2 (MM1 cities): MM1's own mmInterface::CitySetupCB, in "chicago"
 // only, hands the race menu the driver's checkpoint progress mask, kept in
 // the same groups of three (mmPlayerData::ResolveCheckpointProgress;
-// Open1560's game.asm); its blitz and circuit masks only mark the races
-// passed, and MM1 has no crash course.
+// Open1560's game.asm, Copyright (C) 2020 Brick, GPL-3.0-or-later); its
+// blitz and circuit masks only mark the races passed, and MM1 has no crash
+// course.
 bool isMm1ProgressCity(const CityProgressInfo& c) {
     return c.mm1 && str::iequals(c.name, "chicago");
 }

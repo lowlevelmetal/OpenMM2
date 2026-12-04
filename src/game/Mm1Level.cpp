@@ -1,5 +1,5 @@
 // The cells' bounds and Chicago's special ones follow asRenderWeb::LoadRoomBounds
-// (renderweb.cpp, Open1560's game.asm; GPL-3.0).
+// (renderweb.cpp, Open1560's game.asm), Copyright (C) 2020 Brick, GPL-3.0-or-later.
 #include "game/Mm1Level.h"
 
 #include "asset/Bms.h"

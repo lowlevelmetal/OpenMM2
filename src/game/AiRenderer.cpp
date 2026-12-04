@@ -276,7 +276,8 @@ void AiRenderer::drawSignal(const ai::Signal& signal, const Mat34& frame, const 
         return;
     const char* time = nightGlows ? "NIGHT" : "DAY";
     if (signal.mm1) {
-        // OpenMM2, MM1's aiTrafficLightInstance::Draw: one of six
+        // OpenMM2, MM1's aiTrafficLightInstance::Draw (derived from Open1560's
+        // game.asm, Copyright (C) 2020 Brick, GPL-3.0-or-later): one of six
         // glows (GLOWREDDAY .. GLOWGREENNIGHT), modelled about the CG like
         // the body, so drawn at GetMatrix; no pedestrian signal.
         if (const GpuMesh* glow = findFilledLod(*model, std::format("GLOW{}{}", colour, time), asset::Lod::High)) {

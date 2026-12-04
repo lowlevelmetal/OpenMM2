@@ -5,9 +5,10 @@
 // its MM1 cities (not in MM2).
 //
 // Layout after Open1560's agiMeshSet::BinaryLoad (code/midtown/agiworld/
-// meshload.cpp, GPL-3.0). A mesh set has positions, and "adjuncts": the
-// per-corner records (position index plus optional normal, uv and colour)
-// that the surfaces (triangles or quads) index.
+// meshload.cpp), Copyright (C) 2020 Brick, GPL-3.0-or-later. A mesh set has
+// positions, and "adjuncts": the per-corner records (position index plus
+// optional normal, uv and colour) that the surfaces (triangles or quads)
+// index.
 
 #include "asset/Pkg.h"
 #include "core/Math.h"

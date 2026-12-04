@@ -21,7 +21,7 @@ void setError(std::string* error, std::string msg) {
 }
 
 // UnpackNormal from Open1560 code/midtown/agiworld/packnorm.cpp
-// (Copyright (C) 2020 Brick, GPL-3.0), unchanged.
+// (Copyright (C) 2020 Brick, GPL-3.0-or-later), unchanged.
 // clang-format off
 constexpr std::array<Vec3, 198> kNormals{{
     { 0.0000f,  0.0000f,  1.0000f }, { 1.0000f,  0.0000f,  0.0000f }, { 0.0000f,  1.0000f,  0.0000f }, {-1.0000f,  0.0000f,  0.0000f }, { 0.0000f, -1.0000f,  0.0000f }, { 0.0000f,  0.0000f, -1.0000f },

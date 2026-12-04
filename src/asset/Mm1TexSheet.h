@@ -5,9 +5,9 @@
 // MM2 never reads it; OpenMM2 reads it for the Chicago port. See
 // docs/formats/mm1city.md.
 //
-// After Open1560 (GPL-3.0): agiTexProp (agiworld/texsheet.h), and
-// agiTexSheet::Load / Lookup / RemapName / GetVariationCount and
-// GetPackedTexture (game.asm, agiworld/texsort.cpp).
+// After Open1560 (Copyright (C) 2020 Brick, GPL-3.0-or-later): agiTexProp
+// (agiworld/texsheet.h), and agiTexSheet::Load / Lookup / RemapName /
+// GetVariationCount and GetPackedTexture (game.asm, agiworld/texsort.cpp).
 
 #include <cstdint>
 #include <optional>

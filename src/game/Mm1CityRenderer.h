@@ -5,10 +5,11 @@
 // graphics (ray traced shadows and reflections, water, glowing windows)
 // apply to it. CityRenderer hands its draws to this when the city is MM1's.
 //
-// What is drawn, after Open1560's mmCellRenderer and mmFacadeInstance:
-// every cell's prebuilt meshes (CULL<n> groups H/M/L/A and H2/M2/L2/A2) and
-// the facades and buildings of city/<city>.fcd. Textures resolve through
-// MM1's texture sheet (asset::Mm1TexSheet) for the time of day.
+// What is drawn, after Open1560's mmCellRenderer and mmFacadeInstance
+// (Copyright (C) 2020 Brick, GPL-3.0-or-later): every cell's prebuilt
+// meshes (CULL<n> groups H/M/L/A and H2/M2/L2/A2) and the facades and
+// buildings of city/<city>.fcd. Textures resolve through MM1's texture
+// sheet (asset::Mm1TexSheet) for the time of day.
 //
 // First pass, still to port: MM1's portal culling (every cell in the
 // frustum and within the far clip is drawn), its exact level-of-detail

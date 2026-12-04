@@ -6,8 +6,9 @@
 // neither (its binary bounds are another format, see bnd.md); OpenMM2 reads
 // them for its MM1 cities (not in MM2). See docs/formats/mm1city.md.
 //
-// After Open1560 (GPL-3.0): mmBoundTemplate and mmPolygon (mmdyna/
-// bndtmpl.h, poly.h) and mmBoundTemplate::Load's binary branch (game.asm).
+// After Open1560 (Copyright (C) 2020 Brick, GPL-3.0-or-later):
+// mmBoundTemplate and mmPolygon (mmdyna/bndtmpl.h, poly.h) and
+// mmBoundTemplate::Load's binary branch (game.asm).
 
 #include "core/Math.h"
 

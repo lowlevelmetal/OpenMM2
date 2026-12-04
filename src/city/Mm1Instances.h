@@ -6,8 +6,9 @@
 // reads them for its MM1 cities (not in MM2). See docs/formats/mm1city.md.
 //
 // Read as MM1's mmCullCity::LoadBangers / LoadFacades do (Open1560
-// code/midtown/game.asm, GPL-3.0): a u32 count, then fixed records each
-// followed by a NUL-terminated mesh name, all handed to mmCullCity::AddInstance.
+// code/midtown/game.asm, Copyright (C) 2020 Brick, GPL-3.0-or-later): a u32
+// count, then fixed records each followed by a NUL-terminated mesh name, all
+// handed to mmCullCity::AddInstance.
 
 #include "core/Math.h"
 

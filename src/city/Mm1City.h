@@ -5,8 +5,9 @@
 // them, the facades and the props. MM2 has no such city; OpenMM2 reads it
 // for its MM1 cities (not in MM2). See docs/formats/mm1city.md.
 //
-// After Open1560 (GPL-3.0): asRenderWeb::LoadCells / LoadPortals
-// (mmcity/renderweb.cpp) and mmCellRenderer::Init (game.asm).
+// After Open1560 (Copyright (C) 2020 Brick, GPL-3.0-or-later):
+// asRenderWeb::LoadCells / LoadPortals (mmcity/renderweb.cpp) and
+// mmCellRenderer::Init (game.asm).
 
 #include "city/Mm1CellLocator.h"
 #include "city/Mm1Instances.h"
@@ -126,7 +127,7 @@ inline constexpr int NoSkid = 0x40;
 // value plus, in Chicago (mmGame::Init's CHICAGO: a map name starting with
 // 'c'), 0x20 for cells below 200 and cells 513 and 646, NoSkid for Static
 // rooms and cell 36, 0x20 for Water rooms, 0x80 for cell 5 and 0x100 for
-// cells 1352 and 1379. After Open1560 (GPL-3.0), game.asm.
+// cells 1352 and 1379. After Open1560's game.asm.
 int mm1CellRoomFlags(std::string_view city, int cell, int fileFlags);
 
 // asRenderWeb::LoadCells: "<count>\n<max id>\n" then

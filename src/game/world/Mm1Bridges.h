@@ -3,16 +3,17 @@
 // OpenMM2 (not in MM2): a Midtown Madness 1 city's drawbridges
 // (city/<city>.gizmo), raised and lowered as MM1 does it.
 //
-// After MM1's mmBridgeMgr / mmBridgeSet / mmAnimDOF (Open1560's game.asm;
-// GPL-3.0): each set (two leaves and their four crossing gates) waits down
-// for DownInterval seconds, switches its parts up, waits up for UpInterval
-// seconds, and switches them down again; a triggered set first waits until
-// the player comes near (races). Each part runs a progress 0..1 at its
-// Delta per second once its delay has passed, eased by (1 - cos(t pi)) / 2
-// to an angle between its off and on goals, and turns its hinge frame by it
-// (leaves about their X axis, gates about their Z axis). The tuning is
-// tune/<mode>.mmbridgemgr (city::parseMm1BridgeTuning) over MM1's defaults
-// and, for races, the triggers mmBridgeMgr::Init sets up.
+// After MM1's mmBridgeMgr / mmBridgeSet / mmAnimDOF (Open1560's game.asm,
+// Copyright (C) 2020 Brick, GPL-3.0-or-later): each set (two leaves and
+// their four crossing gates) waits down for DownInterval seconds, switches
+// its parts up, waits up for UpInterval seconds, and switches them down
+// again; a triggered set first waits until the player comes near (races).
+// Each part runs a progress 0..1 at its Delta per second once its delay has
+// passed, eased by (1 - cos(t pi)) / 2 to an angle between its off and on
+// goals, and turns its hinge frame by it (leaves about their X axis, gates
+// about their Z axis). The tuning is tune/<mode>.mmbridgemgr
+// (city::parseMm1BridgeTuning) over MM1's defaults and, for races, the
+// triggers mmBridgeMgr::Init sets up.
 //
 // The leaves are MM2 gizmo bodies (GizmoBody, MM2's moving bangers) so the
 // cars collide with them where they are, with MM1's own bounds

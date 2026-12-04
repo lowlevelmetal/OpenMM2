@@ -6,8 +6,9 @@
 // its MM1 cities (not in MM2). See docs/formats/mm1city.md.
 //
 // Layout after Open1560's aiMap / aiPath / aiIntersection::ReadBinary
-// (game.asm, GPL-3.0) and the class layouts in mmai/aiPath.h and
-// aiIntersection.h. Verified: Chicago's file parses to its last byte.
+// (game.asm) and the class layouts in mmai/aiPath.h and aiIntersection.h,
+// Copyright (C) 2020 Brick, GPL-3.0-or-later. Verified: Chicago's file
+// parses to its last byte.
 //
 // MM1's paths run one way and come in pairs (OncomingPath); MM2's carry both
 // directions as a path's left and right sides. Each MM1 lane, sidewalk and

@@ -4,9 +4,10 @@
 // which MM1 still reads at run time for a few named points. OpenMM2 reads
 // only what it needs: the groups and the vertex positions.
 //
-// After Open1560 (GPL-3.0): DLPTemplate::Load, DLPGroup::Load,
-// DLPPatch::Load and DLPVertex::Load (agi/dlptmpl.cpp). Everything is big
-// endian. Verified on Chicago's drawbridge and crossing gate templates.
+// After Open1560 (Copyright (C) 2020 Brick, GPL-3.0-or-later):
+// DLPTemplate::Load, DLPGroup::Load, DLPPatch::Load and DLPVertex::Load
+// (agi/dlptmpl.cpp). Everything is big endian. Verified on Chicago's
+// drawbridge and crossing gate templates.
 
 #include "core/Math.h"
 

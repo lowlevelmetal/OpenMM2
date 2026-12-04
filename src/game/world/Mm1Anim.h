@@ -4,11 +4,12 @@
 // objects (city/<city>/anim.csv): the El train and the airliner.
 //
 // After MM1's mmAnimMgr / mmAnimSpline, mmAnimTrain / mmAnimTrainCar and
-// mmAnimPlane (Open1560's game.asm; GPL-3.0). mmAnimSpline::Init starts an
-// object by its file's name: anim_eltrain.csv a train, anim_plane.csv a
-// plane, anim_boat.csv a boat (InitBoat does nothing in the release, so
-// there are no boats; anim_sailboat.csv matches no name). Each file is a
-// list of "x,y,z" points.
+// mmAnimPlane (Open1560's game.asm, Copyright (C) 2020 Brick,
+// GPL-3.0-or-later). mmAnimSpline::Init starts an object by its file's
+// name: anim_eltrain.csv a train, anim_plane.csv a plane, anim_boat.csv a
+// boat (InitBoat does nothing in the release, so there are no boats;
+// anim_sailboat.csv matches no name). Each file is a list of "x,y,z"
+// points.
 //
 // The train: six r_L_train cars on a closed Hermite curve through the
 // points (TrainHermite; segment i's tangents unit(p[i+1] - p[i-1]) and

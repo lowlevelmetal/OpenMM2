@@ -1,3 +1,5 @@
+// MM1's props and traffic cars as MM1 sets them up: derived from Open1560
+// (code/midtown/game.asm), Copyright (C) 2020 Brick, GPL-3.0-or-later.
 #include "game/Mm1Props.h"
 
 #include "asset/Bms.h"

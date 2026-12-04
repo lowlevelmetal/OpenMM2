@@ -15,7 +15,8 @@ namespace mm2::vfs {
 // MM1's VirtualFileSystem does. MM2 itself never reads this format; OpenMM2
 // uses it only to convert MM1 content (see docs/formats/ares.md).
 //
-// Layout follows Open1560 (code/midtown/stream/vfsystem.{h,cpp}, GPL-3.0):
+// Layout follows Open1560 (code/midtown/stream/vfsystem.{h,cpp}), Copyright
+// (C) 2020 Brick, GPL-3.0-or-later:
 //   0x00  char[4]  "ARES"
 //   0x04  u32      node count
 //   0x08  u32      root count (nodes [0, rootCount) are the top directory)

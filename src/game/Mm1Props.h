@@ -12,6 +12,11 @@
 // bms/<model>/<part>_<lod>.bms, data tune/<model>_<part>.mmbangerdata) as
 // MM2's "BREAKnn" mesh groups and "<model>_breakNN" entries. Textures are
 // resolved through MM1's texture sheet for the session's look.
+//
+// How MM1 sets them up (mmBangerData's PartNames,
+// mmUnhitBangerInstance::Init, mmBangerInstance::DrawGlow,
+// aiTrafficLightInstance::Init, mmWheel::Init) is derived from Open1560
+// (code/midtown/game.asm), Copyright (C) 2020 Brick, GPL-3.0-or-later.
 
 #include "asset/Mm1TexSheet.h"
 #include "asset/VehicleModel.h"
