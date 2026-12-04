@@ -52,10 +52,13 @@ The build puts it here because it was configured with -DOPENMM2_PORTABLE_BUILD=O
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_BINARY_DIR}/portable.txt"
                 "$<TARGET_FILE_DIR:openmm2>/portable.txt"
         VERBATIM)
-else()
-    # Remove the one a build configured with the option left there.
+elseif(EXISTS "${CMAKE_CURRENT_BINARY_DIR}/portable.txt")
+    # This build was configured with the option before: remove the portable.txt it put next to the executable, but
+    # only that one (the same text as the copy it generated), not one the developer put there by hand.
     add_custom_command(TARGET openmm2 POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:openmm2>/portable.txt"
+        COMMAND ${CMAKE_COMMAND} "-DGENERATED=${CMAKE_CURRENT_BINARY_DIR}/portable.txt"
+                "-DINSTALLED=$<TARGET_FILE_DIR:openmm2>/portable.txt"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/RemoveBuildPortable.cmake"
         VERBATIM)
 endif()
 
