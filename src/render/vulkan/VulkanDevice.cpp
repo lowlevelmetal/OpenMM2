@@ -3344,12 +3344,13 @@ void VulkanDevice::setScissor(const Rect* r) {
 }
 
 void VulkanDevice::clear(const ClearValues& cv) {
-    if (m_pass == Pass::None)
+    // The ray scene's capture records no render pass.
+    if (m_pass == Pass::None || m_pass == Pass::RayScene)
         return;
     const Extent2D e = passExtent();
     VkClearAttachment atts[2]{};
     std::uint32_t n = 0;
-    if (cv.clearColor) {
+    if (cv.clearColor && m_pass != Pass::Shadow) { // the shadow pass has depth only
         atts[n].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         atts[n].colorAttachment = 0;
         atts[n].clearValue.color = {{cv.color.x, cv.color.y, cv.color.z, cv.color.w}};
