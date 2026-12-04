@@ -19,9 +19,12 @@ add_library(mm2_app STATIC
 target_link_libraries(mm2_app
     PUBLIC OpenMM2::core OpenMM2::vfs OpenMM2::platform OpenMM2::render OpenMM2::audio OpenMM2::ui
            OpenMM2::game OpenMM2::video OpenMM2::imgui)
+# RaceScreen.cpp is large enough to overflow the default object section limit in Debug (GNU as's for MinGW, about
+# 32k sections, is lower than MSVC's; LLVM's COFF writer switches to big objects by itself).
 if(MSVC)
-    # RaceScreen.cpp is large enough to overflow the default object section limit in Debug.
     target_compile_options(mm2_app PRIVATE /bigobj)
+elseif(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(mm2_app PRIVATE -Wa,-mbig-obj)
 endif()
 add_library(OpenMM2::app ALIAS mm2_app)
 
