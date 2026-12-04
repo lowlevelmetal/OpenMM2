@@ -707,6 +707,13 @@ draws the cells and every facade from above. The cells fill exactly the
 inward. 3,382 of 3,389 facade records find meshes; the other 7
 (`cpbanr_red`, `cpbanr_blu`) have no folder in `CORE.AR`.
 
+Development switches: `OPENMM2_DEBUG_LIFT` (any value) logs, at most twice
+a second, where the player's car tilts or lifts a wheel in an MM1 city
+(`RaceScreen`); the collision's footprint holes and opened deck edges go to
+the log at debug and trace level. The MM1 `mm2tool` commands' `MM1*`
+variables are listed at the top of `tools/mm2tool/cmd_mm1.cpp` and
+`cmd_mm1traffic.cpp`.
+
 
 ## Circuit barricades (`city/<city>_c<N>.bng`)
 
