@@ -295,9 +295,12 @@ void Mm1CdMusic::scan(std::stop_token stop, std::uint64_t audioStart, std::uint6
                 f.readAt((audioStart + base) * kSector, bytes.first(want * kSector)) / kSector;
             for (std::uint64_t s = 0; s < got; ++s) {
                 const std::int16_t* p = buf.data() + s * (kSector / 2);
+                // Every other frame, both channels (left, then right): a passage on one channel only is
+                // not silence.
                 int peak = 0;
-                for (std::size_t i = 0; i < kSector / 2; i += 4)
-                    peak = std::max(peak, std::abs(static_cast<int>(p[i])));
+                for (std::size_t i = 0; i + 1 < kSector / 2; i += 4)
+                    peak = std::max(
+                        {peak, std::abs(static_cast<int>(p[i])), std::abs(static_cast<int>(p[i + 1]))});
                 const std::uint64_t at = base + s;
                 if (peak >= kSilentLevel) {
                     if (!inTrack) {

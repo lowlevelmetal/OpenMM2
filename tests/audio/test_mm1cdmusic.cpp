@@ -267,3 +267,34 @@ TEST(Mm1CdMusic, ScansARawImageForItsTracks) {
     Mm1CdMusic::open(dir.path() / "raw.bin", 44100).reset();
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
 }
+
+TEST(Mm1CdMusic, ScanHearsBothChannels) {
+    TempDir dir;
+    // A data track, then one song with a 100-sector passage on the right channel only, and one with a
+    // passage on the left only: two tracks, neither cut in two.
+    constexpr std::size_t kData = 200;
+    std::vector<std::int16_t> image;
+    appendSectors(image, kData, 0, 0);
+    auto* sector16 = reinterpret_cast<std::uint8_t*>(image.data()) + 16 * kSector;
+    sector16[15] = 1;
+    sector16[16] = 1;
+    std::memcpy(sector16 + 17, "CD001", 5);
+    sector16[16 + 80] = static_cast<std::uint8_t>(kData);
+    appendSectors(image, 1600, 4000, -4000);
+    appendSectors(image, 100, 0, 3000);
+    appendSectors(image, 1600, 4000, -4000);
+    appendSectors(image, 100, 0, 0);
+    appendSectors(image, 1600, 5000, -5000);
+    appendSectors(image, 100, -3000, 0);
+    appendSectors(image, 1600, 5000, -5000);
+    writeFile(dir.path / "raw.bin", std::as_bytes(std::span(image)));
+
+    const auto music = Mm1CdMusic::open(dir.path / "raw.bin", 44100);
+    ASSERT_TRUE(music);
+    for (int i = 0; i < 500 && !music->scanned(); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    ASSERT_TRUE(music->scanned());
+    EXPECT_EQ(music->trackCount(), 2);
+    EXPECT_TRUE(music->hasTrack(2));
+    EXPECT_TRUE(music->hasTrack(3));
+}
