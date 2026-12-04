@@ -8986,10 +8986,15 @@ private:
             for (std::string_view k : *keys)
                 ini.remove(kTweaksSection, k);
         if (category == kCatQuality) {
-            for (const char* k : {"FarClip", "LightingQuality", "TextureQuality", "CloudShadows", "TexturedSky",
-                                  "VehicleReflections", "ShowPedestrians"})
+            for (const char* k : {"FarClip", "ObjectDetail", "LightingQuality", "TextureQuality",
+                                  "CloudShadows", "TexturedSky", "VehicleReflections", "ShowPedestrians"})
                 ini.remove("Graphics", k);
             ctx.settings.pedestrianGibs = false;
+            // The visibility culling (not saved) back on; in the photo mode, once it ends.
+            if (m_photo)
+                m_pvsBeforePhoto = true;
+            else
+                m_detail.usePvs = true;
         }
     }
 
