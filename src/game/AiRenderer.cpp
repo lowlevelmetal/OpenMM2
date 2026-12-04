@@ -117,8 +117,9 @@ void AiRenderer::drawPed(const ai::Pedestrian& ped, const Mat34& transform, cons
     // motion. aiPedestrianInstance::Draw: the posed model within 35 m of the
     // camera, the stick figure (pedAnimation::DrawSkeleton) beyond.
     // OpenMM2 fades: from 31 to 39 m both, dithered between them.
-    const float dist = std::sqrt(transform.m3.dist2(camera.position()));
-    const float across = m_fades ? std::clamp((dist - 31.0f) / 8.0f, 0.0f, 1.0f) : (dist >= 35.0f ? 1.0f : 0.0f);
+    const float dist2 = transform.m3.dist2(camera.position());
+    const float across = m_fades ? std::clamp((std::sqrt(dist2) - 31.0f) / 8.0f, 0.0f, 1.0f)
+                                 : (dist2 >= 1225.0f ? 1.0f : 0.0f);
     const float thin = drawDither(); // the thinning out before NoDraw (draw())
     if (across > 0.0f) {
         asset::posePed(type.skeleton, anim, ped.frame, m_bones);
