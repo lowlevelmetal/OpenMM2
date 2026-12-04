@@ -245,6 +245,25 @@ a time. Ported from MM2 `Aud3DObject` and `Aud3DObjectManager`:
 |---|---|
 | While the game is paused (the popup menu in single player, the full-screen map) every wave sound stops, on the first two paused updates (both in the first paused frame, `AudManager::Update` running twice a frame): engines, skids, sirens, ambience, rain, voices and the announcer's line. Loops start again from the beginning once the game runs on, as their owners find them stopped; one-shots are cut. The music (DirectMusic) plays on; the popup switches it to its pause segment (`mmPopup::PlayPauseMusic`) | MM2 (`AudManager::Update`, `AudManagerBase::UpdatePaused` with its counter limit of 1, `StopAllSounds`); `audio/game/AudioManager.h`, the race's hook at the start of its frame |
 
+## Midtown Madness 1's sounds (Chicago, OpenMM2 Enhanced)
+
+In an MM1 city the race plays MM1's own sounds where MM1 had them. The sources are Open1560's
+`code/midtown/game.asm` and its C++. The samples come from MM1's `AUDIO.AR`, mounted under `mm1/` and indexed
+by `SoundBank` as `mm1:<name>`, so they never replace MM2's. The tune files come from `CORE.AR`. For the state
+of each part see `docs/mm1-audio-ai-plan.md`; for the music see `docs/music.md`.
+
+| Behaviour | Evidence |
+|---|---|
+| The cars (`CarAudioOptions::mm1Sounds`): the player's engine, clutch and horn from `tune/<car>.mmplayercaraudio`, the AI cars' from `tune/<car>_opp` / `_cop.mmopponentcaraudio` (else the car's own, else `default`). The numbers are read as MiniParser does: FloatVal with atof, IntVal with atoi, a numeric prefix, 0 for none | MM1 (mmPlayerCarAudio, mmOpponentCarAudio, Open1560 `data7/miniparser.cpp`); `parseMm1PlayerCarAudio`, `parseMm1OpponentCarAudio` |
+| The engine: volume clamp(rpm x mult, min, max), pitch likewise; the "low" sample runs on (0 - rpm). There is no engine silence: the engine keeps running after a wreck (inferred: MM1 has no call that cuts it, where MM2 has vehEngineAudio::Silence) | MM1 (mmEngineAudio::UpdateRPM, mmCarSim::Update); `EngineSound::evaluate` |
+| Surfaces, skids, suspension, tyre wobble: grass and cobble rolls, snow on Surfacesnow, the skid sample by surface and weather with the road's variants above 35 m/s, Suspension3, TireWobble1. Which MM2 surface index stands for which MM1 surface is inferred | MM1 (mmSurfaceAudio); `loadSurfaces`, `mm1SkidSample` |
+| Impacts: the bangers (strength 3 and up) and the walls' soft, medium and huge bands (2, 5, 15); volume clamp(strength x (1 / div), min, max). The strength is the impulse over the car's mass (inferred) | MM1 (mmImpactAudio::PlayBanger, PlayWall, SetBangerVolumeRange); `mm1ImpactTable`, `ImpactSounds::play` |
+| The police sirens and explosion | MM1 (mmPoliceCarAudio); `SirenPlayer::loadMm1` |
+| A wrecked blitz: when a siren-on cop is within 4000 (squared) of the player, its police line is queued instead of the announcer's damage line. The line plays 2.5 s later, once the player is down to 1 m/s, from that cop's car (effects bus, so with COMMENTARY off too) at its attenuation x 1.25. The line is ACOPAPP or ACOPAPPSCOTT, drawn when it plays (MM1 draws it at the race's reset, inferred to come to the same) | MM1 (aiAudioManager::QueueInCopVoice, Update, GetClosestCop, PlayCopVoice, LoadCopVoice, CatName; mmPoliceCarAudio::PlayVoice); `RaceScreen::queueMm1CopVoice`, `mm1CopVoiceLine`, `OpponentCarAudio::playVoice` |
+| The commentary: every group is the lines CatName(prefix, count, add) names, drawn as CatName draws them; the pre-race choice is GetRandomPreRace's. The other events, their timing and the odds between a car's own results lines and the general ones follow MM2's announcer (inferred) | MM1 (mmVoiceCommentary); `Announcer::beginMm1Race`, `mm1CatName` |
+| The Amb5 city loop, faded with the player's speed, plays only in clear weather, offline and with ambient traffic (a traffic density above 0 stands in for AIMAP.NumAmbients > 0, inferred) | MM1 (mmGame::Init, mmAmbientAudio::Update); `Mm1AmbientAudio`, `RaceScreen::updateAudio` |
+| Rain and thunder use MM1's samples | `RainAudio::load` |
+
 ## Not implemented
 
 * EAX. (The audio manager's EAX and reverb calls are empty in build 3393,
@@ -254,8 +273,8 @@ a time. Ported from MM2 `Aud3DObject` and `Aud3DObjectManager`:
   (`cdid.txt`, which SafeDisc requires at launch) MM2 sets `hasMusicCD` and
   the player's keys do nothing, so it never works in the retail game; MM2
   would also play CD track 2 at the splash with music on, a track the
-  single-track disc does not have (inferred from the image). OpenMM2 has no
-  CD audio.
+  single-track disc does not have (inferred from the image). OpenMM2 plays no
+  CD audio for MM2; MM1's CD music in Chicago is described in docs/music.md.
 * `vehNitroCarAudio`: only made when vehtypes.csv says "Always nitro" (FALSE
   in retail), and its nitro sample is never played
   (`vehCarAudioContainer::PlayNitro` has no caller), so it sounds like

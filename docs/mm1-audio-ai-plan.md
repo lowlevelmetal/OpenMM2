@@ -15,15 +15,18 @@ Goal (maintainer): everything exactly like Midtown Madness 1. Source: Open1560
 
 | Area | MM1 class | State |
 |---|---|---|
-| Skids (clear/rain), volume | mmSurfaceAudio::UpdateSkid* | done (snow: unported) |
+| Skids (clear/rain/snow), volume | mmSurfaceAudio::UpdateSkid* | done (the road's Tireskid1..3 / Wetskid variants above 35 m/s; snow Snowskid) |
 | Banger impacts (glass, signs...) | mmImpactAudio::PlayBanger | done |
 | Car-vs-wall, car-vs-car impacts | mmImpactAudio::Play/PlayWall/PlayCar | done (ids 0..2 wall: soft/med/huge by strength 2/5/15 m/s; id 9 PlayCar is empty in MM1; strength = impulse / mass, inferred) |
 | Player engine, clutch, horn | mmPlayerCarAudio, mmEngineAudio | done (tune/<car>.mmplayercaraudio; clutch between reverse and first only) |
-| Opponent / network engines | mmOpponentCarAudio, mmEngineAudioOpponent | done (constant max volume x attenuation, pitch clamp(rpm x mult)); police siren, ambient traffic, truck reverse beeper: todo |
-| Surface roll, suspension, tyre wobble | mmSurfaceAudio::UpdateSurface/Suspension/TireWobble | done for clear/rain (grass roll, cobble thumps, Suspension3, TireWobble1); snow (UpdateSurfaceSnow/Skid) todo; surface index mapping inferred |
-| Sirens, explosion | mmPoliceCarAudio | done (slow/fast fluctuators on timers and squared distance, 4 loops, min volume 0.85); cop voices todo |
-| Weather and ambience (rain, thunder, planes, bridge, fountain) | mmAudioManager and friends | todo |
-| UI, race tags, voices, vehicle-select voice lines | various | todo |
+| Opponent / network engines | mmOpponentCarAudio, mmEngineAudioOpponent | done (tune/<car>_opp / _cop.mmopponentcaraudio: volume clamp(rpm x mult, min, max) x attenuation, pitch clamp(rpm x mult); network players' .mmnetworkcaraudio not used); ambient traffic, truck reverse beeper: todo |
+| Surface roll, suspension, tyre wobble | mmSurfaceAudio::UpdateSurface/Suspension/TireWobble | done (grass roll, cobble thumps, snow roll on Surfacesnow, Suspension3, TireWobble1); surface index mapping inferred |
+| Sirens, explosion | mmPoliceCarAudio | done (slow/fast fluctuators on timers and squared distance, 4 loops, min volume 0.85) |
+| The police line on a wrecked blitz | aiAudioManager::QueueInCopVoice / Update / PlayCopVoice / LoadCopVoice, mmPoliceCarAudio::PlayVoice | done (instead of the announcer's damage line: the closest siren-on cop within 4000 squared, 2.5 s later once the player is down to 1 m/s, at its attenuation x 1.25; drawn when it plays, inferred) |
+| Weather and ambience | mmAudioManager and friends, mmAmbientAudio | rain and thunder (MM1's samples) and the Amb5 city loop (only in clear weather, offline, with traffic) done; the drawbridge plays MM2's "drawbridge"; planes, fountain todo |
+| Commentary | mmVoiceCommentary | done (CatName's ranges, GetRandomPreRace; the other events' odds and timing follow MM2, inferred) |
+| CD music | mmGame::GetCDTrack, CDMan, mmPopup | done (see docs/music.md; the results track 11 is not played) |
+| UI, race tags, vehicle-select voice lines | various | todo |
 
 ## Racer AI
 
