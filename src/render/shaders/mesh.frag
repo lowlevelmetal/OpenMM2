@@ -58,6 +58,11 @@ IN(3) float vFog;
 IN(4) vec3 vWorldNormal;
 IN(5) vec3 vWorldPos;
 
+// The screen derivatives of the world position, taken at the top of main()
+// before anything can discard: after a discard the quad's other pixels may
+// have stopped, and derivatives are undefined (GLSL 4.60, section 6.4).
+vec3 gDx, gDy;
+
 layout(location = 0) out vec4 oColor;
 
 // A hash of a lattice point, 0..1 (pcg3d: integer, so it stays random far
@@ -175,8 +180,7 @@ float grassCell(vec2 xz, float scale, float seed, float h, float clump, float pi
 // towards the roots. Discards where nothing shows.
 vec4 grassShell(vec3 c, float green) {
     float h = draw.specular; // the layer, 0..1 of the grass height
-    // Taken before any discard, while the neighbouring pixels still run.
-    vec2 fw = fwidth(vWorldPos.xz);
+    vec2 fw = abs(gDx.xz) + abs(gDy.xz); // fwidth(vWorldPos.xz)
     float pixel = max(fw.x, fw.y);
     float grow = grassGrow(vWorldPos) * green;
     if (grow <= 0.02)
@@ -279,7 +283,7 @@ vec3 lightingNormal(bool pixel, vec3 n) {
         if (l > 1e-5)
             return vWorldNormal / l;
     }
-    vec3 g = cross(dFdx(vWorldPos), dFdy(vWorldPos));
+    vec3 g = cross(gDx, gDy);
     float gl = length(g);
     if (!(gl > 1e-12))
         return vec3(0.0, 1.0, 0.0);
@@ -842,7 +846,7 @@ vec3 rayReflect(vec3 o, vec3 dir, float reach) {
 // The surface's own normal from the screen derivatives, facing the
 // camera: many of the city's models carry up normals on their walls too.
 vec3 surfaceNormal() {
-    vec3 g = cross(dFdx(vWorldPos), dFdy(vWorldPos));
+    vec3 g = cross(gDx, gDy);
     float gl = length(g);
     if (!(gl > 1e-12))
         return vec3(0.0, 1.0, 0.0);
@@ -943,7 +947,7 @@ vec3 waterSurface(vec3 c, float lit) {
     vec3 toCam = frame.cameraPos.xyz - vWorldPos;
     float dist = max(length(toCam), 1e-3);
     vec3 view = -toCam / dist;
-    float foot = max(length(fwidth(vWorldPos.xz)), 1e-4);
+    float foot = max(length(abs(gDx.xz) + abs(gDy.xz)), 1e-4); // fwidth(vWorldPos.xz)
     vec3 n = waterNormal(vWorldPos.xz, frame.ground.w, foot);
     float fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(-view, n), 0.0, 1.0), 5.0);
     vec3 r = reflect(view, n);
@@ -1041,12 +1045,12 @@ bool ditherKeep() {
 }
 
 void main() {
+    gDx = dFdx(vWorldPos);
+    gDy = dFdy(vWorldPos);
+    // The second texture's too: a grass shell may discard before it.
+    vec2 uv1Dx = dFdx(vUv1), uv1Dy = dFdy(vUv1);
     vec4 c = vColor;
-    bool faded = !ditherKeep();
-#ifndef MM2_RAY_QUERY
-    if (faded)
-        discard;
-#endif
+    bool faded = !ditherKeep(); // discarded with the alpha test (`cut`)
     // OpenMM2 enhanced lighting (kPixelLighting; not in MM2). The same
     // Direct3D 7 formula as mesh.vert, per pixel and with the normal
     // renormalised, plus a Blinn-Phong highlight from the key light added
@@ -1111,7 +1115,10 @@ void main() {
             float facing = 1.0 - max(dot(n, toEye), 0.0);
             c.rgb *= 0.5 + facing * facing * facing * facing * facing;
         }
-        vec4 t1 = probe ? vec4(envColor(vWorldPos + n * 0.05, reflect(-toEye, n)), 1.0) : texture(uTexture1, uv1);
+        // (A shell's uv1 is vUv1: the shells have no kPixelLighting.)
+        vec4 t1 = probe ? vec4(envColor(vWorldPos + n * 0.05, reflect(-toEye, n)), 1.0)
+                : (draw.flags & kGrassShell) != 0u ? textureGrad(uTexture1, uv1, uv1Dx, uv1Dy)
+                                                   : texture(uTexture1, uv1);
         if ((draw.flags & kTex1Add) != 0u)
             c.rgb = min(c.rgb + t1.rgb, vec3(1.0));
         else if ((draw.flags & kTex1Mod2x) != 0u)
@@ -1121,8 +1128,9 @@ void main() {
         else
             c *= t1;
     }
-    // D3DCMP_GREATEREQUAL against the reference value. With ray queries at
-    // the end: the quad's pixels share their rays, and all four must run.
+    // D3DCMP_GREATEREQUAL against the reference value (and the fade's
+    // dither). With ray queries at the end: the quad's pixels share their
+    // rays, and all four must run.
     bool cut = ((draw.flags & kAlphaTest) != 0u && c.a < draw.alphaRef) || faded;
 #ifndef MM2_RAY_QUERY
     if (cut)
@@ -1143,7 +1151,7 @@ void main() {
         if ((draw.flags & kFlatNormals) != 0u) {
             // The street's walls carry the same up normal as its roads: the
             // surface's own, facing the camera (its front faces do).
-            vec3 g = cross(dFdx(vWorldPos), dFdy(vWorldPos));
+            vec3 g = cross(gDx, gDy);
             float gl = length(g); // tiny up close: normalise here, not below
             if (gl > 1e-12) {
                 wn = g / gl;
