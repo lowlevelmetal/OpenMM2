@@ -45,26 +45,37 @@ vec3 toYCoCg(vec3 c) {
 }
 vec3 fromYCoCg(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
 
-// Catmull-Rom from five bilinear taps (the corners dropped): the scene at
-// a sharper filter than bilinear, for the upscaling.
+// The Catmull-Rom spline's weight for a texel `x` texels from the point
+// (Keys' cubic convolution kernel with a = -0.5; the weights of the four
+// texels around any point sum to 1).
+float catmullRom(float x) {
+    x = abs(x);
+    if (x < 1.0)
+        return (1.5 * x - 2.5) * x * x + 1.0;
+    if (x < 2.0)
+        return ((-0.5 * x + 2.5) * x - 4.0) * x + 2.0;
+    return 0.0;
+}
+
+// The scene through a Catmull-Rom filter, sharper than bilinear, for the
+// upscaling: the 4x4 texels around the point, weighted separably (edges
+// clamped).
 vec3 sampleSharp(sampler2D t, vec2 uv) {
-    vec2 size = vec2(textureSize(t, 0));
-    vec2 p = uv * size;
-    vec2 c = floor(p - 0.5) + 0.5;
-    vec2 f = p - c;
-    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-    vec2 w3 = f * f * (-0.5 + 0.5 * f);
-    vec2 w12 = w1 + w2;
-    vec2 t0 = (c - 1.0) / size, t3 = (c + 2.0) / size, t12 = (c + w2 / w12) / size;
-    vec3 r = textureLod(t, vec2(t12.x, t0.y), 0.0).rgb * (w12.x * w0.y) +
-             textureLod(t, vec2(t0.x, t12.y), 0.0).rgb * (w0.x * w12.y) +
-             textureLod(t, vec2(t12.x, t12.y), 0.0).rgb * (w12.x * w12.y) +
-             textureLod(t, vec2(t3.x, t12.y), 0.0).rgb * (w3.x * w12.y) +
-             textureLod(t, vec2(t12.x, t3.y), 0.0).rgb * (w12.x * w3.y);
-    float w = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-    return max(r / w, vec3(0.0));
+    ivec2 size = textureSize(t, 0);
+    vec2 p = uv * vec2(size) - 0.5; // in texel centres
+    vec2 cell = floor(p);
+    vec2 f = p - cell;
+    vec4 wx = vec4(catmullRom(1.0 + f.x), catmullRom(f.x), catmullRom(1.0 - f.x), catmullRom(2.0 - f.x));
+    vec4 wy = vec4(catmullRom(1.0 + f.y), catmullRom(f.y), catmullRom(1.0 - f.y), catmullRom(2.0 - f.y));
+    ivec2 base = ivec2(cell) - 1;
+    vec3 r = vec3(0.0);
+    for (int y = 0; y < 4; ++y) {
+        vec3 row = vec3(0.0);
+        for (int x = 0; x < 4; ++x)
+            row += texelFetch(t, clamp(base + ivec2(x, y), ivec2(0), size - 1), 0).rgb * wx[x];
+        r += row * wy[y];
+    }
+    return max(r, vec3(0.0)); // the negative lobes can undershoot black
 }
 
 void main() {

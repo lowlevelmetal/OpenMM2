@@ -34,25 +34,35 @@ vec3 scene(vec2 uv) {
     return mix(a, b, f.y);
 }
 
-// Fast approximate anti-aliasing in its simple directional form: blur along
-// the edge the four diagonal neighbours' luma gradient finds, keeping the
-// wider blur only when it stays within the neighbourhood's luma range.
-vec3 fxaa(vec2 uv, vec2 px, vec3 m) {
-    float lM = luma(m);
-    float lNW = luma(scene(uv + vec2(-px.x, -px.y)));
-    float lNE = luma(scene(uv + vec2(px.x, -px.y)));
-    float lSW = luma(scene(uv + vec2(-px.x, px.y)));
-    float lSE = luma(scene(uv + vec2(px.x, px.y)));
-    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
-    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
-    vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
-    float reduce = max((lNW + lNE + lSW + lSE) * (0.25 / 8.0), 1.0 / 128.0);
-    float scale = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
-    dir = clamp(dir * scale, vec2(-8.0), vec2(8.0)) * px;
-    vec3 a = 0.5 * (scene(uv + dir * (1.0 / 3.0 - 0.5)) + scene(uv + dir * (2.0 / 3.0 - 0.5)));
-    vec3 b = a * 0.5 + 0.25 * (scene(uv - dir * 0.5) + scene(uv + dir * 0.5));
-    float lB = luma(b);
-    return (lB < lMin || lB > lMax) ? a : b;
+// Edge-directed anti-aliasing (the fxaa option): the idea of Timothy
+// Lottes' FXAA (NVIDIA, 2009), in a form of OpenMM2's own. Where the 3x3
+// neighbourhood's luma spans enough to be an edge, the Sobel gradient of
+// the luma gives the edge's normal, and the pixel becomes the mean of the
+// scene along the edge (across it nothing moves): half a texel each way,
+// and one and a half more when that mean stays within the neighbourhood's
+// luma range (a longer reach that leaves it crossed another edge).
+// `n`, `s`, `e`, `w`: the scene one texel up, down, right and left.
+vec3 edgeAa(vec2 uv, vec2 px, vec3 m, vec3 n, vec3 s, vec3 e, vec3 w) {
+    float lN = luma(n), lS = luma(s), lE = luma(e), lW = luma(w);
+    float lNW = luma(scene(uv + px * vec2(-1.0, -1.0)));
+    float lNE = luma(scene(uv + px * vec2(1.0, -1.0)));
+    float lSW = luma(scene(uv + px * vec2(-1.0, 1.0)));
+    float lSE = luma(scene(uv + px * vec2(1.0, 1.0)));
+    float lo = min(luma(m), min(min(min(lN, lS), min(lE, lW)), min(min(lNW, lNE), min(lSW, lSE))));
+    float hi = max(luma(m), max(max(max(lN, lS), max(lE, lW)), max(max(lNW, lNE), max(lSW, lSE))));
+    if (hi - lo < max(1.0 / 24.0, 0.125 * hi))
+        return m; // no edge: left sharp
+    // Sobel, x towards +u, y towards +v.
+    float gx = (lNE + 2.0 * lE + lSE) - (lNW + 2.0 * lW + lSW);
+    float gy = (lSW + 2.0 * lS + lSE) - (lNW + 2.0 * lN + lNE);
+    float g = length(vec2(gx, gy));
+    if (g < 1e-5)
+        return m;
+    vec2 along = vec2(-gy, gx) / g * px; // one texel along the edge
+    vec3 near = 0.5 * (scene(uv + along * 0.5) + scene(uv - along * 0.5));
+    vec3 wide = 0.5 * near + 0.25 * (scene(uv + along * 2.0) + scene(uv - along * 2.0));
+    float lWide = luma(wide);
+    return (lWide < lo || lWide > hi) ? near : wide;
 }
 
 void main() {
@@ -76,7 +86,7 @@ void main() {
     vec3 w = scene(vUv + vec2(-px.x, 0.0));
 
     if (post.detail.y > 0.5)
-        c = fxaa(vUv, px, c);
+        c = edgeAa(vUv, px, c, n, s, e, w);
 
     // Contrast-adaptive sharpening (after AMD FidelityFX CAS's idea): the
     // negative cross-shaped lobe is weaker where the neighbourhood is already

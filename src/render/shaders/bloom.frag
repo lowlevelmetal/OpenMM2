@@ -1,7 +1,8 @@
 // One pass of OpenMM2's bloom chain (render::PostProcess::bloom; not in
 // MM2), drawn with composite.vert's full-screen triangle into a level of the
-// chain. Down passes halve the image with a 13-tap filter (the bright pass
-// first keeps only what is brighter than the threshold, with a soft knee);
+// chain. Down passes halve the image with a 13-tap filter (halve(); the
+// bright pass first keeps only what is brighter than the threshold, with a
+// soft knee);
 // up passes blur the next smaller level with a 3x3 tent and mix in this
 // level's down image, so the glow ends both wide and smooth.
 
@@ -17,24 +18,27 @@ IN(0) vec2 vUv;
 
 layout(location = 0) out vec4 oColor;
 
-vec3 down13(vec2 uv, vec2 t) {
-    // Thirteen bilinear taps: a centre 2x2 box of weight 0.5 and four
-    // corner boxes of 0.125 (overlapping), which keeps small bright spots
-    // from flickering as the camera moves.
-    vec3 a = texture(uTexture0, uv + t * vec2(-2.0, -2.0)).rgb;
-    vec3 b = texture(uTexture0, uv + t * vec2(0.0, -2.0)).rgb;
-    vec3 c = texture(uTexture0, uv + t * vec2(2.0, -2.0)).rgb;
-    vec3 d = texture(uTexture0, uv + t * vec2(-2.0, 0.0)).rgb;
-    vec3 e = texture(uTexture0, uv).rgb;
-    vec3 f = texture(uTexture0, uv + t * vec2(2.0, 0.0)).rgb;
-    vec3 g = texture(uTexture0, uv + t * vec2(-2.0, 2.0)).rgb;
-    vec3 h = texture(uTexture0, uv + t * vec2(0.0, 2.0)).rgb;
-    vec3 i = texture(uTexture0, uv + t * vec2(2.0, 2.0)).rgb;
-    vec3 j = texture(uTexture0, uv + t * vec2(-1.0, -1.0)).rgb;
-    vec3 k = texture(uTexture0, uv + t * vec2(1.0, -1.0)).rgb;
-    vec3 l = texture(uTexture0, uv + t * vec2(-1.0, 1.0)).rgb;
-    vec3 m = texture(uTexture0, uv + t * vec2(1.0, 1.0)).rgb;
-    return (j + k + l + m) * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + e * 0.125;
+// The halving filter of Jorge Jimenez, "Next Generation Post Processing in
+// Call of Duty: Advanced Warfare" (SIGGRAPH 2014), written here from the
+// presentation: five overlapping 4x4-texel boxes, each the mean of four
+// bilinear taps on texel corners. The inner box (taps one texel out
+// diagonally) counts half; the four outer ones, which share a 3x3 grid of
+// taps two texels apart, an eighth each. Small bright spots then neither
+// vanish nor flicker as the camera moves.
+vec3 halve(vec2 uv, vec2 t) {
+    vec3 grid[9];
+    for (int y = 0; y < 3; ++y)
+        for (int x = 0; x < 3; ++x)
+            grid[y * 3 + x] = texture(uTexture0, uv + t * (2.0 * vec2(float(x), float(y)) - 2.0)).rgb;
+    vec3 inner = texture(uTexture0, uv + t * vec2(-1.0, -1.0)).rgb + texture(uTexture0, uv + t * vec2(1.0, -1.0)).rgb +
+                 texture(uTexture0, uv + t * vec2(-1.0, 1.0)).rgb + texture(uTexture0, uv + t * vec2(1.0, 1.0)).rgb;
+    vec3 outer = vec3(0.0);
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 2; ++x) {
+            int i = y * 3 + x;
+            outer += grid[i] + grid[i + 1] + grid[i + 3] + grid[i + 4];
+        }
+    return inner * (0.5 / 4.0) + outer * (0.125 / 4.0);
 }
 
 vec3 brightPass(vec3 c, float threshold) {
@@ -64,7 +68,7 @@ void main() {
         // 0..1 range of an 8-bit target.
         c = mix(texture(uTexture0, vUv).rgb, tent(vUv, bloom.texel.zw), 0.7);
     } else {
-        c = down13(vUv, bloom.texel.xy);
+        c = halve(vUv, bloom.texel.xy);
         if (mode == 0)
             c = brightPass(c, bloom.params.y);
     }
