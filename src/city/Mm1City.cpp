@@ -16,6 +16,11 @@ namespace {
 
 constexpr std::size_t kPortalRecord = 0x24;
 constexpr int kMaxCellIndex = 1 << 16;
+// The smallest city rectangle (.ext) taken, in metres each way. With it and
+// the numbers' +-1e6 bound, the HUD map's scale (a bitmap of at most 16384
+// pixels over the extent) maps any position within 1e6 m of the origin well
+// inside an int.
+constexpr float kMinExtent = 100.0f;
 
 void setError(std::string* error, std::string msg) {
     if (error)
@@ -471,10 +476,17 @@ std::optional<Mm1City> loadMm1City(const vfs::Vfs& vfs, std::string_view name, s
                 break;
             e[static_cast<std::size_t>(n++)] = static_cast<float>(*v);
         }
-        if (n == 4)
-            c.extent = e;
-        else
+        // The rectangle must be at least kMinExtent across each way (Chicago's
+        // is 2.7 x 2.9 km): the HUD map scales by the bitmap's size over the
+        // extent's, so a tiny or inverted one would send its float-to-int
+        // conversions out of range.
+        if (n != 4)
             c.warnings.push_back(base + ".ext: expected four numbers");
+        else if (!(e[2] - e[0] >= kMinExtent && e[3] - e[1] >= kMinExtent))
+            c.warnings.push_back(std::format("{}.ext: the rectangle is {} x {} m, less than {} m across",
+                                             base, e[2] - e[0], e[3] - e[1], kMinExtent));
+        else
+            c.extent = e;
     } else {
         c.warnings.push_back(base + ".ext: missing");
     }

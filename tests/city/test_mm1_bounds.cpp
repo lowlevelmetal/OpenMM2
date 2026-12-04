@@ -4,10 +4,12 @@
 #include "TestData.h"
 #include "asset/AssetTestUtil.h"
 #include "city/Mm1CellLocator.h"
+#include "city/Mm1City.h"
 #include "vfs/DirectoryFs.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -64,6 +66,25 @@ std::optional<city::Mm1CellLocator> locatorOf(const std::vector<Square>& squares
     return city::Mm1CellLocator::load(v, "test", error);
 }
 
+// A city "test" of no cells with the given .ext.
+std::optional<city::Mm1City> cityWithExtent(std::string_view ext) {
+    const test::TempDir dir("mm1_bounds");
+    write(dir.path() / "mm1" / "city" / "test.cells", "0\n0\n");
+    write(dir.path() / "mm1" / "city" / "test.ptl", std::vector<std::byte>(8, std::byte{0}));
+    write(dir.path() / "mm1" / "city" / "test.ext", ext);
+    vfs::Vfs v;
+    v.mount(std::make_shared<vfs::DirectoryFs>(dir.path()));
+    std::string err;
+    auto c = city::loadMm1City(v, "test", &err);
+    EXPECT_TRUE(c) << err;
+    return c;
+}
+
+bool warned(const city::Mm1City& c, std::string_view what) {
+    return std::ranges::any_of(c.warnings,
+                               [&](const std::string& w) { return w.find(what) != std::string::npos; });
+}
+
 } // namespace
 
 // The footprints' grid (32 m buckets) is held to 512 buckets a side: 16 km,
@@ -84,4 +105,24 @@ TEST(Mm1Bounds, CellLocatorRefusesFootprintsCoveringTooManyBuckets) {
     EXPECT_TRUE(locatorOf(std::vector<Square>(10, {0, 0, 10000}), &err)) << err;
     EXPECT_FALSE(locatorOf(std::vector<Square>(11, {0, 0, 10000}), &err));
     EXPECT_NE(err.find("grid buckets"), std::string::npos) << err;
+}
+
+// The city's rectangle (.ext) scales the HUD map: one less than 100 m across
+// either way, or inverted, is dropped with a warning instead of making the
+// map's float-to-int conversions overflow.
+TEST(Mm1Bounds, CityExtentNeedsARealRectangle) {
+    auto chicago = cityWithExtent("-1428.06 -1479.58 1301.35 1420.03\r\n");
+    ASSERT_TRUE(chicago);
+    ASSERT_TRUE(chicago->extent);
+    EXPECT_FLOAT_EQ((*chicago->extent)[2], 1301.35f);
+    for (std::string_view ext : {"0 0 0.0001 0.0001", "0 0 1000 99", "1000 0 0 1000", "0 0 -1e-40 1000"}) {
+        auto c = cityWithExtent(ext);
+        ASSERT_TRUE(c);
+        EXPECT_FALSE(c->extent) << ext;
+        EXPECT_TRUE(warned(*c, "less than 100 m across")) << ext;
+    }
+    auto three = cityWithExtent("0 0 1000");
+    ASSERT_TRUE(three);
+    EXPECT_FALSE(three->extent);
+    EXPECT_TRUE(warned(*three, "expected four numbers"));
 }
