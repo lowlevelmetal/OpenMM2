@@ -2860,6 +2860,19 @@ private:
         bool requestSlot() override { return car.audible(); }
     };
 
+    // OpenMM2: the traffic's pool was built again (the World tab's Traffic): a car id may now be another
+    // type, so every car's engine, horn and voice go and are loaded again on use.
+    void clearAmbientAudio() {
+        for (auto& a : m_ambientAudio) {
+            if (!a)
+                continue;
+            a->car.stop();
+            if (a->hasVoice)
+                a->voice.stop();
+        }
+        m_ambientAudio.clear();
+    }
+
     AmbientAudio* ambientAudioOf(int id) {
         if (id < 0 || static_cast<std::size_t>(id) >= m_ambientAudio.size())
             return nullptr;
@@ -9071,12 +9084,15 @@ private:
                     level = i;
             if (rowButtons("Traffic", "##traffic", level, {"Off", "Sparse", "Light", "Normal", "Heavy"},
                            "The ambient cars on the roads. Changing it places them again round your car.")) {
-                // The hit cars' bodies go back to the AI first (TrafficBodies::reset: before ai::World::reset,
-                // which the density change does).
+                // The hit cars' bodies go back to the AI first (TrafficBodies::reset, as before
+                // ai::World::reset), then every car goes back to the pool and is placed anew: drawn where it
+                // now is, with the sounds of its (possibly new) type.
                 if (m_trafficBodies)
                     m_trafficBodies->reset();
                 m_ai->setTrafficDensity(kTraffic[level], m_pose.body.m3);
                 m_result.config.trafficDensity = kTraffic[level];
+                clearAmbientAudio();
+                m_drawnAi.clear();
                 changed = true;
             }
         }

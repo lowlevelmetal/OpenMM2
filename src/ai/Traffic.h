@@ -27,6 +27,7 @@
 #include "ai/TrafficLights.h"
 #include "ai/VehicleData.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
@@ -238,9 +239,11 @@ public:
         virtual bool inAccident() const { return false; }
     };
     // Registers `vehicle` (not owned); returns its entry in the obstacle
-    // lists and stop queues, beyond every ambient car's index.
+    // lists and stop queues, beyond every ambient car's index: from the pool
+    // size up, whatever the density, so a pool rebuilt at another density
+    // (setDensity) keeps the entries apart.
     int addExternal(const ExternalVehicle* vehicle);
-    bool isExternal(int entry) const { return entry >= static_cast<int>(m_cars.size()); }
+    bool isExternal(int entry) const { return entry >= externalBase(); }
     // aiPath::AddVehicle / RemoveVehicle (newest first), aiIntersection::
     // AddVehicle / RemoveVehicle, for an external entry.
     void listOnRoad(int entry, int path, int side, int bucket);
@@ -273,12 +276,14 @@ public:
     DebugCar debug(int carId) const;
     // Fills every road open to traffic regardless of the player's room.
     void populateAll();
-    // OpenMM2: the menu density changed during a race. The pool is built again at it (init), and the
-    // owner repopulates the cars round the player (ai::World::setTrafficDensity).
-    void setDensity(float density) {
-        m_settings.density = density;
-        init();
-    }
+    // OpenMM2: the menu density changed during a race. Every ambient car
+    // leaves the roads, the intersections and the stop sign lists (the
+    // external vehicles stay listed) and goes back to the pool, which is
+    // built again (init) when the change makes or takes away the cars
+    // (density 0); the next populate() or step() places them round the
+    // players. The light sets, the random stream and the always-stop flags
+    // are left as they are.
+    void setDensity(float density);
     float density() const { return m_settings.density; }
     int poolFree() const;
 
@@ -286,9 +291,13 @@ private:
     enum class Rail : std::uint8_t { Lane = 0, Turn = 1, LaneChange = 2, Regain = 3 };
 
     void init(); // aiMap::Init's part for the ambient pool
+    // aiMap::Reset's AddAmbient loop: every car back into the pool (see reset).
+    void returnAllToPool();
+    int externalBase() const { return std::max(0, m_settings.poolSize); }
 
     struct Car {
-        // Pool slot, fixed for the session (aiVehicleAmbient ctor / Init).
+        // Pool slot, fixed for the session (aiVehicleAmbient ctor / Init;
+        // OpenMM2's setDensity can build the pool again).
         int type = 0;
         float paint = 0.0f;
         int blinkPhase = 0; // aiVehicleInstance +0x18 (DrawGlow reads its low byte)
@@ -465,7 +474,7 @@ private:
     std::vector<std::array<std::vector<std::vector<int>>, 2>> m_roadObstacles;
     std::vector<std::vector<int>> m_nodeObstacles;
     const MapView* m_map = nullptr;
-    std::vector<const ExternalVehicle*> m_externals; // entries m_cars.size() + k
+    std::vector<const ExternalVehicle*> m_externals; // entries externalBase() + k
     bool inAccident(int entry) const;
     void updateObstacleMap(int idx);
     std::vector<int>* obstacleList(int path, int side, int bucket);

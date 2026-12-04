@@ -7,8 +7,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <set>
+#include <string>
 
 using namespace mm2;
 
@@ -192,17 +194,84 @@ TEST(AiTraffic, DensityChangesRebuildThePool) {
     ASSERT_GT(traffic.cars().size(), 0u);
 
     traffic.setDensity(0.0f);
-    traffic.reset();
     traffic.step(ai::kAiStepSeconds, {1000, 0, 1000}, {}, 0);
     EXPECT_FLOAT_EQ(traffic.density(), 0.0f);
     EXPECT_EQ(traffic.cars().size(), 0u);
 
     traffic.setDensity(1.0f);
-    traffic.reset();
     traffic.populateAll();
     traffic.step(ai::kAiStepSeconds, {1000, 0, 1000}, {}, 0);
     EXPECT_GT(traffic.cars().size(), 0u);
     EXPECT_EQ(traffic.poolFree(), ai::kAmbientPoolSize - static_cast<int>(traffic.cars().size()));
+}
+
+namespace {
+struct ParkedExternal : ai::Traffic::ExternalVehicle {
+    int currentRoadIdx(const int*, const bool*, int* vert) const override {
+        *vert = 0;
+        return -1;
+    }
+};
+} // namespace
+
+// A rebuild leaves the external vehicles (the cable cars) their entries and
+// places in the lists, keeps the slots' types while the pool keeps its cars,
+// and neither reseeds nor draws from a shared stream then.
+TEST(AiTraffic, DensityChangesKeepExternalsAndSlots) {
+    const auto map = square();
+    const auto net = ai::RoadNetwork::build(map, {});
+    ai::TrafficLights lights;
+    lights.build(net);
+    ai::TrafficSettings settings;
+    settings.density = 0.0f; // the race loaded without traffic
+    settings.poolSize = 40;
+    ai::VehicleData a = sedan(), b = sedan();
+    a.model = "a";
+    b.model = "b";
+    settings.types = {{"a", 0.5f, 0.0f}, {"b", 1.0f, 0.0f}};
+    ai::Random random(7);
+    ai::Traffic traffic(net, lights, {a, b}, settings, random);
+    ParkedExternal cableCar;
+    const int entry = traffic.addExternal(&cableCar);
+    EXPECT_EQ(entry, 40);
+    traffic.listOnRoad(entry, 0, 1, 1);
+    traffic.listAtIntersection(entry, 2);
+    auto listed = [&] {
+        const auto road = traffic.roadVehicles(0, 1, 1);
+        const auto node = traffic.intersectionVehicles(2);
+        return std::ranges::count(road, entry) == 1 && std::ranges::count(node, entry) == 1;
+    };
+
+    traffic.setDensity(1.0f);
+    traffic.populateAll();
+    traffic.step(ai::kAiStepSeconds, {1000, 0, 1000}, {}, 0);
+    ASSERT_FALSE(traffic.cars().empty());
+    EXPECT_TRUE(traffic.isExternal(entry));
+    EXPECT_TRUE(listed());
+    std::map<int, std::string> models;
+    for (const ai::AmbientCar& c : traffic.cars()) {
+        EXPECT_LT(c.id, 40);
+        EXPECT_FALSE(traffic.isExternal(c.id));
+        models[c.id] = c.model;
+    }
+
+    const std::uint32_t before = random.state();
+    traffic.setDensity(0.5f);
+    EXPECT_EQ(random.state(), before);
+    traffic.populateAll();
+    traffic.step(ai::kAiStepSeconds, {1000, 0, 1000}, {}, 0);
+    EXPECT_TRUE(listed());
+    for (const ai::AmbientCar& c : traffic.cars()) {
+        if (models.contains(c.id)) {
+            EXPECT_EQ(c.model, models[c.id]) << c.id;
+        }
+    }
+
+    traffic.setDensity(0.0f);
+    traffic.step(ai::kAiStepSeconds, {1000, 0, 1000}, {}, 0);
+    EXPECT_TRUE(traffic.cars().empty());
+    EXPECT_TRUE(traffic.isExternal(entry));
+    EXPECT_TRUE(listed());
 }
 
 TEST(AiTraffic, DensityOfANewArea) {

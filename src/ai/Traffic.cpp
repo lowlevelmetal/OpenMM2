@@ -783,6 +783,46 @@ void Traffic::reset() {
         list.clear();
     for (auto& list : m_nodeObstacles)
         list.clear();
+    returnAllToPool();
+}
+
+void Traffic::setDensity(float density) {
+    // The ambient cars' entries leave every list; the external vehicles'
+    // stay, with their places in the stop sign lists.
+    const auto ambient = [this](int entry) { return !isExternal(entry); };
+    for (auto& q : m_queues)
+        std::erase_if(q, ambient);
+    for (auto& path : m_roadObstacles)
+        for (auto& side : path)
+            for (auto& list : side)
+                std::erase_if(list, ambient);
+    for (auto& list : m_nodeObstacles)
+        std::erase_if(list, ambient);
+    for (auto& list : m_stopWaiting)
+        std::erase_if(list, ambient);
+    for (auto& list : m_stopAllowed)
+        std::erase_if(list, ambient);
+    // Every road is populated anew.
+    std::ranges::fill(m_pathActive, 0);
+    m_activePaths.clear();
+    // The pool as init builds it: none at density 0 (without init's draws:
+    // nothing is set up), else the pool size, set up again only when it had
+    // no cars (the slots otherwise keep their types and paint).
+    m_settings.density = density;
+    const float d = clampf(density, 0.0f, 1.0f);
+    const std::size_t count = d == 0.0f ? 0 : static_cast<std::size_t>(externalBase());
+    if (count == 0) {
+        m_cars.clear();
+        m_density = 0.0f;
+    } else if (m_cars.size() != count) {
+        init();
+    } else {
+        m_density = d * kAmbientDensityScale;
+    }
+    returnAllToPool();
+}
+
+void Traffic::returnAllToPool() {
     // Every car back into the pool (aiMap::AddAmbient, in index order: the
     // last one is taken first) with its rail reset (aiRailSet::Reset: no
     // road, distances 0, the reaction distance 25 m).
@@ -1049,7 +1089,7 @@ bool Traffic::inAccident(int o) const {
     if (o < 0)
         return false;
     if (isExternal(o)) {
-        const auto k = static_cast<std::size_t>(o) - m_cars.size();
+        const auto k = static_cast<std::size_t>(o - externalBase());
         return k < m_externals.size() && m_externals[k]->inAccident();
     }
     return m_cars[static_cast<std::size_t>(o)].goal != AmbientGoal::RandomDrive;
@@ -1057,7 +1097,7 @@ bool Traffic::inAccident(int o) const {
 
 int Traffic::addExternal(const ExternalVehicle* vehicle) {
     m_externals.push_back(vehicle);
-    return static_cast<int>(m_cars.size() + m_externals.size() - 1);
+    return externalBase() + static_cast<int>(m_externals.size()) - 1;
 }
 
 void Traffic::listOnRoad(int entry, int path, int side, int bucket) {
@@ -2584,7 +2624,7 @@ void Traffic::updateObstacleMap(int idx) {
 
 int Traffic::currentRoadIdx(int car, const int roads[3], const bool dirs[3], int* vert) const {
     if (isExternal(car)) {
-        const auto k = static_cast<std::size_t>(car) - m_cars.size();
+        const auto k = static_cast<std::size_t>(car - externalBase());
         if (k >= m_externals.size()) {
             *vert = 0;
             return -1;

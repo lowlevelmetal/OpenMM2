@@ -385,6 +385,14 @@ void World::resetAndPopulate(const Vec3& playerResetPos) {
         m_playerRoom = room;
 }
 
+void World::setTrafficDensity(float density, const Vec3& playerPos) {
+    m_traffic->setDensity(density);
+    // aiMap::Reset's AdjustAmbients from room 0 for the player's room (the
+    // last one it was in while it is off every room).
+    const int room = roomAt(playerPos, m_playerRoom);
+    m_traffic->populate(room != 0 ? room : m_playerRoom);
+}
+
 void World::updateLights() {
     if (m_pendingLightSteps == 0)
         return;

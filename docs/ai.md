@@ -82,6 +82,13 @@ with the city.
   retail lacks), reaction ticks 8 - trunc(frand x -17), speed excess cycling
   0, 8, 6, 4, 2 m/s, and acceleration 5 + 3f and separation 0.5 + 2.5f from
   one draw f, all fixed for the session. Density 0: no pool.
+* OpenMM2: the F1 panel's World tab changes the density during a single-player
+  race (`World::setTrafficDensity`, `Traffic::setDensity`). Every ambient car
+  leaves the lists and goes back to the pool, which is only built again when
+  it gains or loses its cars (density 0; the slots otherwise keep their
+  types), and the roads round the player are populated anew. The light sets,
+  pedestrians, cable cars (their obstacle entries start at the pool size
+  whatever the density) and the random stream are left alone.
 * Roads are populated per PSDL room: when the player enters a room, the
   roads in its `.bai` list (the first per-room list) that were not in the
   previous room's are populated, and the roads that dropped out return
