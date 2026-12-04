@@ -1217,7 +1217,7 @@ void main() {
 #endif
     if (shell)
         c.rgb *= c.a; // premultiplied (BlendMode::Shaded)
-    else if ((draw.flags & kGrass) != 0u)
-        c.a = shade;  // for the shells over it
+    else if ((draw.flags & kGrass) != 0u && frame.ground.y > 0.0 && (draw.flags & kAlphaTest) == 0u)
+        c.a = shade; // for the shells over it (only drawn with the grass on, over opaque ground)
     oColor = c;
 }
