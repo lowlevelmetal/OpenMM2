@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <format>
 #include <cstdlib>
 
 namespace mm2::game {
