@@ -1,5 +1,5 @@
 // Composites the 3D scene onto the window. With OpenMM2's image filters on
-// (render::PostProcess, the Tweaks page; not in MM2) it also anti-aliases,
+// (render::PostProcess, the F2 panel; not in MM2) it also anti-aliases,
 // sharpens, grades and vignettes; with them off it is a plain copy.
 
 TEXTURE0 uScene;

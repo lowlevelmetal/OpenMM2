@@ -29,7 +29,7 @@
 namespace mm2::app {
 
 // Preset: the Look row, which is not stored but derived from (and sets)
-// all the others: Original, Remastered, or Custom when neither matches.
+// all the others: Original, Enhanced (or Enhanced RT), or Custom when none matches.
 enum class TweakKind { Choice, Slider, Preset };
 enum class TweakUnit { Times, Signed, Plain };
 
@@ -43,7 +43,7 @@ struct Tweak {
     std::array<std::string_view, 4> choices{};
     int count = 2;    // used entries of `choices`
     int fallback = 0; // default: 0 = the original look
-    bool look = true; // part of the Look (false: a control, which Original and Remastered leave alone)
+    bool look = true; // part of the Look (false: a control, which the looks leave alone)
     // Sliders
     std::string_view parent;               // the choice this fine-tunes (its index picks the preset)
     bool needsParent = true;               // dimmed and unused while the parent is 0
@@ -107,7 +107,7 @@ constexpr Tweak preset(std::string_view key, std::string_view section, std::stri
     return t;
 }
 
-// The REMASTERED look: the extras at the levels chosen by eye from
+// The Enhanced look: the extras at the levels chosen by eye from
 // side-by-side shots of morning, noon, evening, night, rain and a drive
 // (everything not listed off). Vivid colour, high-resolution sun shadows out
 // across the city, strong contact shading, glossy paint mirroring the live
@@ -128,13 +128,13 @@ inline constexpr std::array kRemasteredLook{
     LookSetting{"HeavyWeather", 1},
 };
 
-// The RAY TRACED look: Remastered with the sun shadows and the
+// The Enhanced RT look: Enhanced with the sun shadows and the
 // reflections traced (where the GPU cannot, they are High).
 inline constexpr std::array kRayTracedChanges{
     LookSetting{"SunShadows", 3},
     LookSetting{"LiveReflections", 3},
 };
-// A look's (1 Remastered, 2 Ray traced) value for `key`, if it sets one.
+// A look's (1 Enhanced, 2 Enhanced RT) value for `key`, if it sets one.
 inline std::optional<float> lookSetting(int look, std::string_view key) {
     if (look == 2)
         for (const LookSetting& l : kRayTracedChanges)
@@ -146,7 +146,7 @@ inline std::optional<float> lookSetting(int look, std::string_view key) {
     return std::nullopt;
 }
 
-// Sliders follow their parent: the page shows them under it, in its section.
+// Sliders follow their parent: the panel shows them under it, in its section.
 inline constexpr std::array kTweaks{
     // --- Look --- (not stored: derived from everything below)
     preset("Look", "LOOK", "Look",
@@ -378,13 +378,13 @@ inline render::PostProcess postProcessFromTweaks(const IniFile& ini) {
     return p;
 }
 
-// The Look: 0 Original (nothing set), 1 Remastered (exactly
-// kRemasteredLook), 2 Ray traced (that with kRayTracedChanges), 3 Custom
+// The Look: 0 Original (nothing set), 1 Enhanced (exactly
+// kRemasteredLook), 2 Enhanced RT (that with kRayTracedChanges), 3 Custom
 // (anything else).
 inline int lookValue(const IniFile& ini) {
     auto stored = [&](const Tweak& t) { return ini.get(kTweaksSection, t.key).has_value(); };
     // A slider stored at its preset's value changes nothing (an older
-    // Remastered stored the colour's, which are now Vivid's own).
+    // version of the Enhanced look stored the colour's, which are now Vivid's own).
     auto overridden = [&](const Tweak& t) {
         return stored(t) && std::abs(sliderValue(ini, t) - sliderPreset(ini, t)) >= 1e-4f;
     };
@@ -418,7 +418,7 @@ inline int lookValue(const IniFile& ini) {
         return 2;
     return 3;
 }
-// Original clears every tweak of the Look; Remastered and Ray traced set
+// Original clears every tweak of the Look; Enhanced and Enhanced RT set
 // theirs (and nothing else); Custom (3) changes nothing. Controls are kept.
 inline void applyLook(IniFile& ini, int look) {
     if (look < 0 || look > 2)

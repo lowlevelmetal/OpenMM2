@@ -1761,7 +1761,7 @@ public:
         auto& ov = *ctx.overlay;
         ov.begin(ctx.display.uiScale);
         const ui::FontSpec font{"Arial Bold", 16, 16, 0, 400};
-        const std::string_view text = ctx.originalLook ? "ORIGINAL LOOK" : "REMASTERED LOOK";
+        const std::string_view text = ctx.originalLook ? "ORIGINAL LOOK" : "ENHANCED LOOK";
         const float alpha = std::min(1.0f, m_lookMessage * 2.0f);
         const auto a = static_cast<std::uint8_t>(alpha * 255.0f);
         const float w = m_text.measure(ov, font, text);
