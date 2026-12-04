@@ -9250,6 +9250,12 @@ private:
     // OpenMM2: an ImGui window (the enhancements panel, the debug panel) has the mouse: it is over one, or
     // a drag began on one (ImGuiIO::WantCaptureMouse, from the last frame's windows).
     static bool panelHasMouse() { return ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse; }
+    // OpenMM2: no keyboard or gamepad navigation in the panels (they are used with the mouse): the arrows,
+    // Space, Tab and the pad's buttons drive the car while one is open. ImGui reads these flags on the window
+    // that has the focus, which is the child a click landed in, and a child does not take them from its
+    // parent (BeginChildEx passes on only NoMove): every window and child of the panels has them, and the
+    // panels open no popup (a combo's list is a window of ImGui's own, without them).
+    static constexpr ImGuiWindowFlags kNoNav = ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus;
 
     void drawEnhancementsUi(Context& ctx) {
         IniFile& ini = ctx.settings.ini;
@@ -9285,11 +9291,7 @@ private:
         constexpr int kColors = 14;
         constexpr int kVars = 7;
 
-        // No keyboard or gamepad navigation: the arrows, Space and the pad's buttons drive the car while the
-        // panel is open (the panel is used with the mouse).
-        ImGui::Begin("Enhancements", nullptr,
-                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNavInputs |
-                         ImGuiWindowFlags_NoNavFocus);
+        ImGui::Begin("Enhancements", nullptr, ImGuiWindowFlags_NoFocusOnAppearing | kNoNav);
         ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * sc);
 
         // The top line: the name, the frame rate and time, and the reset of everything.
@@ -9343,7 +9345,7 @@ private:
         const float height = std::max(80.0f * sc, ImGui::GetContentRegionAvail().y - footer);
 
         // The list of categories.
-        ImGui::BeginChild("##categories", {132.0f * sc, height}, ImGuiChildFlags_Borders);
+        ImGui::BeginChild("##categories", {132.0f * sc, height}, ImGuiChildFlags_Borders, kNoNav);
         {
             const float rowHeight = 34.0f * sc;
             ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, {0.0f, 0.5f});
@@ -9365,7 +9367,7 @@ private:
         ImGui::SameLine();
 
         // The chosen category's settings, in groups.
-        ImGui::BeginChild("##content", {0.0f, height}, ImGuiChildFlags_Borders);
+        ImGui::BeginChild("##content", {0.0f, height}, ImGuiChildFlags_Borders, kNoNav);
         {
             const bool resettable = m_enhTab != kCatWorld;
             if (resettable) {
@@ -9450,10 +9452,8 @@ private:
         const auto& s = m_cityRenderer->stats();
         ImGui::SetNextWindowPos({10, 10}, ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowBgAlpha(0.6f);
-        // No keyboard or gamepad navigation, as the enhancements panel.
         ImGui::Begin("World", nullptr,
-                     ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing |
-                         ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus);
+                     ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | kNoNav);
         ImGui::Text("%.1f fps", ImGui::GetIO().Framerate);
         ImGui::Text("pos %.1f %.1f %.1f  room %d", m_position.x, m_position.y, m_position.z, s.cameraRoom);
         if (m_player)
@@ -9489,12 +9489,25 @@ private:
             ImGui::Text("%.1f mph  gear %d  %.0f rpm  damage %.0f%%", sim.speedMph(), sim.trans.getCurrentGear(),
                         sim.engine.rpm, sim.damage.damage * 100.0f);
         }
-        int tod = static_cast<int>(m_result.config.timeOfDay), weather = static_cast<int>(m_result.config.weather);
+        // Radio buttons, not combos: a combo's list is a popup that takes the keyboard and the pad (kNoNav).
+        const int todWas = static_cast<int>(m_result.config.timeOfDay);
+        const int weatherWas = static_cast<int>(m_result.config.weather);
+        int tod = todWas, weather = weatherWas;
         ImGui::BeginDisabled(m_result.config.multiplayer); // as the World tab's Sky rows
-        bool changed = ImGui::Combo("Time", &tod, "Morning\0Noon\0Evening\0Night\0");
-        changed |= ImGui::Combo("Weather", &weather, "Clear\0Cloudy\0Fog\0Rain\0Snow\0");
+        auto radioRow = [](const char* label, int& value, std::initializer_list<const char*> names) {
+            ImGui::PushID(label);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(label);
+            for (int i = 0; const char* name : names) {
+                ImGui::SameLine();
+                ImGui::RadioButton(name, &value, i++);
+            }
+            ImGui::PopID();
+        };
+        radioRow("Time", tod, {"Morning", "Noon", "Evening", "Night"});
+        radioRow("Weather", weather, {"Clear", "Cloudy", "Fog", "Rain", "Snow"});
         ImGui::EndDisabled();
-        if (changed) {
+        if (tod != todWas || weather != weatherWas) { // the chosen one clicked again changes nothing
             m_result.config.timeOfDay = static_cast<game::TimeOfDay>(tod);
             m_result.config.weather = static_cast<game::Weather>(weather);
             changeWeatherNow();
