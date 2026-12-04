@@ -133,7 +133,8 @@ endif()
 # --- Product name -----------------------------------------------------------------
 # A build of a fork can install beside OpenMM2 under its own name (its own
 # install folder, registry entries, uninstaller and shortcuts; the per-user
-# settings and profiles are shared). The packages' file names start with
+# settings and profiles are shared, which its uninstaller says before it
+# offers to delete them). The packages' file names start with
 # OPENMM2_PACKAGE_PREFIX.
 set(OPENMM2_PRODUCT_NAME "OpenMM2" CACHE STRING "The installed program's name (Windows installer)")
 set(OPENMM2_PACKAGE_PREFIX "OpenMM2" CACHE STRING "The packages' file name prefix")

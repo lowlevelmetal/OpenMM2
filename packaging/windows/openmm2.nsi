@@ -721,10 +721,15 @@ Section "Uninstall"
     ${EndIf}
 
     ; Per-user settings and saves of the user running the uninstaller.
+    ; Every PRODUCT uses OpenMM2's folders, so another name says they are shared.
     SetShellVarContext current
     ${If} ${FileExists} "$APPDATA\OpenMM2\*.*"
     ${OrIf} ${FileExists} "$LOCALAPPDATA\OpenMM2\*.*"
+!if "${PRODUCT}" == "OpenMM2"
         MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Delete your ${PRODUCT} settings, driver profiles and replays too?$\n$\n$APPDATA\OpenMM2$\n$LOCALAPPDATA\OpenMM2" /SD IDNO IDNO keep_userdata
+!else
+        MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Delete your OpenMM2 settings, driver profiles and replays too?$\n$\n${PRODUCT} shares them with every other installation of OpenMM2, which would lose them as well.$\n$\n$APPDATA\OpenMM2$\n$LOCALAPPDATA\OpenMM2" /SD IDNO IDNO keep_userdata
+!endif
         RMDir /r "$APPDATA\OpenMM2"
         RMDir /r "$LOCALAPPDATA\OpenMM2"
     keep_userdata:
