@@ -203,7 +203,9 @@ TEST(Mm1AiMap, PairsOncomingPathsIntoTwoSidedRoads) {
 TEST(Mm1AiMap, MapsMm1MaxThrottleOntoMm2sRange) {
     // An [Opponent]'s number is MM1's MaxThrottle; the parser keeps it as
     // is, and RaceScreen maps it onto MM2's racers' range for every MM1 race.
-    const auto cfg = parseAiMapConfig("[Opponent]\n2\nvpbug opp1r60.c24 0.30\nvpbug opp8r60.c28 0.95\n");
+    // Invented cars and paths in the layout of MM1's race/<city>/*.aimap.
+    const auto cfg =
+        parseAiMapConfig("[Opponent]\n2\nvptestcar testpath1.opp 0.30\nvptestcar testpath2.opp 0.95\n");
     ASSERT_TRUE(cfg);
     ASSERT_EQ(cfg->opponents.size(), 2u);
     EXPECT_NEAR(cfg->opponents[0].params[0], 0.30f, 1e-6f);

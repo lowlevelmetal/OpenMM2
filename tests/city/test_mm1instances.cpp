@@ -21,15 +21,15 @@ using namespace mm2::city;
 TEST(Mm1Instances, ParsesBangers) {
     Bytes w;
     w.u32(2);
-    w.u16(7).u16(0x18).vec(1, 0, 2).vec(2, 0, 2).str("tppmtr").u8(0);
-    w.u16(9).u16(0x58).vec(-3, 0.5f, 4).vec(-3, 0.5f, 5).str("tpltst").u8(0);
+    w.u16(7).u16(0x18).vec(1, 0, 2).vec(2, 0, 2).str("tpsynmeter").u8(0);
+    w.u16(9).u16(0x58).vec(-3, 0.5f, 4).vec(-3, 0.5f, 5).str("tpsynlamp").u8(0);
     std::string err;
     auto b = parseMm1Bng(w.data, &err);
     ASSERT_TRUE(b) << err;
     ASSERT_EQ(b->size(), 2u);
     EXPECT_EQ((*b)[0].cell, 7);
     EXPECT_EQ((*b)[0].flags, 0x18);
-    EXPECT_EQ((*b)[0].name, "tppmtr");
+    EXPECT_EQ((*b)[0].name, "tpsynmeter");
     EXPECT_EQ((*b)[1].ahead.z, 5.f);
 }
 
@@ -124,13 +124,15 @@ TEST(Mm1Instances, BuildingMatrixUsesThePointsAsAxes) {
 TEST(Mm1City, ParsesCellsWithAndWithoutTags) {
     int maxCells = 0;
     std::string err;
-    auto cells = parseMm1Cells("3\r\n10\r\n1,460,0,0\r\n2,462,0,1,8\r\n9,448\r\n", &maxCells, &err);
+    // Invented cells in the layout of MM1's city/<city>.cells.
+    auto cells = parseMm1Cells("3\r\n10\r\n1,111,0,0\r\n2,222,4,1,6\r\n9,333\r\n", &maxCells, &err);
     ASSERT_TRUE(cells) << err;
     EXPECT_EQ(maxCells, 11); // LoadCells: the max id + 1
     ASSERT_EQ(cells->size(), 3u);
-    EXPECT_EQ((*cells)[0].cullFlags, 460);
+    EXPECT_EQ((*cells)[0].cullFlags, 111);
+    EXPECT_EQ((*cells)[1].roomFlags, 4);
     ASSERT_EQ((*cells)[1].visitTags.size(), 1u);
-    EXPECT_EQ((*cells)[1].visitTags[0], 8);
+    EXPECT_EQ((*cells)[1].visitTags[0], 6);
     EXPECT_EQ((*cells)[2].index, 9);
     EXPECT_FALSE(parseMm1Cells("2\n5\n1,0\n9,0\n", nullptr, &err)); // id above the max
     EXPECT_FALSE(parseMm1Cells("5\n10\n1,0\n", nullptr, &err));     // fewer lines than counted
@@ -164,16 +166,16 @@ TEST(Mm1City, ParsesPortalsIntoPolygons) {
 
 TEST(Mm1City, ParsesBridgeSetsAndLeafFrames) {
     // Invented positions in the .gizmo layout: two leaves 66 m apart and a gate.
-    const auto sets = parseMm1Gizmo("DrawBridge3\r\n"
+    const auto sets = parseMm1Gizmo("TestBridgeA\r\n"
                                     "\ttpdrawbridge06,0,40.0,0.0,-200.0,55.0,0.0,-200.0\r\n"
                                     "\ttpcrossgate06,0,55.0,0.15,-199.0,56.0,0.15,-199.0\r\n"
                                     "\ttpdrawbridge06,0,40.0,0.0,-266.0,25.0,0.0,-266.0\r\n"
-                                    "DrawBridge3\r\n"
-                                    "DrawBridge4\r\n"
+                                    "TestBridgeA\r\n"
+                                    "TestBridgeB\r\n"
                                     "\ttpdrawbridge06,0,1,0,2,3,0,2\r\n"
-                                    "DrawBridge4\r\n");
+                                    "TestBridgeB\r\n");
     ASSERT_EQ(sets.size(), 2u);
-    EXPECT_EQ(sets[0].name, "DrawBridge3");
+    EXPECT_EQ(sets[0].name, "TestBridgeA");
     ASSERT_EQ(sets[0].parts.size(), 3u);
     EXPECT_TRUE(sets[0].parts[0].leaf());
     EXPECT_FALSE(sets[0].parts[1].leaf());
@@ -187,22 +189,25 @@ TEST(Mm1City, ParsesBridgeSetsAndLeafFrames) {
 }
 
 TEST(Mm1City, ParsesLightingRows) {
+    // Invented values in the layout of MM1's tune/lighting.csv: a header line
+    // (skipped), a row of 28 fields plus one more (ignored), a short row.
     const auto rows = parseMm1Lighting(
-        "TOD,weather,sun heading ,sun pitch,sun R,sun G,sun B,fill1 heading ,fill1 pitch,fill1 R,fill1 G,fill1 B,"
-        "fill2 heading ,fill2 pitch,fill2 R,fill2 G,fill2 B,ambi R,ambi G,ambi B,fog end,fog R,fog G,fog B,"
-        "shad alpha,shad R,shad G,shad B,\r\n"
-        "2,1,3.14,0.65,1,0.6,0.3,-2.5,0.45,0.8,0.9,1,0,0.45,0.75,0.8,1,0.1,0.1,0.2,600,230,100,35,180,15,20,30,x\r\n"
+        "header\r\n"
+        "3,2,1.25,0.4,0.9,0.7,0.55,-1.75,0.3,0.35,0.45,0.65,0.75,0.2,0.5,0.55,0.6,0.15,0.25,0.3,750,120,140,"
+        "160,96,40,45,50,ignored\r\n"
         "short,row\r\n");
     ASSERT_EQ(rows.size(), 1u);
-    EXPECT_EQ(rows[0].timeOfDay, 2);
-    EXPECT_EQ(rows[0].weather, 1);
-    EXPECT_FLOAT_EQ(rows[0].sunPitch, 0.65f);
-    EXPECT_FLOAT_EQ(rows[0].sunColor.y, 0.6f);
-    EXPECT_FLOAT_EQ(rows[0].fill1Heading, -2.5f);
-    EXPECT_FLOAT_EQ(rows[0].ambient.z, 0.2f);
-    EXPECT_FLOAT_EQ(rows[0].fogEnd, 600.0f);
-    EXPECT_EQ(rows[0].fogColor[0], 230);
-    EXPECT_EQ(rows[0].shadowColor[2], 30);
+    EXPECT_EQ(rows[0].timeOfDay, 3);
+    EXPECT_EQ(rows[0].weather, 2);
+    EXPECT_FLOAT_EQ(rows[0].sunPitch, 0.4f);
+    EXPECT_FLOAT_EQ(rows[0].sunColor.y, 0.7f);
+    EXPECT_FLOAT_EQ(rows[0].fill1Heading, -1.75f);
+    EXPECT_FLOAT_EQ(rows[0].fill2Heading, 0.75f);
+    EXPECT_FLOAT_EQ(rows[0].ambient.z, 0.3f);
+    EXPECT_FLOAT_EQ(rows[0].fogEnd, 750.0f);
+    EXPECT_EQ(rows[0].fogColor[0], 120);
+    EXPECT_FLOAT_EQ(rows[0].shadowAlpha, 96.0f);
+    EXPECT_EQ(rows[0].shadowColor[2], 50);
 }
 
 TEST(Mm1City, ListsMm1CitiesBesideMm2Ones) {
@@ -216,7 +221,8 @@ TEST(Mm1City, ListsMm1CitiesBesideMm2Ones) {
     std::ofstream(root / "mm1" / "city" / "detroit.cells") << "0\n0\n";
     fs::create_directories(root / "mm1" / "tune");
     std::ofstream(root / "mm1" / "tune" / "chicago.cinfo")
-        << "LocalizedName=Chicago\nMapName=chicago\nRaceDir=chicago\nBlitzCount=2\nBlitzNames=Dearborn Dash|Under the El\n";
+        << "LocalizedName=Chicago\nMapName=chicago\nRaceDir=chicago\nBlitzCount=2\n"
+           "BlitzNames=First Test Run|Second Test Run\n"; // invented race names
     vfs::Vfs v;
     v.mount(std::make_shared<vfs::DirectoryFs>(root));
     const auto cities = listCities(v);
@@ -226,7 +232,7 @@ TEST(Mm1City, ListsMm1CitiesBesideMm2Ones) {
     EXPECT_TRUE(cities[0].mm1);
     EXPECT_EQ(cities[0].blitzCount, 2); // from MM1's own .cinfo
     ASSERT_EQ(cities[0].blitzNames.size(), 2u);
-    EXPECT_EQ(cities[0].blitzNames[1], "Under the El");
+    EXPECT_EQ(cities[0].blitzNames[1], "Second Test Run");
     EXPECT_EQ(raceFolder(cities[0]), "mm1/race/chicago/");
     EXPECT_EQ(cities[1].localizedName, "Detroit"); // no .cinfo: the map's name
     EXPECT_EQ(cities[1].blitzCount, 0);
