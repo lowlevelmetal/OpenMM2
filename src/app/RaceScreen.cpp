@@ -3400,8 +3400,8 @@ private:
         if (!m_profile || !m_session)
             return;
         game::RaceResult result = m_session->result();
-        if (result.cheated)
-            return; // RegisterFinish registers nothing while bCheating is set
+        if (result.cheated || m_worldChanged)
+            return; // RegisterFinish registers nothing while bCheating is set (OpenMM2: see m_worldChanged)
         game::RaceConfig defaults = result.config;
         game::session::applyRaceTableDefaults(defaults, m_session->setup().race);
         if (!game::Progress::recordable(result.config, defaults))
@@ -4144,7 +4144,11 @@ private:
                 ctx.netGame->returnToLobby();
             }
         }
-        ctx.nextScreen = makeFrontendScreen(ctx, result);
+        // OpenMM2: a race the World tab changed goes back as the cheat flag's would (Frontend::recordResult
+        // registers nothing).
+        game::RaceResult out = result;
+        out.cheated = out.cheated || m_worldChanged;
+        ctx.nextScreen = makeFrontendScreen(ctx, out);
     }
 
     // The multiplayer races' standings (mmGameMulti::UpdateScore's icons):
@@ -9060,15 +9064,19 @@ private:
         bool changed = false;
         sectionHeader("Sky");
         int tod = static_cast<int>(m_result.config.timeOfDay);
-        if (rowButtons("Time of day", "##tod", tod, {"Morning", "Noon", "Evening", "Night"}, "Changes at once.")) {
+        if (rowButtons("Time of day", "##tod", tod, {"Morning", "Noon", "Evening", "Night"},
+                       "Changes at once. A race changed here is not recorded.")) {
             m_result.config.timeOfDay = static_cast<game::TimeOfDay>(tod);
             applyEnvironment();
+            m_worldChanged = true;
             changed = true;
         }
         int weather = static_cast<int>(m_result.config.weather);
-        if (rowButtons("Weather", "##weather", weather, {"Clear", "Cloudy", "Fog", "Rain", "Snow"}, "Changes at once.")) {
+        if (rowButtons("Weather", "##weather", weather, {"Clear", "Cloudy", "Fog", "Rain", "Snow"},
+                       "Changes at once. A race changed here is not recorded.")) {
             m_result.config.weather = static_cast<game::Weather>(weather);
             changeWeatherNow();
+            m_worldChanged = true;
             changed = true;
         }
         // Traffic: the ambient cars, built again at the new density and placed round the car (none when Off).
@@ -9082,8 +9090,10 @@ private:
             for (int i = 1; i < 5; ++i)
                 if (std::abs(kTraffic[i] - now) < std::abs(kTraffic[level] - now))
                     level = i;
-            if (rowButtons("Traffic", "##traffic", level, {"Off", "Sparse", "Light", "Normal", "Heavy"},
-                           "The ambient cars on the roads. Changing it places them again round your car.")) {
+            if (rowButtons(
+                    "Traffic", "##traffic", level, {"Off", "Sparse", "Light", "Normal", "Heavy"},
+                    "The ambient cars on the roads. Changing it places them again round your car. A race "
+                    "changed here is not recorded.")) {
                 // The hit cars' bodies go back to the AI first (TrafficBodies::reset, as before
                 // ai::World::reset), then every car goes back to the pool and is placed anew: drawn where it
                 // now is, with the sounds of its (possibly new) type.
@@ -9093,6 +9103,7 @@ private:
                 m_result.config.trafficDensity = kTraffic[level];
                 clearAmbientAudio();
                 m_drawnAi.clear();
+                m_worldChanged = true;
                 changed = true;
             }
         }
@@ -9403,6 +9414,7 @@ private:
             m_result.config.timeOfDay = static_cast<game::TimeOfDay>(tod);
             m_result.config.weather = static_cast<game::Weather>(weather);
             changeWeatherNow();
+            m_worldChanged = true; // as the World tab's
         }
         ImGui::Checkbox("PVS", &m_detail.usePvs);
         if (ImGui::SliderInt("Object detail", &m_objectDetail, 0, 3))
@@ -9429,6 +9441,11 @@ private:
     int m_loadPercent = 0; // the loading bar's value (ProgressCB)
     std::chrono::steady_clock::time_point m_loadStart;
     game::RaceResult m_result;
+    // OpenMM2: the F1 panel's World tab (or the F3 panel) changed the race's time of day, weather or traffic.
+    // The modes' RegisterFinish register only a race driven under its own settings, and the result's config
+    // shows only the settings the race began with (or the last ones): from the change on, restarts included,
+    // nothing is registered (records, progress, rewards), even if the settings are put back.
+    bool m_worldChanged = false;
     State m_state = State::ShowLoading;
     double m_time = 0.0;
     float m_frameDt = 0.0f;
