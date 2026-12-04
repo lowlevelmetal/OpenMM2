@@ -12,13 +12,55 @@ of that, OpenMM2 adds:
 - online multiplayer over UDP with automatic port forwarding (UPnP)
 - for laughs, pedestrians that explode when you hit them (Options > Graphics >
   PED GIBS; off by default)
+- optional graphics effects, a photo mode and Midtown Madness 1's Chicago
+  (see [Optional extras](#optional-extras))
 - a Windows installer, and native Linux builds
 
 > **Status:** early but playable. London and San Francisco, cruise, Blitz,
 > checkpoint and circuit races, the crash courses, Cops and Robbers and online
-> multiplayer all run from the original game data. Behaviour is checked
-> against the original game function by function; the results, and the gaps
-> still open (mostly in network play), are in [docs/parity/](docs/parity/README.md).
+> multiplayer all run from the original game data. With a Midtown Madness 1
+> disc, MM1's Chicago can be driven too (single player, work in progress).
+> Behaviour is checked against the original game function by function; the
+> results, and the gaps still open (mostly in network play), are in
+> [docs/parity/](docs/parity/README.md).
+
+## Optional extras
+
+Everything here is off by default or waits for its key: unless you use it,
+the game looks, sounds and plays as Midtown Madness 2 did.
+
+- **The F2 panel.** Press F2 in a race for OpenMM2's graphics options and
+  effects, in the tabs Display, Quality, Lighting, Surfaces, Image, World and
+  Controls. The Look row sets them all at once: Original, Enhanced, or
+  Enhanced RT. F9 switches between your settings and the original look to
+  compare.
+- **Graphics effects:** sun shadows, live reflections on your car, ambient
+  occlusion, headlights and street lamps that light the scene at night,
+  cloud shadows, distance haze, lush grass, reflective water, wet roads,
+  heavier rain and snow, bloom, sun shafts, heat shimmer, motion blur,
+  colour grading, sharpening, vignette, and FXAA or TAA anti-aliasing.
+- **Ray tracing:** on Vulkan with a GPU that supports ray queries
+  (`VK_KHR_ray_query`), the sun shadows and your car's reflections can be
+  ray traced (the Enhanced RT look).
+- **World tab:** change the time of day, the weather and the traffic in the
+  middle of a single-player race. A race changed this way is not recorded.
+- **Photo mode (F8):** stops a single-player race, hides the HUD and lets the
+  camera fly free, with zoom; F12 saves the picture.
+- **Free camera:** swing the chase camera round your car with a gamepad's
+  right stick, or the mouse with its right button held.
+- **Gamepad menus:** the left stick moves a pointer in the menus, and in a
+  race Back opens the F2 panel and Start the race menu (when the controls
+  leave those buttons free).
+- **Keys on any screen:** F10 shows the frame rate, F11 switches between a
+  window and full screen, F12 saves a screenshot in the data folder's
+  `screenshots`.
+- **Chicago from Midtown Madness 1:** link your own MM1 disc (see below) and
+  MM1's Chicago joins the city list, with its 10 blitz, 10 circuit and 12
+  checkpoint races and cruise. It is driven with MM2's cars, physics and AI,
+  and has MM1's sounds, speed panel and city map, drawbridges, El train and
+  airliner, and MM1's CD music from a raw disc image or cue sheet with its
+  audio tracks. Single player only, and still a work in progress
+  ([docs/formats/mm1city.md](docs/formats/mm1city.md)).
 
 ## You need the original game
 
@@ -30,6 +72,13 @@ be any of:
 - a disc image: `.iso`, `.bin`/`.cue`, `.img` (2048- and 2352-byte sectors)
 - an existing Midtown Madness 2 installation folder (the one containing
   `MM2CORE.AR`)
+
+For the optional Chicago, OpenMM2 also needs your own **Midtown Madness 1**
+data: an MM1 disc image, a folder holding its `CORE.AR` (a disc copy or an
+installation), or `CORE.AR` itself. Choose it on the Options page with
+**Choose disc...** (it is added at the next start), or set it with
+`[GameData] MM1Source` in `openmm2.ini` or the `OPENMM2_MM1_SOURCE`
+environment variable. OpenMM2 contains no Midtown Madness 1 content either.
 
 OpenMM2 never runs, modifies or bypasses the copy protection of the original
 executable, and it does not need a CD key. Optionally the game archives
@@ -230,8 +279,10 @@ mm2tool cat midtown2.iso tune/vehicle/vpbug.vehcarsim
 mm2tool extract midtown2.iso local/extracted 'city/*'
 ```
 
-Run `mm2tool` without arguments for the full list of commands. Keep anything
-you extract out of the repository (the `local/` folder is ignored by Git).
+Run `mm2tool` without arguments for the full list of commands, among them
+some for Midtown Madness 1's data (`mm1cityinfo`, `bmsinfo`, `mm1tex` and
+others), which read your MM1 disc's archives. Keep anything you extract out
+of the repository (the `local/` folder is ignored by Git).
 
 ## Contributing
 
@@ -239,6 +290,16 @@ See [CLAUDE.md](CLAUDE.md) for the project rules and code layout, and
 [docs/](docs/) for architecture notes and file format documentation. In short:
 no game data in the repository, no circumvention of the original game's copy
 protection, and behaviour that is inferred rather than known is marked as such.
+
+## Credits
+
+- **dwolp** contributed the OpenMM2 Enhanced fork
+  ([github.com/dwolp/OpenMM2](https://github.com/dwolp/OpenMM2), proposed in
+  [issue #10](https://github.com/lowlevelmetal/OpenMM2/issues/10)), merged
+  into this version: Chicago from Midtown Madness 1, the graphics panel and
+  render effects, ray tracing, the photo mode, gamepad menus and more.
+- **Open1560** by Brick (GPL-3.0), the Midtown Madness 1 reimplementation
+  whose MM1 code OpenMM2's Chicago support follows.
 
 ## License
 
