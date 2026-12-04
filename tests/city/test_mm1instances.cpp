@@ -207,8 +207,8 @@ TEST(Mm1City, ParsesLightingRows) {
 
 TEST(Mm1City, ListsMm1CitiesBesideMm2Ones) {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "openmm2_test_mm1_list";
-    fs::remove_all(root);
+    const test::TempDir dir("mm1_list");
+    const fs::path& root = dir.path();
     fs::create_directories(root / "tune");
     fs::create_directories(root / "mm1" / "city");
     std::ofstream(root / "tune" / "london.cinfo") << "LocalizedName=London\nMapName=london\nRaceDir=london\n";
@@ -220,7 +220,6 @@ TEST(Mm1City, ListsMm1CitiesBesideMm2Ones) {
     vfs::Vfs v;
     v.mount(std::make_shared<vfs::DirectoryFs>(root));
     const auto cities = listCities(v);
-    fs::remove_all(root);
     ASSERT_EQ(cities.size(), 3u);
     EXPECT_EQ(cities[0].mapName, "chicago"); // sorted by map name
     EXPECT_EQ(cities[0].localizedName, "Chicago");
@@ -272,8 +271,8 @@ TEST(Mm1City, RoomFlagsFollowMmCellRendererInit) {
 
 TEST(Mm1City, LoadsTheExtentWhateverTheSpacing) {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "openmm2_test_mm1_extent";
-    fs::remove_all(root);
+    const test::TempDir dir("mm1_extent");
+    const fs::path& root = dir.path();
     fs::create_directories(root / "mm1" / "city");
     std::ofstream(root / "mm1" / "city" / "testcity.cells") << "1\n4\n2,0\n";
     {
@@ -297,7 +296,6 @@ TEST(Mm1City, LoadsTheExtentWhateverTheSpacing) {
     vfs::Vfs v2;
     v2.mount(std::make_shared<vfs::DirectoryFs>(root));
     auto bad = loadMm1City(v2, "testcity", &err);
-    fs::remove_all(root);
     ASSERT_TRUE(bad) << err;
     EXPECT_FALSE(bad->extent);
     EXPECT_NE(std::ranges::find(bad->warnings, "mm1/city/testcity.ext: expected four numbers"),

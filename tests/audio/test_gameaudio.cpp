@@ -1040,8 +1040,8 @@ TEST(Mm1CopVoice, LineFollowsLoadCopVoiceAndCatName) {
 // a wrecked blitz's ADAMAGE 5-11 (the lower ones are other events'), ARESULTMID 1-11, and the Panoz GT's own
 // mid line, AESPARMID02 (a repeat stays in the range). The files are invented.
 TEST(Mm1Announcer, GroupsTakeCatNameRanges) {
-    const auto root =
-        std::filesystem::temp_directory_path() / ("openmm2_mm1speech_" + std::to_string(std::rand()));
+    const test::TempDir dir("mm1speech");
+    const auto& root = dir.path();
     const auto put = [&](std::string_view prefix, int count) {
         for (int n = 1; n <= count; ++n)
             file::writeAtomic(root / "mm1/aud/aud11/vcaud" / (Announcer::lineName(prefix, n) + ".wav"),
@@ -1083,6 +1083,4 @@ TEST(Mm1Announcer, GroupsTakeCatNameRanges) {
         EXPECT_EQ(mid, wantMid);
         announcer.stop();
     }
-    std::error_code ec;
-    std::filesystem::remove_all(root, ec);
 }

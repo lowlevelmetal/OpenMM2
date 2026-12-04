@@ -2,6 +2,7 @@
 
 #include "vfs/Vfs.h"
 
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -33,6 +34,24 @@ const vfs::Vfs* mm1Data();
 // The paths of mm1Data()'s files under `dir` (e.g. "mm1/geometry/") whose
 // names end in `suffix` (e.g. ".bms"), case ignored; empty without the data.
 std::vector<std::string> mm1Files(std::string_view dir, std::string_view suffix);
+
+// A folder of the running test's own under the system's temporary folder:
+// "openmm2_<tag>_<suite>_<test>_<process id>", as ctest runs the tests side
+// by side (and another build's run may be going at the same time). Made
+// empty, and removed with all it holds when the object goes, so a failed
+// ASSERT's early return leaves nothing behind.
+class TempDir {
+public:
+    explicit TempDir(std::string_view tag);
+    ~TempDir();
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+
+    const std::filesystem::path& path() const { return m_path; }
+
+private:
+    std::filesystem::path m_path;
+};
 
 } // namespace mm2::test
 
