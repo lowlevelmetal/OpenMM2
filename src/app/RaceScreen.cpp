@@ -1,3 +1,13 @@
+/*
+    OpenMM2 - a session in the city. Its parts for Midtown Madness 1's
+    cities are derived from Open1560 (code/midtown/game.asm,
+    mmgame/game.cpp, gamesingle.cpp, singlecircuit.cpp and popup.cpp),
+    Copyright (C) 2020 Brick, GPL-3.0-or-later: MM1's police line
+    (aiAudioManager's GetClosestCop, QueueInCopVoice and Update, and the
+    modes' QueueInCopVoice calls), its CD music (the modes' Reset and
+    UpdateGame with GetCDTrack and StopCD, mmPopup's CD handling) and the
+    conditions of its city loop (mmGame::Init's mmAmbientAudio).
+*/
 // A session in the city.
 #include "app/Controls.h"
 #include "app/DrawTrace.h"
