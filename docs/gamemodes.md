@@ -389,7 +389,10 @@ HUD, car):
   every delivery, puts the gold, then the bank, then the hideout on random
   different places (`GetNewSet`, `GetRandomPoints`); each pick is an AI
   intersection or a pool row with equal chance. A `<city>sets.csv` with
-  fixed sets would take priority; no retail city has one.
+  fixed sets would take priority; no retail city has one. MM1's Chicago has
+  no `multicopwaypoints.csv`: its `copswaypoints.csv` is read as MM1's fixed
+  sets of three (formats/mm1city.md, "Cops and Robbers"), though hosts are
+  not offered MM1's cities (multiplayer.md).
 * **Teams**: team 0 delivers to the bank (cops; blue in Robber Teams, whose
   bases are `pt_blue` / `pt_red`), team 1 to the hideout (robbers; red).
   Free-For-All puts police cars in team 0.
@@ -487,6 +490,8 @@ fractions of the whole output.
 | Circuit lap rows | `mmWaypoints::Update` sets the row of the lap being driven every frame, so a live time shows under the completed laps | `mmWaypoints::Update`, `mmCircuitHUD::SetLapTime` |
 | Map police | Police cars show on the map only while they pursue | `mmHudMap::DrawCops` |
 | Map: Cops & Robbers | After the player: the gold (`GOLD_DOT`), the bank and the hideout (`BANK_DOT`, `HIDEOUT_DOT`), or in Robber Teams the blue and red bases (`BLUE_DOT`, `RED_DOT`) | `mmHudMap::DrawCopsnRobbers`, `::RegisterCopsnRobbers`, `mmMultiCR::InitHUD` |
+| Chicago (MM1): instrument cluster | OpenMM2, in an MM1 city only (`HudOptions::mm1`): MM1's speed panel (`speed` from UI.AR's `bmp16`, colour keyed) in the lower left corner, with on it the gear (`digitac_gear_<x>`: `n` neutral, `r` reverse, `d` any forward gear of an automatic, else 1-8) at (135, 58), the speed digits at (19, 43), the revs (`speed_ticks` lit to rpm / MaxRPM, at least 800 rpm's share) at (8, 85) and, past 75% damage, the `damage` warning flashing twice a second at (72, 12) | MM1 (`mmExternalView::ResChange`, `Cull`; `mmGearIndicator`, `mmSpeedIndicator`, `mmLinearGauge`) |
+| Chicago (MM1): map | OpenMM2, in an MM1 city only: MM1's 2D map in place of MM2's 3D one, the city bitmap (`<city>640.jpg`) seen through the map's rectangle, centred on the player and kept inside the bitmap (a position maps from the city's `.ext` extent onto 0.954 of the bitmap's width and 0.905 of its height, plus a margin of 16, 56 pixels); small, a quarter of the screen each way in the lower right corner; full screen, with the 3D view in the top right quarter, which neither the bitmap nor the icons cover. The police, opponents (red) and network players (by slot) as MM1's icons in eight headings, the player on top; not drawn under the Escape popup, as MM2's map. OpenMM2 scales the bitmap to show as much ground as MM2's map at the same zoom (MM1 showed it pixel for pixel, about half as much), shows the race's checkpoints as MM2's map does (MM1's showed none) and fills with the bitmap's grey where the full-screen map is wider than it | MM1 (`mmHudMap::Cull`, `WorldToBitmap`, `DrawOrientedBitmap`); the scale and the checkpoints OpenMM2's |
 
 Defaults for a new player in MM2: map off, rotating map on, zoomed out,
 opponent icons on, mirror off (`mmStatePack`,
