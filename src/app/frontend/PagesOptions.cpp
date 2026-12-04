@@ -8,15 +8,20 @@
 // before a driver is chosen.
 #include "app/Controls.h"
 #include "app/GameInput.h"
+#include "app/Tweaks.h"
 #include "app/frontend/Frontend.h"
+#include "city/Mm1City.h"
 #include "core/Log.h"
 #include "core/StringUtil.h"
+#include "platform/Dialogs.h"
 #include "platform/Window.h"
+#include "vfs/Mm1Source.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
+#include <functional>
 
 namespace mm2::app::frontend {
 namespace {
@@ -111,9 +116,151 @@ private:
     }
 };
 
+// --- Tweaks (OpenMM2) -----------------------------------------------------------------
+
+// The TWEAKS page's look: flat dark panels, one accent colour, no pictures.
+namespace tweaks_ui {
+inline std::uint32_t rgba(int r, int g, int b, int a = 255) {
+    return render::packColor(static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g), static_cast<std::uint8_t>(b),
+                             static_cast<std::uint8_t>(a));
+}
+const std::uint32_t kPanel = rgba(13, 15, 24); // opaque: the background's labels must not show
+const std::uint32_t kPanelEdge = rgba(255, 255, 255, 26);
+const std::uint32_t kAccent = rgba(255, 168, 38);
+const std::uint32_t kAccentSoft = rgba(255, 168, 38, 70);
+const std::uint32_t kText = rgba(234, 238, 246);
+const std::uint32_t kTextDim = rgba(150, 158, 176);
+const std::uint32_t kTextOff = rgba(86, 92, 108);
+const std::uint32_t kRowCurrent = rgba(255, 255, 255, 24);
+const std::uint32_t kRowHover = rgba(255, 255, 255, 11);
+const std::uint32_t kPill = rgba(255, 255, 255, 16);
+const std::uint32_t kPillHover = rgba(255, 255, 255, 34);
+const std::uint32_t kPillText = rgba(20, 20, 26);
+const std::uint32_t kTrack = rgba(255, 255, 255, 30);
+const std::uint32_t kGood = rgba(120, 230, 130); // linked
+const std::uint32_t kWarn = rgba(255, 190, 80);   // linked next start
+const std::uint32_t kBad = rgba(255, 110, 100);   // not found
+ui::FontSpec font(int size) { return {"Arial Bold", size, size, 0, 400}; }
+} // namespace tweaks_ui
+
+// The Options page's discs (OpenMM2): MM2's disc, where the game was found, and MM1's, whose Chicago is
+// added to the cities from the next start. MM1's card is green once it is linked (its Chicago is in the
+// city list), and its button opens the file dialog.
+std::string shortPath(const std::filesystem::path& p) {
+    const std::string s = str::fromPath(p);
+    constexpr std::size_t kMax = 40;
+    return s.size() <= kMax ? s : "..." + s.substr(s.size() - (kMax - 3));
+}
+
+// The file dialog for MM1's disc: only a source that holds MM1's Chicago is kept.
+void chooseMm1Disc(Context& ctx) {
+    static const platform::FileFilter filters[] = {{"MM1 disc image or core.ar", "iso;img;bin;cue;mdf;ar"},
+                                                   {"All files", "*"}};
+    std::filesystem::path start;
+    if (!ctx.settings.mm1Source.empty())
+        start = str::toPath(ctx.settings.mm1Source).parent_path();
+    platform::openFileDialog(&ctx.window(), filters, start, [&ctx](auto path) {
+        if (!path)
+            return;
+        vfs::Vfs probe;
+        std::string error;
+        if (!vfs::mountMm1Source(probe, *path, &error) || !city::hasMm1City(probe, "chicago")) {
+            log::warn("mm1: {} has no Midtown Madness 1 city{}", str::fromPath(*path),
+                      error.empty() ? std::string() : ": " + error);
+            return;
+        }
+        ctx.settings.mm1Source = str::fromPath(*path);
+        ctx.saveSettings();
+        log::info("mm1: {} chosen; Chicago is added at the next start", ctx.settings.mm1Source);
+    });
+}
+
+class DiscsPanel final : public ui::Widget {
+public:
+    DiscsPanel(Box b, Context& ctx) : m_ctx(ctx) { box = b; }
+
+    bool focusable() const override { return true; }
+    bool activate(ui::UiFrame& f) override {
+        f.play("Selectionmade", 0.75f);
+        chooseMm1Disc(m_ctx);
+        return true;
+    }
+    void mouse(ui::UiFrame& f, bool) override {
+        m_mouse = f.nav.mouse;
+        if (f.nav.mousePressed && chooseBox().contains(f.nav.mouse)) {
+            f.play("Selectionmade", 0.75f);
+            chooseMm1Disc(m_ctx);
+        }
+    }
+
+    void draw(ui::UiFrame& f, bool focused) override {
+        using namespace tweaks_ui;
+        const bool mm2 = m_ctx.game != nullptr;
+        const bool linked = mm2 && city::hasMm1City(m_ctx.game->vfs, "chicago");
+        const bool chosen = !m_ctx.settings.mm1Source.empty();
+
+        f.overlay.rect(box.x - 4, box.y - 4, box.w + 8, box.h + 8, kPanel);
+        f.overlay.rect(box.x - 4, box.y - 4, box.w + 8, 2, kAccent);
+        f.overlay.rect(box.x - 4, box.y + box.h + 3, box.w + 8, 1, kPanelEdge);
+        f.text.drawWrapped(f.overlay, font(8),
+                           "Click F1 during gameplay to access additional graphics options and enhancements.",
+                           box.x + 8, box.y + 8, box.w - 16, kText);
+
+        // MM2's disc: found where the game is mounted.
+        const Box c1{box.x + 6, box.y + 46, box.w - 12, 92};
+        const std::string mm2Name = mm2 ? str::fromPath(m_ctx.game->source.path.filename()) : std::string("not found");
+        const std::string mm2Folder = mm2 ? shortPath(m_ctx.game->source.path.parent_path()) : std::string(
+            "Put MM2's disc or install in the game's data folder.");
+        drawCard(f, c1, "MIDTOWN MADNESS 2", mm2Name, mm2Folder, mm2 ? "FOUND" : "NOT FOUND",
+                 mm2 ? kGood : kBad, false, false);
+
+        // MM1's disc: linked when its Chicago is in the city list.
+        const Box c2{box.x + 6, box.y + 146, box.w - 12, 100};
+        const std::string mm1Name = chosen ? str::fromPath(str::toPath(m_ctx.settings.mm1Source).filename()) : "no disc chosen";
+        const std::string mm1Folder = chosen ? shortPath(str::toPath(m_ctx.settings.mm1Source).parent_path())
+                                             : std::string("Choose the disc to add MM1's Chicago.");
+        const char* badge = linked ? "LINKED" : chosen ? "NEXT START" : "NOT LINKED";
+        const std::uint32_t badgeColor = linked ? kGood : chosen ? kWarn : kTextDim;
+        drawCard(f, c2, "MIDTOWN MADNESS 1", mm1Name, mm1Folder, badge, badgeColor, true, focused);
+    }
+
+    void modalInput(ui::UiFrame&) override {}
+
+private:
+    Box chooseBox() const { return {box.x + 6 + box.w - 12 - 128, box.y + 146 + 100 - 28, 118, 20}; }
+
+    void drawCard(ui::UiFrame& f, const Box& c, const char* title, const std::string& file, const std::string& folder,
+                  const char* badge, std::uint32_t badgeColor, bool button, bool focused) {
+        using namespace tweaks_ui;
+        f.overlay.rect(c.x, c.y, c.w, c.h, kPill);
+        f.overlay.rect(c.x, c.y, 3, c.h, badgeColor); // the status strip
+        f.overlay.rect(c.x, c.y, c.w, 1, kPanelEdge);
+        f.overlay.rect(c.x, c.y + c.h - 1, c.w, 1, kPanelEdge);
+        f.text.draw(f.overlay, font(8), title, c.x + 12, c.y + 8, kAccent);
+        // The status badge, top right.
+        const float bw = f.text.measure(f.overlay, font(7), badge) + 12.0f;
+        const float bh = 15.0f;
+        f.overlay.rect(c.x + c.w - bw - 8, c.y + 6, bw, bh, badgeColor);
+        f.text.draw(f.overlay, font(7), badge, c.x + c.w - bw - 2, c.y + 6 + 2, kPillText);
+        f.text.draw(f.overlay, font(9), file, c.x + 12, c.y + 28, kText);
+        f.text.drawWrapped(f.overlay, font(7), folder, c.x + 12, c.y + 48, c.w - 24, kTextDim);
+        if (button) {
+            const Box b = chooseBox();
+            const bool hot = b.contains(m_mouse) || focused;
+            f.overlay.rect(b.x, b.y, b.w, b.h, hot ? kPillHover : kPill);
+            const float tw = f.text.measure(f.overlay, font(7), "Choose disc...");
+            f.text.draw(f.overlay, font(7), "Choose disc...", b.x + (b.w - tw) * 0.5f, b.y + 5, hot ? kAccent : kText);
+        }
+    }
+
+    Context& m_ctx;
+    Vec2 m_mouse{-1e9f, -1e9f};
+};
+
 // --- Options --------------------------------------------------------------------------
 
 // OptionsMenu (menu 2): ABOUT, AUDIO, CONTROLS, GRAPHICS, then PREV.
+
 class OptionsPage final : public Page {
 public:
     explicit OptionsPage(Frontend& fe) {
@@ -131,6 +278,8 @@ public:
         add(2, "texture/opt_ctl.tga", {kColumnX, kRow56}, "jpg/opt_tctl.jpg", [&fe] { fe.push(makeControlPage(fe)); });
         add(3, "texture/opt_gfx.tga", {kColumnX, kRow65}, "jpg/opt_tgfx.jpg", [&fe] { fe.push(makeGraphicsPage(fe)); });
         // Widget 4 is the hidden "mnav_prev" hotspot that places the strip's PREV.
+        // OpenMM2's own options, on the page's empty upper left.
+        menu.add<DiscsPanel>(Box{36, 54, 368, 268}, fe.ctx);
         addBack(fe, *this);
         addNavStrip(fe, *this, NavOptions::Lit);
         menu.setInitialFocus(about); // UIMenu::Enable: widget 0
@@ -243,21 +392,10 @@ public:
                   {s.get(660, "None"), s.get(661, "Low"), s.get(576, "High")}, kDefaultCloudShadows,
                   "jpg/gfx_shd.jpg");
 
-        addAdvanced(fe);
         finish(fe);
         // GraphicsOptions::GraphicsOptions makes RESOLUTION the initial focus
         // (SetFocusWidget right after creating it).
         menu.setInitialFocus(&resolution);
-    }
-
-    void drawBelow(Frontend&, ui::UiFrame& f) override {
-        // Panel for the options MM2 did not have, on the empty lower-left art.
-        f.overlay.rect(30, 192, 242, 188, render::packColor(8, 2, 46, 215));
-        const auto font = ui::style::smallFont();
-        const char* labels[] = {"VSYNC",    "ANTI-ALIASING", "RENDER SCALE",
-                                "UI SCALE", "FIELD OF VIEW", "PED GIBS"};
-        for (int i = 0; i < 6; ++i)
-            f.text.draw(f.overlay, font, labels[i], 38, 200 + 28.0f * static_cast<float>(i) + 4, ui::style::kValueText);
     }
 
 protected:
@@ -319,64 +457,6 @@ private:
             [&ctx, key] { ctx.settings.ini.setBool("Graphics", key, !iniBool(ctx, "Graphics", key, true)); });
         lamp.help = help;
         return lamp;
-    }
-
-    void addAdvanced(Frontend& fe) {
-        const float x = 140, w = 128, h = 23;
-        auto row = [](int i) { return 200 + 28.0f * static_cast<float>(i); };
-        menu.add<ui::ValueBox>(
-            Box{x, row(0), w, h}, [] { return std::vector<std::string>{"Off", "On", "Adaptive", "Fast (Mailbox)"}; },
-            [this] { return static_cast<int>(m_pending.vsync); },
-            [this](int i) { m_pending.vsync = static_cast<render::VsyncMode>(i); });
-        menu.add<ui::ValueBox>(
-            Box{x, row(1), w, h},
-            [&fe] {
-                std::vector<std::string> v;
-                for (auto s : fe.ctx.device().info().msaaSamples)
-                    if (s <= 8)
-                        v.push_back(s == 1 ? "Off" : std::format("{}x MSAA", s));
-                return v;
-            },
-            [this, &fe] {
-                const auto& s = fe.ctx.device().info().msaaSamples;
-                for (std::size_t i = 0; i < s.size(); ++i)
-                    if (s[i] == m_pending.msaa)
-                        return static_cast<int>(i);
-                return 0;
-            },
-            [this, &fe](int i) { m_pending.msaa = fe.ctx.device().info().msaaSamples[static_cast<std::size_t>(i)]; });
-        static const float scales[] = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
-        menu.add<ui::ValueBox>(
-            Box{x, row(2), w, h},
-            [] {
-                std::vector<std::string> v;
-                for (float s : scales)
-                    v.push_back(std::format("{:.0f}%", s * 100));
-                return v;
-            },
-            [this] {
-                int best = 2;
-                for (int i = 0; i < 6; ++i)
-                    if (std::abs(scales[i] - m_pending.renderScale) < std::abs(scales[best] - m_pending.renderScale))
-                        best = i;
-                return best;
-            },
-            [this](int i) { m_pending.renderScale = scales[i]; });
-        menu.add<ui::ValueBox>(
-            Box{x, row(3), w, h}, [] { return std::vector<std::string>{"Fit (4:3)", "Stretch", "Pixel Exact"}; },
-            [this] { return static_cast<int>(m_pending.uiScale); },
-            [this](int i) { m_pending.uiScale = static_cast<render::UiScaleMode>(i); });
-        menu.add<ui::ValueBox>(
-            Box{x, row(4), w, h}, [] { return std::vector<std::string>{"Hor+ (wide)", "Vert- (4:3)", "Stretched"}; },
-            [this] { return static_cast<int>(m_pending.fovMode); },
-            [this](int i) { m_pending.fovMode = static_cast<render::FovMode>(i); });
-        // Pedestrians the player's car hits burst (game/fx/PedGibs); only
-        // while SHOW PEDESTRIANS has any.
-        auto& settings = fe.ctx.settings;
-        menu.add<ui::ValueBox>(
-            Box{x, row(5), w, h}, [] { return std::vector<std::string>{"Off", "On"}; },
-            [&settings] { return settings.pedestrianGibs ? 1 : 0; },
-            [&settings](int i) { settings.pedestrianGibs = i == 1; });
     }
 
     std::vector<Resolution> resolutions() const {
@@ -454,22 +534,16 @@ public:
         auto& st = ctx.settings;
 
         // 3-6: SOUND FX, COMMENTARY, MUSIC, CITY SOUNDS (silent toggles,
-        // greyed without a sound device). Music and city sounds exclude each
-        // other (AudioOptions::ToggleMusic / ToggleAmbient); both may be off.
+        // greyed without a sound device). OpenMM2 lets music and city sounds both be on.
         addToggle(fe, 3, "texture/aud_fx.tga", 62, "jpg/aud_tfx.jpg", [&st] { return st.soundEffects; },
                   [&st] { st.soundEffects = !st.soundEffects; });
         addToggle(fe, 4, "texture/aud_com.tga", 91, "jpg/aud_tcom.jpg", [&st] { return st.commentary; },
                   [&st] { st.commentary = !st.commentary; });
-        addToggle(fe, 5, "texture/aud_musc.tga", 125, "jpg/aud_tmus.jpg", [&st] { return st.music; }, [&st] {
-            st.music = !st.music;
-            if (st.music)
-                st.citySounds = false;
-        });
-        addToggle(fe, 6, "texture/aud_amb.tga", 152, "jpg/aud_tcty.jpg", [&st] { return st.citySounds; }, [&st] {
-            st.citySounds = !st.citySounds;
-            if (st.citySounds)
-                st.music = false;
-        });
+        // OpenMM2 Enhanced: independent (MM2's were exclusive).
+        addToggle(fe, 5, "texture/aud_musc.tga", 125, "jpg/aud_tmus.jpg", [&st] { return st.music; },
+                  [&st] { st.music = !st.music; });
+        addToggle(fe, 6, "texture/aud_amb.tga", 152, "jpg/aud_tcty.jpg", [&st] { return st.citySounds; },
+                  [&st] { st.citySounds = !st.citySounds; });
 
         // 7-9: DEVICE (initial focus: AudioOptions::AudioOptions sets it
         // with SetFocusWidget), STEREO FX (326 Mono / 327 Stereo), SOUND

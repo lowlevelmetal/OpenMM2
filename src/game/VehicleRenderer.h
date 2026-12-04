@@ -78,6 +78,21 @@ public:
     // cityLevel::GetEnvMap: refl_dc reflections on the high LOD body
     // ("Vehicle Reflections" option).
     void setReflections(bool on) { m_reflections = on; }
+    // OpenMM2 enhancement, off by default (tweak EnhancedCarLighting): lit
+    // parts per pixel with a highlight, reflections with a Fresnel term.
+    void setEnhancedLighting(bool on) { m_enhancedLighting = on; }
+    // OpenMM2 clear coat on every car's paint (0: none; the race sets 60%
+    // with the enhanced car lighting).
+    static void setClearCoat(float gloss);
+    // OpenMM2 live reflections: the reflection probe this frame (null: none,
+    // also while the probe itself is drawn), which the cars that take it
+    // (setLiveReflections; the player's) reflect instead of refl_dc and the
+    // clear coat's sky.
+    static void setReflectionProbe(render::TextureHandle probe);
+    // OpenMM2 ray traced reflections: the cars that take the probe trace
+    // their reflections instead (the frame's rayReflections).
+    static void setRayReflections(bool on);
+    void setLiveReflections(bool on) { m_liveReflections = on; }
 
     // fxTexelDamage::ApplyDamage at a point in the car's model space with
     // TextelDamageRadius; resetDamage() repaints the car clean.
@@ -156,6 +171,9 @@ public:
     // set, the siren lights' flares for that view go into `out`, to be drawn
     // after the scene (fx::drawLensFlares). Null turns them off.
     static void setLensFlareTarget(const Mat44* viewProj, float aspect, std::vector<fx::LensFlareQuad>* out);
+    // OpenMM2 sun shadows: while on, cars cast real shadows, so no renderer
+    // draws the original blob shadow (the SHADOW mesh) as well.
+    static void setSunShadowsActive(bool on);
     // vehSiren::Init's lens flare (ltLensFlare(20)) for a car with siren
     // lights, drawn by ltFlare::Random from MM2's global stream as it stood
     // at the car's vehCar::Init (takeVehCarInitDraws). Until this is called
@@ -173,6 +191,7 @@ private:
     void drawTraffic(const VehiclePose& pose, asset::Lod lod);
     void drawTrailer(const VehiclePose& pose, asset::Lod lod);
     void drawReflection(const Mat34& body);
+    void drawReflectionAt(const Mat34& body, asset::Lod lod);
     // The world matrix wheel `i` (0-5) is drawn with, if the car has it.
     std::optional<Mat34> wheelMatrix(const VehiclePose& pose, std::size_t i) const;
     void drawShadow(const VehiclePose& pose);
@@ -193,6 +212,8 @@ private:
     ObjectDetail m_detail;
     GroundProbe m_probe;
     bool m_reflections = true;
+    bool m_liveReflections = false;
+    bool m_enhancedLighting = false;
     float m_radius = 1.0f; // the body's bounding radius
     std::array<std::optional<Light>, 2> m_headlights;
     std::vector<Light> m_sirens;

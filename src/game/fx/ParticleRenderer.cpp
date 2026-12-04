@@ -87,7 +87,7 @@ void ParticleRenderer::flush(render::Device& device, const WorldTexture* texture
     std::vector<std::uint16_t> indices;
     indices.reserve(vertices.size() / 4 * 6);
     for (std::size_t base = 0; base + 3 < vertices.size(); base += 4)
-        for (std::uint16_t k : {0, 1, 2, 0, 2, 3})
+        for (int k : {0, 1, 2, 0, 2, 3})
             indices.push_back(static_cast<std::uint16_t>(base + k));
 
     render::DrawCall call;
@@ -97,7 +97,8 @@ void ParticleRenderer::flush(render::Device& device, const WorldTexture* texture
     call.count = static_cast<std::uint32_t>(indices.size());
     call.constants.world = Mat44::identity();
     call.constants.color = style.tint;
-    call.constants.flags = render::DrawFlag::VertexColor | render::DrawFlag::AlphaTest;
+    // OpenMM2: no shadow from smoke, dust or sparks (render::DrawFlag::NoCast).
+    call.constants.flags = render::DrawFlag::VertexColor | render::DrawFlag::AlphaTest | render::DrawFlag::NoCast;
     call.constants.alphaRef = 1.0f / 255.0f;
     if (style.fog)
         call.constants.flags |= render::DrawFlag::Fog;

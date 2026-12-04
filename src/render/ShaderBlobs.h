@@ -15,10 +15,20 @@ namespace mm2::render::shaders {
 
 MM2_DECLARE_SHADER(mesh_vert)
 MM2_DECLARE_SHADER(mesh_frag)
+MM2_DECLARE_SHADER(mesh_ray_frag) // Vulkan only: mesh.frag with ray queries (OpenMM2 ray traced shadows)
 MM2_DECLARE_SHADER(overlay_vert)
 MM2_DECLARE_SHADER(overlay_frag)
 MM2_DECLARE_SHADER(composite_vert)
 MM2_DECLARE_SHADER(composite_frag)
+MM2_DECLARE_SHADER(bloom_frag)
+MM2_DECLARE_SHADER(depthcopy_frag)
+MM2_DECLARE_SHADER(depthcopy_ms_frag)
+MM2_DECLARE_SHADER(ao_frag)
+MM2_DECLARE_SHADER(aoblur_frag)
+MM2_DECLARE_SHADER(ssr_frag)
+MM2_DECLARE_SHADER(shafts_frag)
+MM2_DECLARE_SHADER(motionblur_frag)
+MM2_DECLARE_SHADER(taa_frag)
 
 #undef MM2_DECLARE_SHADER
 

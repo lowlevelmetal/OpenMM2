@@ -8,7 +8,7 @@
 //              [--width W --height H] [--mode windowed|borderless|fullscreen]
 //              [--msaa N] [--scale S] [--vsync on|off|adaptive|mailbox]
 //              [--ui fit|stretch|integer] [--fov hor+|vert-|stretch] [--validation]
-//              [--no-ui] [--stress]
+//              [--no-ui] [--stress] [--post]
 //
 // --stress walks through MSAA, render scale, vsync, anisotropy, window size
 // and mode changes and finally a backend switch while rendering.
@@ -39,6 +39,7 @@
 #include <format>
 #include <print>
 #include <string>
+#include <vector>
 
 using namespace mm2;
 using namespace mm2::render;
@@ -51,6 +52,7 @@ struct Options {
     std::string screenshot;
     bool showUi = true;
     bool stress = false; // change settings while running (exercises recreation paths)
+    bool post = false;   // every OpenMM2 image filter on, bloom included (render::PostProcess)
 };
 
 bool parseArgs(int argc, char** argv, Options& o) {
@@ -92,6 +94,8 @@ bool parseArgs(int argc, char** argv, Options& o) {
             o.showUi = false;
         } else if (a == "--stress") {
             o.stress = true;
+        } else if (a == "--post") {
+            o.post = true;
         } else {
             return false;
         }
@@ -219,19 +223,23 @@ struct Scene {
     }
 };
 
-void drawScene(Device& dev, const Scene& s, const DisplaySettings& ds, double t) {
+// `shadows`: the OpenMM2 sun shadow pass first (rendertest --post).
+void drawScene(Device& dev, const Scene& s, const DisplaySettings& ds, double t, bool shadows) {
     const Extent2D ext = dev.sceneExtent();
     const Vec4 sky{0.55f, 0.65f, 0.8f, 1.0f};
     ClearValues cv;
     cv.color = sky;
-    dev.beginScene(cv);
 
     const float aspect = static_cast<float>(ext.width) / static_cast<float>(std::max<std::uint32_t>(ext.height, 1));
     const ProjectionParams pp = computeProjection(70.0f * kDegToRad, aspect, ds.fovMode, ds.maxAspect);
     FrameConstants fc;
-    const Mat34 cam = lookAt({0.0f, 2.2f, 6.0f}, {0.0f, 0.3f, 0.0f}, {0, 1, 0});
+    // --post orbits the camera, so the motion blur has motion to blur.
+    const float orbit = shadows ? static_cast<float>(t) * 1.5f : 0.0f;
+    const Mat34 cam = lookAt({6.0f * std::sin(orbit), 2.2f, 6.0f * std::cos(orbit)}, {0.0f, 0.3f, 0.0f}, {0, 1, 0});
     fc.view = Mat44::fromMat34(cam.fastInverse());
     fc.proj = Mat44::perspective(pp.fovY, pp.aspect, 0.1f, 500.0f, true);
+    dev.setSceneProjection(fc.proj); // for ambient occlusion with --post
+    dev.setSceneCamera(cam);           // for the wet roads and motion blur with --post
     fc.cameraPosition = cam.m3;
     fc.fogMode = FogMode::Linear;
     fc.fogColor = sky.xyz();
@@ -240,8 +248,8 @@ void drawScene(Device& dev, const Scene& s, const DisplaySettings& ds, double t)
     fc.ambient = {0.35f, 0.35f, 0.4f};
     fc.lights[0] = {Vec3{-0.4f, -1.0f, -0.6f}, Vec3{0.8f, 0.75f, 0.65f}};
     fc.lights[1] = {Vec3{0.6f, -0.2f, 0.5f}, Vec3{0.2f, 0.25f, 0.35f}};
-    dev.setFrameConstants(fc);
 
+    std::vector<DrawCall> calls;
     // Ground: textured, fogged, lit.
     DrawCall ground;
     ground.vertices = {s.ground.vb, 0};
@@ -250,7 +258,7 @@ void drawScene(Device& dev, const Scene& s, const DisplaySettings& ds, double t)
     ground.constants.world = Mat44::fromMat34(Mat34::translation({0, -1.0f, 0}));
     ground.constants.flags = DrawFlag::Texture0 | DrawFlag::VertexColor | DrawFlag::Fog | DrawFlag::Lighting;
     ground.textures[0] = {s.checker, {Filter::Trilinear, AddressMode::Wrap, AddressMode::Wrap}};
-    dev.draw(ground);
+    calls.push_back(ground);
 
     // Spinning cube.
     const auto angle = static_cast<float>(t * 0.8);
@@ -262,7 +270,7 @@ void drawScene(Device& dev, const Scene& s, const DisplaySettings& ds, double t)
         Mat44::fromMat34(Mat34::rotationX(angle * 0.5f) * Mat34::rotationY(angle) * Mat34::translation({0, 0.3f, 0}));
     cube.constants.flags = DrawFlag::Texture0 | DrawFlag::VertexColor | DrawFlag::Fog | DrawFlag::Lighting;
     cube.textures[0] = {s.checker, {Filter::Trilinear, AddressMode::Wrap, AddressMode::Wrap}};
-    dev.draw(cube);
+    calls.push_back(cube);
 
     // Alpha-tested, double-sided card standing to the right.
     DrawCall card;
@@ -274,7 +282,7 @@ void drawScene(Device& dev, const Scene& s, const DisplaySettings& ds, double t)
                                             Mat34::translation({2.6f, 0.2f, -0.5f}));
     card.constants.flags = DrawFlag::Texture0 | DrawFlag::AlphaTest | DrawFlag::Fog;
     card.textures[0] = {s.holes, {Filter::Bilinear, AddressMode::Wrap, AddressMode::Wrap}};
-    dev.draw(card);
+    calls.push_back(card);
 
     // Translucent card on the left (alpha blending, no depth write).
     DrawCall glass = card;
@@ -284,8 +292,40 @@ void drawScene(Device& dev, const Scene& s, const DisplaySettings& ds, double t)
                                              Mat34::translation({-2.6f, 0.2f, -0.5f}));
     glass.constants.color = {0.3f, 0.9f, 1.0f, 0.5f};
     glass.constants.flags = DrawFlag::Fog;
-    dev.draw(glass);
+    calls.push_back(glass);
 
+    if (shadows) {
+        // An orthographic view along the key light over the 16 m around the
+        // origin (as game::sunShadowView, without the snapping).
+        constexpr std::uint32_t kSize = 1024;
+        const Vec3 l = fc.lights[0].direction.normalized();
+        const Mat34 light = lookAt(l * -20.0f, {0.0f, 0.0f, 0.0f}, {0, 1, 0});
+        FrameConstants sf = fc;
+        sf.view = Mat44::fromMat34(light.fastInverse());
+        sf.proj = Mat44::orthographic(-8.0f, 8.0f, -8.0f, 8.0f, 0.0f, 40.0f, true);
+        sf.cameraPosition = light.m3;
+        if (dev.beginShadowPass(2 * kSize)) {
+            const Rect cell{0, 0, kSize, kSize};
+            dev.setViewport({0.0f, 0.0f, static_cast<float>(kSize), static_cast<float>(kSize), 0.0f, 1.0f});
+            dev.setScissor(&cell);
+            dev.setFrameConstants(sf);
+            for (const DrawCall& c : calls)
+                dev.draw(c);
+            dev.endShadowPass();
+            // One cascade, in the top-left cell of the map: its whole
+            // viewport here, so the map is twice the size.
+            fc.shadowCascades[0] = sf.view * sf.proj;
+            fc.shadowTexels[0] = 16.0f / static_cast<float>(kSize);
+            fc.shadowDepths[0] = 40.0f;
+            fc.shadowCascadeCount = 1;
+            fc.shadowStrength = 0.6f;
+            fc.shadowSize = static_cast<float>(2 * kSize);
+        }
+    }
+    dev.beginScene(cv);
+    dev.setFrameConstants(fc);
+    for (const DrawCall& c : calls)
+        dev.draw(c);
     dev.endScene();
 }
 
@@ -464,7 +504,20 @@ int main(int argc, char** argv) {
             apply = true;
         }
 
-        drawScene(dev, scene, current, t);
+        if (opt.post) {
+            PostProcess pp;
+            pp.contrast = 1.1f;
+            pp.saturation = 1.2f;
+            pp.vignette = 0.3f;
+            pp.sharpen = 0.5f;
+            pp.fxaa = true;
+            pp.bloom = 0.7f;
+            pp.ao = 1.0f;
+            pp.motionBlur = 1.0f;
+            pp.time = static_cast<float>(t);
+            dev.setPostProcess(pp);
+        }
+        drawScene(dev, scene, current, t, opt.post);
         dev.beginOverlay({0, 0, 0, 1});
         drawOverlay(*overlay, scene, current.uiScale);
         imguiRenderer->render(ImGui::GetDrawData());

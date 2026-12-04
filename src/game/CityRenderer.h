@@ -4,6 +4,7 @@
 #include "city/CityMesh.h"
 #include "city/SdlDraw.h"
 #include "game/Camera.h"
+#include "game/Mm1CityRenderer.h"
 #include "game/MeshDraw.h"
 #include "game/ModelLibrary.h"
 #include "game/RaceConfig.h"
@@ -13,6 +14,7 @@
 #include "render/Device.h"
 
 #include <array>
+#include <memory>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -40,6 +42,9 @@ struct EnvironmentOptions {
 struct Environment {
     render::FrameConstants frame; // lights, ambient and fog (view/proj filled per frame)
     int skyPaintjob = 0;
+    // OpenMM2 Enhanced: snow in an MM1 city (its own snow lighting, fog and
+    // sky; MM2's cities use the rain tables).
+    bool snow = false;
     float farClip = 1000.0f;
     float fogEnd = 1000.0f;
     Vec4 clearColor{0.5f, 0.6f, 0.7f, 1.0f};
@@ -57,7 +62,8 @@ struct Environment {
 };
 
 // Builds the environment from the city's .ltNN and _fog.csv tables.
-// Snow (an OpenMM2 option; MM2's weather is 0-3) uses the rain tables.
+// Snow (an OpenMM2 option; MM2's weather is 0-3) uses the rain tables, or an
+// MM1 city's own snow tables (CityData::snowLighting; Environment::snow).
 Environment makeEnvironment(const city::CityData& city, TimeOfDay time, Weather weather,
                             const EnvironmentOptions& options = {});
 
@@ -89,18 +95,52 @@ inline int staticVariant(std::uint16_t flags) { return flags & 0xFF; }
 bool fixedObjectFacesAway(const Mat34& transform, const Vec3& eye);
 
 // cityLevel::Draw lists at most this many rooms (its cityRoomRec array);
-// later rooms are not drawn.
+// later rooms are not drawn (OpenMM2's views without the camera's culls
+// take them all).
 inline constexpr std::size_t kCityMaxDrawnRooms = 512;
 
 // Level of detail for city objects.
 struct DetailSettings {
     ObjectDetail objects;  // the Object Detail option (cityLevel::SetObjectDetail)
     bool usePvs = true;    // cull rooms with the city's precomputed visibility
+    // MM2's culls by where the camera is: facades seen from behind and
+    // roofs above it (sdlPage16::Draw), fixed objects it is behind
+    // (lvlFixedMatrix::IsVisible). OpenMM2 turns them off for its sun
+    // shadows, which look from the sun: a wall facing away from the camera
+    // still casts its shadow into view.
+    bool cameraCulls = true;
+    // OpenMM2 ray traced shadows' capture: the street geometry drawn room by
+    // room (one draw per texture in each) rather than texture by texture
+    // across all rooms, so the ray scene's pieces are compact.
+    bool streetsByRoom = false;
+    // OpenMM2 ray traced views' static capture: every room and object at
+    // its highest level of detail, whatever its distance (the capture is
+    // kept while the camera moves 150 m, and what was far when it was made
+    // is near later: at its coarse levels, its reflection and shadow were
+    // the wrong shape).
+    bool fullDetail = false;
+    // OpenMM2 street detail (tweak StreetDetail; not in MM2): the street
+    // geometry at its highest level in every room, whatever its distance
+    // (MM2 drops to coarser levels from 50, 100 and 300 m: the highway's
+    // dividers and kerbs popped in ahead).
+    bool streetsFull = false;
+    // OpenMM2 grass (not in MM2): the distance the grass's shell layers
+    // are drawn to around the camera (0: none).
+    float grassDistance = 0.0f;
+    // OpenMM2 ray traced views' static capture in parts (a hitch fix): only
+    // the rooms whose number is `roomPart` modulo `roomParts`.
+    int roomPart = 0, roomParts = 1;
+    // OpenMM2 fades (not in MM2): the main view crossfades an object's
+    // levels of detail about where they change (objectLodFade) rather than
+    // switching (the pop of a model swapping); the other views switch.
+    bool fades = false;
 };
 
 // Draws the static city: PSDL street geometry, instances and the sky.
 class CityRenderer {
 public:
+    // OpenMM2 Enhanced: an MM1 city's renderer (null for MM2's cities).
+    Mm1CityRenderer* mm1() { return m_mm1.get(); }
     // `isDynamic` marks instances drawn elsewhere (bangers), skipped here.
     CityRenderer(render::Device& device, TextureLibrary& textures, ModelLibrary& models, const city::CityData& city,
                  const std::function<bool(std::string_view)>& isDynamic = {});
@@ -118,6 +158,16 @@ public:
 
     // Call inside a scene pass after setFrameConstants().
     void draw(const Camera& camera, const Frustum& frustum, const Environment& env, const DetailSettings& detail);
+    // OpenMM2: lists the rooms draw() would (rooms()) without drawing, for
+    // the dynamic objects of a view that does not draw the city (the ray
+    // traced shadows' per-frame capture).
+    void listRooms(const Camera& camera, const Frustum& frustum, const DetailSettings& detail);
+    // OpenMM2: the sky dome alone, around `camera` (the ray traced
+    // reflections' sky, captured every frame where the camera is).
+    void drawSkyDome(const Camera& camera, const Environment& env) {
+        if (env.sky)
+            drawSky(camera, env);
+    }
 
     struct Stats {
         int cameraRoom = 0;
@@ -170,10 +220,16 @@ private:
     };
 
     void drawSky(const Camera& camera, const Environment& env);
-    void gatherStreets(const Room& room, int lod, const Vec3& eye);
+
+    void gatherStreets(const Room& room, int lod, const Vec3& eye, bool nearGrass, bool cameraCulls);
+    void drawRoomStreets(const Room& room, int lod, const Vec3& eye, bool cameraCulls);
+    std::size_t roomCap(const DetailSettings& detail) const;
+    std::vector<std::pair<std::uint32_t, std::vector<std::uint32_t>>> m_roomAlpha; // drawRoomStreets': by texture slot
     void drawStreets(bool alphaPass);
+    void drawGrass();
     void drawInstance(InstanceDraw& inst, const Frustum& frustum, const Mat34& camera, const DetailSettings& detail);
-    void drawModel(const GpuModel& model, const Mat34& transform, asset::Lod lod, int variant);
+    void drawModel(const GpuModel& model, const Mat34& transform, asset::Lod lod, int variant, float dither = 0.0f);
+    float m_dither = 0.0f; // OpenMM2 fades: drawMesh's (drawModel's)
     void drawCloudShadow(const GpuMesh& mesh, const std::vector<asset::PkgMaterial>& materials,
                          const Mat44& world);
     void resolve(InstanceDraw& inst);
@@ -194,6 +250,13 @@ private:
     // for each this frame (vglBeginBatch / vglEndBatch).
     std::vector<std::string> m_slotNames;
     std::vector<std::vector<std::uint32_t>> m_buckets;
+    // OpenMM2 grass: the slots whose texture is grass, and their geometry in
+    // the rooms near the camera (drawn again as shell layers).
+    std::vector<std::uint8_t> m_slotGrass;
+    std::vector<std::uint8_t> m_slotWater; // OpenMM2 water: a water material's texture
+    std::vector<std::vector<std::uint32_t>> m_grassNear;
+    static constexpr int kGrassLayers = 16;
+    int m_instanceGrassLayers = 0; // while an instance near enough draws (drawInstance)
     std::vector<Room> m_rooms;
     std::vector<InstanceDraw> m_instances;
     std::vector<std::uint8_t> m_roomMarks;
@@ -207,6 +270,9 @@ private:
     std::uint32_t m_cloudMask = 0;
     std::uint32_t m_frame = 0;
     Stats m_stats;
+    // OpenMM2 Enhanced: the city is MM1's (CityData::mm1); this draws it
+    // instead of the PSDL streets and instances.
+    std::unique_ptr<Mm1CityRenderer> m_mm1;
 };
 
 // lvlInstance::GetGeomSet: a missing level of detail takes the next less

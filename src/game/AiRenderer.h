@@ -30,6 +30,11 @@ class AiRenderer {
 public:
     AiRenderer(render::Device& device, TextureLibrary& textures, ModelLibrary& models, const vfs::Vfs& vfs);
 
+    // OpenMM2 Enhanced: traffic cars from elsewhere (an MM1 city's own,
+    // game::Mm1ModelLoader::vehicle), asked before geometry/<model>.pkg.
+    using CarModelSource = std::function<std::optional<asset::VehicleModel>(const std::string& model)>;
+    void setCarModelSource(CarModelSource source) { m_carSource = std::move(source); }
+
     // A traffic car the physics simulation has taken over, or has just let
     // go of (TrafficBodies): its matrix (model origin) and, while it has a
     // body (aiVehicleActive), its wheels' matrices.
@@ -47,12 +52,36 @@ public:
     // headlights and tail lights); the signals switch to their night glows
     // from the evening on (aiTrafficLightInstance::DrawGlow: time of day > 1).
     // `detail`: the Object Detail thresholds (lvlInstance::IsVisible).
+    // May be called several times a frame (OpenMM2's shadow and reflection
+    // views): call beginFrame() first each frame, and the skinned
+    // pedestrians are shared by the frame's draws.
+    void beginFrame() { m_skinnedPeds.clear(); }
+    // OpenMM2 fades (the main view, with its frame time `dt`): the cars and
+    // pedestrians thin out before NoDraw, a pedestrian crossfades between
+    // its model and its stick figure about 35 m, and a traffic car fades in
+    // where the traffic places it and out where it takes it away
+    // (aiMap::AdjustAmbients fills and empties whole roads at once as the
+    // player moves on: cars appeared and vanished in view, 200-300 m off),
+    // rather than switching. The simulation is as MM2's.
+    void setFades(bool on, float dt = 0.0f) {
+        m_fades = on;
+        if (on) {
+            m_fadeDt = dt;
+            m_fadeClock += dt;
+            ++m_fadeFrame;
+        }
+    }
     void draw(const ai::World& world, const Camera& camera, const Frustum& frustum, TimeOfDay time, bool lights,
               const ObjectDetail& detail, const PhysicalCarQuery& physicalCar = {});
 
     // The ground under the cars for their shadows (aiVehicleInstance::
     // DrawShadow's lvlInstance::DrawPhysics).
     void setGroundProbe(VehicleRenderer::GroundProbe probe) { m_probe = std::move(probe); }
+    // OpenMM2 extra, off by default: the traffic cars' enhanced lighting
+    // (VehicleRenderer::setEnhancedLighting).
+    void setEnhancedCarLighting(bool on) { m_enhancedCarLighting = on; }
+    // The SHOW PEDESTRIANS graphics option, live: off, the pedestrians are not drawn (they still walk).
+    void setShowPedestrians(bool on) { m_showPedestrians = on; }
 
     // The traffic lights' aiTrafficLightInstances as props (BangerSet):
     // signal i's GetMatrix while it stands, nullopt once it broke loose
@@ -94,34 +123,78 @@ private:
     };
     CarModel* carModel(const std::string& name);
     const asset::PedType* pedType(const std::string& name);
-    // `transform`: where the pedestrian is drawn; m_bones must hold its pose (posePed).
+    // `transform`: where the pedestrian is drawn.
+    bool m_fades = false;
+    // OpenMM2 fades: the main view's clock and frames, each traffic car as
+    // the main view last drew it, and the cars fading out where they were
+    // taken away.
+    float m_fadeDt = 0.0f, m_fadeClock = 0.0f;
+    std::uint32_t m_fadeFrame = 0;
+    struct CarTrack {
+        int spawns = -1;
+        float born = -100.0f;        // m_fadeClock when it was placed
+        std::uint32_t listed = 0;    // the main view frame it was last in the traffic
+        std::uint32_t drawn = 0;     // and last drawn
+        VehiclePose pose;
+        VehicleRenderer* renderer = nullptr;
+        Vec3 velocity;
+    };
+    struct CarGhost {
+        VehiclePose pose;
+        VehicleRenderer* renderer = nullptr;
+        Vec3 velocity;
+        float age = 0.0f;
+    };
+    std::unordered_map<int, CarTrack> m_carTracks;
+    std::unordered_map<int, float> m_pedBorn; // OpenMM2 fades: m_fadeClock when each pedestrian was last placed
+    std::vector<CarGhost> m_carGhosts;
+    void startGhost(const CarTrack& t) {
+        if (t.renderer)
+            m_carGhosts.push_back({t.pose, t.renderer, t.velocity, 0.0f});
+    }
     void drawPed(const ai::Pedestrian& ped, const Mat34& transform, const asset::PedType& type,
                  const Camera& camera);
+    void skinPed(const asset::PedMesh& mesh, const Mat34& transform);
     void drawSkeleton(const ai::Pedestrian& ped, const Mat34& transform, const asset::PedType& type,
                       const Camera& camera);
     void drawSignal(const ai::Signal& signal, const Mat34& frame, const Camera& camera, bool nightGlows,
                     const RoomVisibility::Passes* passes);
     // lvlLevel::MoveToRoom's room of an object, found from its last one
     // (cityLevel::FindRoomId).
-    RoomVisibility::Passes roomPasses(std::unordered_map<int, int>& rooms, int id, const Vec3& position);
+    // OpenMM2: the room's search is skipped while the object has not moved
+    // (the frame's several views find the same room).
+    struct RoomHint {
+        Vec3 at{};
+        int room = 0;
+        bool known = false;
+    };
+    RoomVisibility::Passes roomPasses(std::unordered_map<int, RoomHint>& rooms, int id, const Vec3& position);
 
     render::Device& m_device;
     TextureLibrary& m_textures;
     ModelLibrary& m_models;
     const vfs::Vfs& m_vfs;
+    CarModelSource m_carSource;
     std::map<std::string, std::unique_ptr<CarModel>> m_cars;
     std::map<std::string, std::optional<asset::PedType>> m_pedTypes;
     std::vector<Mat34> m_bones;
     std::vector<render::Vertex3D> m_skinned;
+    // OpenMM2: this frame's skinned pedestrians, by id (beginFrame clears).
+    struct SkinnedPed {
+        render::BufferSlice vertices, indices;
+    };
+    std::unordered_map<int, SkinnedPed> m_skinnedPeds;
     ObjectDetail m_detail;
     Stats m_stats;
     const RoomVisibility* m_rooms = nullptr;
     VehicleRenderer::GroundProbe m_probe;
+    bool m_enhancedCarLighting = false;
+    bool m_showPedestrians = true;
     SignalFrameQuery m_signalFrame;
     // The rooms of the traffic cars (aiVehicleAmbient's update after its
     // spline, aiVehicleActive::Update), the pedestrians (aiPedestrian::Update)
     // and the signals (aiTrafficLightSet::SetFourWay), by id or index.
-    std::unordered_map<int, int> m_carRooms, m_pedRooms, m_signalRooms;
+    std::unordered_map<int, RoomHint> m_carRooms, m_pedRooms, m_signalRooms;
     const std::vector<ai::AmbientCar>* m_carsOverride = nullptr;
     const StepHistory* m_history = nullptr;
 };

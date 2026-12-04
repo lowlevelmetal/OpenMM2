@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <cstdlib>
 
 namespace mm2::game {
@@ -120,7 +121,13 @@ Environment makeEnvironment(const city::CityData& city, TimeOfDay time, Weather 
     const int quality = std::clamp(options.lightQuality, 0, 3);
 
     auto& f = env.frame;
-    if (const auto& lt = city.lighting[static_cast<std::size_t>(index)]) {
+    // OpenMM2 Enhanced: an MM1 city's snow tables.
+    const auto tt = static_cast<std::size_t>(std::clamp(t, 0, city::kTimesOfDay - 1));
+    env.snow = weatherIn == Weather::Snow && city.snowLighting[tt].has_value();
+    const auto& lighting = env.snow ? city.snowLighting[tt] : city.lighting[static_cast<std::size_t>(index)];
+    const std::uint32_t beforeLoad =
+        env.snow ? city.snowLighting[tt]->ambient : city.ambientBeforeLoad[static_cast<std::size_t>(index)];
+    if (const auto& lt = lighting) {
         // cityLevel::SetupLighting: the key light from quality 1, fill1 from
         // 2, fill2 from 3; the render state's ambient by quality.
         const std::array<std::pair<Vec3, Vec3>, 3> lights = {
@@ -130,8 +137,7 @@ Environment makeEnvironment(const city::CityData& city, TimeOfDay time, Weather 
         for (int i = 0; i < 3; ++i)
             f.lights[static_cast<std::size_t>(i)] = {lights[static_cast<std::size_t>(i)].first,
                                                      quality > i ? lights[static_cast<std::size_t>(i)].second : Vec3{}};
-        f.ambient = unpackRgb(
-            ambientForQuality(lt->ambient, city.ambientBeforeLoad[static_cast<std::size_t>(index)], quality));
+        f.ambient = unpackRgb(ambientForQuality(lt->ambient, beforeLoad, quality));
     } else {
         f.lights[0] = {Vec3{0.3f, -1.0f, -0.5f}.normalized(), {1, 1, 1}};
         f.ambient = {0.4f, 0.4f, 0.4f};
@@ -159,13 +165,20 @@ Environment makeEnvironment(const city::CityData& city, TimeOfDay time, Weather 
     constexpr std::array<std::uint32_t, 3> kCloudMasks{0u, 4u, 2u};
     env.cloudMask = kCloudMasks[static_cast<std::size_t>(std::clamp(options.cloudShadows, 0, 2))];
     env.farClip = options.farClip;
-    if (static_cast<std::size_t>(index) < city.fog.size()) {
+    if (env.snow || static_cast<std::size_t>(index) < city.fog.size()) {
         // lvlSky::SetupFog: linear fog clamped by the far plane.
-        const auto& fog = city.fog[static_cast<std::size_t>(index)];
+        const auto& fog = env.snow ? city.snowFog[tt] : city.fog[static_cast<std::size_t>(index)];
         f.fogMode = render::FogMode::Linear;
         f.fogColor = {fog.r / 255.0f, fog.g / 255.0f, fog.b / 255.0f};
         f.fogStart = std::min(options.farClip - 30.0f, fog.start);
         f.fogEnd = std::min(options.farClip, fog.end);
+        // OpenMM2: MM1's cloudy fog table (the MM1 cities' fog weather) reads as little more than haze, so
+        // that weather closes in there (not in MM2; MM2's own cities keep their fog).
+        if (weatherIn == Weather::Fog && city.mm1) {
+            // 12.5% of MM1's 600 m is 75 m, London's morning and noon fog (inferred match, by eye).
+            f.fogStart = std::min(f.fogStart, 0.1f * f.fogEnd);
+            f.fogEnd = std::max(f.fogStart + 20.0f, 0.125f * f.fogEnd);
+        }
         env.fogEnd = f.fogEnd;
         // The clear colour is the fog colour.
         env.clearColor = {f.fogColor.x, f.fogColor.y, f.fogColor.z, 1.0f};
@@ -175,12 +188,20 @@ Environment makeEnvironment(const city::CityData& city, TimeOfDay time, Weather 
     // partly cloudy, f fog, r rain): the lighting tables' order.
     env.skyPaintjob = t * 4 + w;
     env.sky = options.texturedSky;
+    // OpenMM2: the dome is not fogged, so MM1's fog sky showed a clear horizon behind the closed-in fog; the
+    // clear colour (the fog colour) fills the sky instead.
+    if (weatherIn == Weather::Fog && city.mm1)
+        env.sky = false;
     return env;
 }
 
 CityRenderer::CityRenderer(render::Device& device, TextureLibrary& textures, ModelLibrary& models,
                            const city::CityData& city, const std::function<bool(std::string_view)>& isDynamic)
     : m_device(device), m_textures(textures), m_models(models), m_city(city), m_locator(city.psdl, city.info.mapName) {
+    if (city.mm1) { // OpenMM2 Enhanced: an MM1 city has no PSDL streets
+        m_mm1 = std::make_unique<Mm1CityRenderer>(device, textures, models, models.vfs(), *city.mm1);
+        return;
+    }
     // sdlPage16::Draw's primitives for every room and level of detail.
     std::unordered_map<std::string, std::uint32_t> slots;
     m_slotNames.emplace_back(); // 0: untextured
@@ -248,6 +269,25 @@ CityRenderer::CityRenderer(render::Device& device, TextureLibrary& textures, Mod
         }
     }
     m_buckets.resize(m_slotNames.size());
+    // OpenMM2 grass: s_grass, s_grassndirt, s_grass2mud and the like.
+    m_grassNear.resize(m_slotNames.size());
+    m_slotGrass.resize(m_slotNames.size(), 0);
+    for (std::size_t s = 1; s < m_slotNames.size(); ++s)
+        m_slotGrass[s] = str::lower(m_slotNames[s]).find("grass") != std::string::npos ? 1 : 0;
+    // OpenMM2 water: s_water, s_ocean, s_pond, s_thames (materials.csv's
+    // "water" and "deepwater", the game's own water of death).
+    // The city's models (ponds, fountains, the lagoons under the bridges)
+    // through WorldTexture::water.
+    m_slotWater.resize(m_slotNames.size(), 0);
+    std::vector<std::string> water;
+    for (const auto& tm : city.textureMaterials)
+        if (str::lower(tm.material) == "water" || str::lower(tm.material) == "deepwater") {
+            water.push_back(tm.texture);
+            for (std::size_t s = 1; s < m_slotNames.size(); ++s)
+                if (str::lower(m_slotNames[s]) == str::lower(tm.texture))
+                    m_slotWater[s] = 1;
+        }
+    m_textures.setWaterTextures(std::move(water));
     m_vertices = m_device.createBuffer(render::BufferKind::Vertex,
                                        m_streetVertices.size() * sizeof(render::Vertex3D), m_streetVertices.data());
 
@@ -352,10 +392,17 @@ void CityRenderer::drawMesh(const GpuMesh& mesh, const std::vector<asset::PkgMat
     MeshDrawOptions options;
     options.fog = fog;
     options.lighting = lighting;
+    options.grass = true;   // OpenMM2 grass tweak: the parks' and lawns' models
+    options.grassLayers = m_instanceGrassLayers;
+    options.dither = m_dither;
     m_stats.drawCalls += drawGpuMesh(m_device, m_textures, mesh, materials, world, options);
 }
 
 void CityRenderer::drawSky(const Camera& camera, const Environment& env) {
+    if (m_mm1) { // OpenMM2 Enhanced: MM1's sky dome
+        m_mm1->drawSky(camera, env.skyPaintjob, env.snow, m_stats.drawCalls);
+        return;
+    }
     if (!m_sky)
         return;
     const GpuMesh* mesh = m_sky->find("", asset::Lod::High);
@@ -379,7 +426,8 @@ void CityRenderer::drawSky(const Camera& camera, const Environment& env) {
         call.first = d.firstIndex;
         call.baseVertex = d.baseVertex;
         call.constants.world = Mat44::fromMat34(m);
-        call.constants.flags = render::DrawFlag::VertexColor;
+        // OpenMM2 sun shadows: the dome is around the camera, never in shade.
+        call.constants.flags = render::DrawFlag::VertexColor | render::DrawFlag::NoShadow;
         if (tex) {
             call.constants.flags |= render::DrawFlag::Texture0;
             call.textures[0] = {tex->handle, tex->sampler};
@@ -401,13 +449,16 @@ void CityRenderer::resolve(InstanceDraw& inst) {
     }
 }
 
-void CityRenderer::drawModel(const GpuModel& model, const Mat34& transform, asset::Lod lod, int variant) {
+void CityRenderer::drawModel(const GpuModel& model, const Mat34& transform, asset::Lod lod, int variant,
+                             float dither) {
     if (const GpuMesh* mesh = findFilledLod(model, "", lod)) {
         // lvlFixedAny::Draw: the instance's shader set; its cloud pass
         // (DrawOrthoMapped) is handed the first set whatever the variant.
+        m_dither = dither;
         drawMesh(*mesh, model.materials(variant), Mat44::fromMat34(transform));
         if (m_cloud && m_cloudMask)
             drawCloudShadow(*mesh, model.materials(0), Mat44::fromMat34(transform));
+        m_dither = 0.0f;
     }
     // A model's PKG xrefs are not drawn with it: lvlLevel::LoadInstances
     // places them as unhit bangers (BangerSet draws them; one without banger
@@ -433,10 +484,15 @@ void CityRenderer::drawCloudShadow(const GpuMesh& mesh, const std::vector<asset:
         call.first = d.firstIndex;
         call.baseVertex = d.baseVertex;
         call.constants.world = world;
-        call.constants.color = {1, 1, 1, 1};
+        // Black (the cloud map's texels are black too, so it looks the
+        // same): the OpenMM2 night lights, which add the light times the
+        // material, add none to the overlay; with white they lit it fully,
+        // a bright patch on every cloud-flagged surface.
+        call.constants.color = {0, 0, 0, 1};
         namespace DrawFlag = render::DrawFlag;
         call.constants.flags = DrawFlag::Fog | DrawFlag::Texture1 | DrawFlag::AlphaTest;
         call.constants.alphaRef = 1.0f / 255.0f;
+        call.constants.dither = m_dither; // OpenMM2 fades: with its model
         call.textures[1] = {m_cloud->handle, m_cloud->sampler};
         call.state.blend = render::BlendMode::Alpha;
         call.state.cull = render::CullMode::Back;
@@ -456,7 +512,7 @@ void CityRenderer::drawInstance(InstanceDraw& inst, const Frustum& frustum, cons
     }
     // lvlFixedMatrix::IsVisible: an object that is neither a landmark nor
     // collidable is skipped while the camera is behind it.
-    if (inst.cullBehind && fixedObjectFacesAway(inst.transform, camera.m3))
+    if (inst.cullBehind && detail.cameraCulls && fixedObjectFacesAway(inst.transform, camera.m3))
         return;
     if (!inst.resolved)
         resolve(inst);
@@ -464,26 +520,98 @@ void CityRenderer::drawInstance(InstanceDraw& inst, const Frustum& frustum, cons
         return;
     // lvlInstance::IsVisible: the depth of the instance's origin minus its
     // radius; static instances have no NoDraw limit (only the far plane).
-    const auto lod = objectLod(viewDepth(camera, inst.transform.m3), inst.radius, detail.objects);
+    const auto lod = detail.fullDetail ? std::optional<asset::Lod>(asset::Lod::High)
+                                       : objectLod(viewDepth(camera, inst.transform.m3), inst.radius, detail.objects);
     if (!lod)
         return;
-    drawModel(*inst.gpu, inst.transform, *lod, inst.variant);
+    // OpenMM2 grass: shell layers on the grass of models whose bounds come
+    // within the grass distance (the parks' and lawns' ground).
+    m_instanceGrassLayers = 0;
+    if (detail.grassDistance > 0.0f) {
+        const Vec3 near{std::clamp(camera.m3.x, inst.worldBounds.min.x, inst.worldBounds.max.x),
+                        std::clamp(camera.m3.y, inst.worldBounds.min.y, inst.worldBounds.max.y),
+                        std::clamp(camera.m3.z, inst.worldBounds.min.z, inst.worldBounds.max.z)};
+        const Vec3 d = near - camera.m3;
+        if (d.dot(d) < detail.grassDistance * detail.grassDistance)
+            m_instanceGrassLayers = kGrassLayers;
+    }
+    // OpenMM2 fades: in the main view, about a change of level, both levels
+    // dithered between them (objectLodFade).
+    const auto fade = detail.fades && !detail.fullDetail
+                          ? objectLodFade(viewDepth(camera, inst.transform.m3), inst.radius, detail.objects)
+                          : std::nullopt;
+    if (fade && fade->other &&
+        findFilledLod(*inst.gpu, "", fade->lod) != findFilledLod(*inst.gpu, "", *fade->other)) {
+        drawModel(*inst.gpu, inst.transform, *fade->other, inst.variant, -fade->share);
+        drawModel(*inst.gpu, inst.transform, fade->lod, inst.variant, fade->share);
+    } else {
+        drawModel(*inst.gpu, inst.transform, *lod, inst.variant);
+    }
+    m_instanceGrassLayers = 0;
     ++m_stats.instancesDrawn;
 }
 
-void CityRenderer::gatherStreets(const Room& room, int lod, const Vec3& eye) {
+void CityRenderer::gatherStreets(const Room& room, int lod, const Vec3& eye, bool nearGrass, bool cameraCulls) {
     // sdlPage16::Draw: road fans, crosswalks and roofs are drawn only when
     // they are not above the camera (cityLevel's iso height: the camera's,
     // MM2 adding the view matrix's third row times the near distance), and
-    // facades and slivers only from in front (sdlCommon::BACKFACE).
+    // facades and slivers only from in front (sdlCommon::BACKFACE). Neither
+    // without `cameraCulls` (DetailSettings).
     for (const Prim& p : room.lods[static_cast<std::size_t>(lod)]) {
-        if (p.belowCamera && eye.y < p.height)
+        if (cameraCulls && p.belowCamera && eye.y < p.height)
             continue;
-        if (p.wall && city::sdlBackface(eye, p.wall0, p.wall1))
+        if (cameraCulls && p.wall && city::sdlBackface(eye, p.wall0, p.wall1))
             continue;
         auto& bucket = m_buckets[p.slot];
         const auto first = m_streetIndices.begin() + p.first;
         bucket.insert(bucket.end(), first, first + p.count);
+        if (nearGrass && m_slotGrass[p.slot] && !p.wall)
+            m_grassNear[p.slot].insert(m_grassNear[p.slot].end(), first, first + p.count);
+    }
+}
+
+void CityRenderer::drawRoomStreets(const Room& room, int lod, const Vec3& eye, bool cameraCulls) {
+    // One draw per texture in the room (the ray traced reflections show it;
+    // an alpha tested one tells the rays where it is solid).
+    m_roomAlpha.clear();
+    for (const Prim& p : room.lods[static_cast<std::size_t>(lod)]) {
+        if (cameraCulls && p.belowCamera && eye.y < p.height)
+            continue;
+        if (cameraCulls && p.wall && city::sdlBackface(eye, p.wall0, p.wall1))
+            continue;
+        const auto first = m_streetIndices.begin() + p.first;
+        auto it = std::ranges::find(m_roomAlpha, p.slot, &std::pair<std::uint32_t, std::vector<std::uint32_t>>::first);
+        if (it == m_roomAlpha.end())
+            it = m_roomAlpha.insert(m_roomAlpha.end(), {p.slot, {}});
+        it->second.insert(it->second.end(), first, first + p.count);
+    }
+    for (const auto& [slot, indices] : m_roomAlpha) {
+        if (indices.empty())
+            continue;
+        const WorldTexture* tex = slot == 0 ? nullptr : m_textures.get(m_slotNames[slot]);
+        render::DrawCall call;
+        call.vertices = {m_vertices, 0};
+        call.indices = m_device.uploadTransient(render::BufferKind::Index, std::span<const std::uint32_t>(indices));
+        call.indexType = render::IndexType::U32;
+        call.count = static_cast<std::uint32_t>(indices.size());
+        call.constants.color = {1, 1, 1, 1};
+        call.constants.flags = render::DrawFlag::Fog | render::DrawFlag::VertexColor | render::DrawFlag::FlatNormals;
+        if (m_slotWater[slot])
+            call.constants.flags |= render::DrawFlag::Water; // the OpenMM2 water tweak
+        if (tex) {
+            call.constants.flags |= render::DrawFlag::Texture0;
+            call.textures[0] = {tex->handle, tex->sampler};
+            if (tex->nightLit)
+                call.constants.flags |= render::DrawFlag::NightLit; // OpenMM2 glowing windows
+            if (tex->alphaFormat) {
+                call.constants.flags |= render::DrawFlag::AlphaTest;
+                call.constants.alphaRef = 101.0f / 255.0f; // as drawStreets' alpha pass
+            }
+        }
+        call.state.cull = render::CullMode::Back;
+        call.state.frontFace = render::FrontFace::CounterClockwise;
+        m_device.draw(call);
+        ++m_stats.drawCalls;
     }
 }
 
@@ -508,11 +636,17 @@ void CityRenderer::drawStreets(bool alphaPass) {
         call.first = 0;
         call.constants.color = {1, 1, 1, 1};
         // Street geometry is unlit: the vertex colours carry its shading.
-        call.constants.flags = render::DrawFlag::Fog | render::DrawFlag::VertexColor;
+        call.constants.flags = render::DrawFlag::Fog | render::DrawFlag::VertexColor | render::DrawFlag::FlatNormals;
+        if (m_slotGrass[slot])
+            call.constants.flags |= render::DrawFlag::Grass; // the OpenMM2 grass tweak
+        if (m_slotWater[slot])
+            call.constants.flags |= render::DrawFlag::Water; // the OpenMM2 water tweak
         if (tex) {
             call.constants.flags |= render::DrawFlag::Texture0;
             // The texture's own address modes (gfxRenderState::DoFlush).
             call.textures[0] = {tex->handle, tex->sampler};
+            if (tex->nightLit)
+                call.constants.flags |= render::DrawFlag::NightLit; // OpenMM2 glowing windows
             if (alphaPass) {
                 call.constants.flags |= render::DrawFlag::AlphaTest;
                 call.constants.alphaRef = 101.0f / 255.0f;
@@ -535,7 +669,46 @@ void CityRenderer::drawStreets(bool alphaPass) {
             call.textures[0] = {};
             call.textures[1] = {m_cloud->handle, m_cloud->sampler};
             call.constants.alphaRef = 1.0f / 255.0f;
+            call.constants.color = {0, 0, 0, 1}; // as drawCloudShadow's: no night light on the overlay
             call.state.blend = render::BlendMode::Alpha;
+            m_device.draw(call);
+            ++m_stats.drawCalls;
+        }
+    }
+}
+
+// OpenMM2 grass (not in MM2): the grass near the camera drawn again as
+// stacked shell layers, each the ground lifted a little higher (mesh.vert)
+// and kept only inside the blades (mesh.frag), for blades with real depth.
+void CityRenderer::drawGrass() {
+    constexpr int kLayers = kGrassLayers;
+    for (std::size_t slot = 1; slot < m_grassNear.size(); ++slot) {
+        const auto& near = m_grassNear[slot];
+        if (near.empty())
+            continue;
+        const WorldTexture* tex = m_textures.get(m_slotNames[slot]);
+        if (!tex || tex->alphaFormat)
+            continue;
+        namespace DrawFlag = render::DrawFlag;
+        render::DrawCall call;
+        call.vertices = {m_vertices, 0};
+        call.indices = m_device.uploadTransient(render::BufferKind::Index, std::span<const std::uint32_t>(near));
+        call.indexType = render::IndexType::U32;
+        call.count = static_cast<std::uint32_t>(near.size());
+        call.constants.color = {1, 1, 1, 1};
+        call.constants.flags =
+            DrawFlag::Fog | DrawFlag::VertexColor | DrawFlag::Texture0 | DrawFlag::Grass | DrawFlag::GrassShell;
+        call.textures[0] = {tex->handle, tex->sampler};
+        call.state.cull = render::CullMode::Back;
+        call.state.frontFace = render::FrontFace::CounterClockwise;
+        // Blended over each other from the roots up, writing no depth: the
+        // depth stays the ground's, so the ambient occlusion and the other
+        // effects that read it see the smooth ground, not 2 cm blades.
+        // Shaded: they take the sun shade the ground wrote in the alpha.
+        call.state.blend = render::BlendMode::Shaded;
+        call.state.depthWrite = false;
+        for (int layer = 1; layer <= kLayers; ++layer) {
+            call.constants.specular = static_cast<float>(layer) / kLayers;
             m_device.draw(call);
             ++m_stats.drawCalls;
         }
@@ -551,6 +724,16 @@ void CityRenderer::draw(const Camera& camera, const Frustum& frustum, const Envi
     // lvlSky::Draw: nothing while cityLevel::EnableSky has the sky off.
     if (env.sky)
         drawSky(camera, env);
+    if (m_mm1) {
+        // OpenMM2 Enhanced: MM1's cells and facades. Its rooms are not listed
+        // yet, so every dynamic object passes RoomVisibility.
+        Mm1CityRenderer::Stats s;
+        m_mm1->draw(camera, frustum, detail, env.farClip, s);
+        m_stats.roomsDrawn = s.cellsDrawn;
+        m_stats.instancesDrawn = s.facadesDrawn;
+        m_stats.drawCalls += s.drawCalls;
+        return;
+    }
 
     const Vec3 eye = camera.position();
     // cityLevel::Draw: the camera's room (cityLevel::FindRoomId from the
@@ -582,9 +765,71 @@ void CityRenderer::draw(const Camera& camera, const Frustum& frustum, const Envi
     // instances room by room from the last room in the list to the first.
     for (auto& bucket : m_buckets)
         bucket.clear();
+    for (auto& near : m_grassNear)
+        near.clear();
     m_drawnRooms.clear();
     m_visibility.begin(&m_locator, m_rooms.size(), detail.objects.noDraw);
-    for (std::size_t r = 1; r < m_rooms.size() && m_drawnRooms.size() < kCityMaxDrawnRooms; ++r) {
+    for (std::size_t r = 1; r < m_rooms.size() && m_drawnRooms.size() < roomCap(detail); ++r) {
+        if (!m_roomMarks[r] || (detail.roomParts > 1 && static_cast<int>(r % detail.roomParts) != detail.roomPart))
+            continue;
+        const Room& rm = m_rooms[r];
+        float distance = -rm.radius;
+        if (static_cast<int>(r) != room) {
+            if (!frustum.intersectsSphere(rm.centre, rm.radius))
+                continue;
+            distance = viewDepth(camera.transform, rm.centre) - rm.radius;
+        }
+        m_drawnRooms.push_back(static_cast<int>(r));
+        m_visibility.list(static_cast<int>(r), distance);
+        const bool nearGrass = detail.grassDistance > 0.0f && distance < detail.grassDistance;
+        if (detail.streetsByRoom)
+            drawRoomStreets(rm, detail.fullDetail || detail.streetsFull ? 3 : city::sdlRoomLod(distance), eye,
+                            detail.cameraCulls);
+        else
+            gatherStreets(rm, detail.streetsFull ? 3 : city::sdlRoomLod(distance), eye, nearGrass,
+                          detail.cameraCulls);
+        ++m_stats.roomsDrawn;
+    }
+    if (!detail.streetsByRoom) {
+        drawStreets(false);
+        if (detail.grassDistance > 0.0f)
+            drawGrass();
+        drawStreets(true);
+    }
+    for (auto r = m_drawnRooms.rbegin(); r != m_drawnRooms.rend(); ++r) {
+        const auto& list = m_rooms[static_cast<std::size_t>(*r)].instances;
+        for (auto i = list.rbegin(); i != list.rend(); ++i)
+            drawInstance(m_instances[*i], frustum, camera.transform, detail);
+    }
+}
+
+// cityLevel::Draw's limit on the rooms it lists; not for OpenMM2's views
+// from the sun and its ray scene (without the camera's culls), which take
+// every room in their (large) frustums: with it, the rooms past the 512th
+// cast no shadow and showed in no reflection.
+std::size_t CityRenderer::roomCap(const DetailSettings& detail) const {
+    return detail.cameraCulls ? kCityMaxDrawnRooms : m_rooms.size();
+}
+
+void CityRenderer::listRooms(const Camera& camera, const Frustum& frustum, const DetailSettings& detail) {
+    if (m_mm1)
+        return; // OpenMM2 Enhanced: MM1's rooms are not listed yet
+    const Vec3 eye = camera.position();
+    if (const int found = m_locator.find(eye, m_lastRoom); found > 0)
+        m_lastRoom = found;
+    const int room = m_lastRoom;
+    std::ranges::fill(m_roomMarks, 0);
+    if (detail.usePvs && room > 0 && m_city.pvs && m_city.pvs->hasData(static_cast<std::size_t>(room))) {
+        m_roomMarks[static_cast<std::size_t>(room)] = 1;
+        for (auto r : m_city.pvs->visibleFrom(static_cast<std::size_t>(room)))
+            if (r < m_roomMarks.size())
+                m_roomMarks[r] = 1;
+    } else {
+        std::fill(m_roomMarks.begin() + 1, m_roomMarks.end(), std::uint8_t{1});
+    }
+    m_drawnRooms.clear();
+    m_visibility.begin(&m_locator, m_rooms.size(), detail.objects.noDraw);
+    for (std::size_t r = 1; r < m_rooms.size() && m_drawnRooms.size() < roomCap(detail); ++r) {
         if (!m_roomMarks[r])
             continue;
         const Room& rm = m_rooms[r];
@@ -596,15 +841,6 @@ void CityRenderer::draw(const Camera& camera, const Frustum& frustum, const Envi
         }
         m_drawnRooms.push_back(static_cast<int>(r));
         m_visibility.list(static_cast<int>(r), distance);
-        gatherStreets(rm, city::sdlRoomLod(distance), eye);
-        ++m_stats.roomsDrawn;
-    }
-    for (bool alphaPass : {false, true})
-        drawStreets(alphaPass);
-    for (auto r = m_drawnRooms.rbegin(); r != m_drawnRooms.rend(); ++r) {
-        const auto& list = m_rooms[static_cast<std::size_t>(*r)].instances;
-        for (auto i = list.rbegin(); i != list.rend(); ++i)
-            drawInstance(m_instances[*i], frustum, camera.transform, detail);
     }
 }
 

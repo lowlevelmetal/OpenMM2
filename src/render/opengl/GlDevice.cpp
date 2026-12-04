@@ -129,6 +129,15 @@ public:
     void notifyResized() override { m_resizePending = true; }
 
     bool beginFrame() override;
+    bool beginShadowPass(std::uint32_t size, bool keep) override;
+    void endShadowPass() override;
+    bool shadowMapKept() const override { return m_shadowKept; }
+    bool beginProbePass(std::uint32_t width, std::uint32_t height, bool keep) override;
+    void endProbePass() override;
+    bool probeKept() const override { return m_probeKept; }
+    TextureHandle probeTexture() const override {
+        return m_probeThisFrame && m_pass != Pass::Probe ? TextureHandle{m_probeId} : TextureHandle{};
+    }
     Extent2D outputExtent() const override { return m_output; }
     Extent2D sceneExtent() const override { return m_sceneExtent; }
     void beginScene(const ClearValues& clear) override;
@@ -149,12 +158,27 @@ public:
     const FrameStats& stats() const override { return m_stats; }
 
 private:
-    enum class Pass { None, Scene, Overlay };
+    enum class Pass { None, Scene, Overlay, Shadow, Probe };
 
     bool hasExtension(std::string_view name) const;
     GLuint compileProgram(const char* vs, const char* fs, std::string* error);
     void createSceneTargets();
     void destroySceneTargets();
+    // OpenMM2 post-processing chain (bloom): textures at fractions of the
+    // scene target, drawn with full-screen passes before the composite.
+    void createPostTargets();
+    void destroyPostTargets();
+    struct PostTarget;
+    void beginPostPasses();
+    // One full-screen pass into `dst` with `program`, textures on units 0
+    // and 1 (tex1 0: tex0 again) and `size` bytes of DrawBlock constants.
+    void drawPostPass(const PostTarget& dst, GLuint program, GLuint tex0, GLuint sampler0, GLuint tex1,
+                      GLuint sampler1, const void* constants, std::size_t size, GLuint tex2 = 0);
+    void runAo();
+    void runBloom();
+    // The scene image the post passes and the composite read: the shaded
+    // one with ambient occlusion this frame.
+    GLuint postSourceTex() const;
     void applySwapInterval();
     GLuint sampler(const SamplerDesc& desc);
     void rebuildSamplers();
@@ -163,6 +187,10 @@ private:
     void applyState(const PipelineState& s, const DrawCall& call);
     void invalidateState() { m_stateValid = false; }
     std::uint32_t targetHeight() const {
+        if (m_pass == Pass::Shadow)
+            return m_shadowSize;
+        if (m_pass == Pass::Probe)
+            return m_probeExtent.height;
         return m_pass == Pass::Scene ? m_sceneExtent.height : m_output.height;
     }
     void setDefaultViewport();
@@ -199,6 +227,49 @@ private:
     Extent2D m_output, m_sceneExtent;
     std::uint32_t m_samples = 1;
     GLuint m_sceneFbo = 0, m_resolveFbo = 0, m_sceneTex = 0, m_colorRb = 0, m_depthRb = 0;
+    struct PostTarget {
+        GLuint tex = 0, fbo = 0;
+        std::uint32_t width = 0, height = 0;
+    };
+    std::array<PostTarget, detail::kBloomLevels> m_bloomDown;
+    std::array<PostTarget, detail::kBloomLevels - 1> m_bloomUp;
+    GLuint m_progBloom = 0, m_progDepthCopy = 0, m_progAo = 0, m_progAoBlur = 0;
+    bool m_bloomThisFrame = false; // m_bloomUp[0] holds this frame's glow
+    // Ambient occlusion: distances, occlusion and distance, the shaded scene,
+    // and the scene depth blitted into a texture.
+    PostTarget m_aoDepth, m_aoRaw, m_aoScene;
+    PostTarget m_ssrScene;   // wet roads: the scene with its reflections
+    PostTarget m_shaftScene; // the scene with sun shafts
+    PostTarget m_blurScene;  // the scene with motion blur
+    // Temporal anti-aliasing: the output and the history at the window's
+    // size, written in turn (m_taaIndex the next), valid after a frame.
+    std::array<PostTarget, 2> m_taa{};
+    std::uint32_t m_taaIndex = 0;
+    bool m_taaValid = false;
+    GLuint m_progTaa = 0;
+    // Motion blur: the previous frame's scene camera, projection and time.
+    std::optional<Mat44> m_prevProjection;
+    std::optional<Mat34> m_prevCamera;
+    float m_prevTime = 0.0f;
+    const PostTarget* m_postCurrent = nullptr; // the last post image written this frame (null: the scene)
+    GLuint m_progSsr = 0, m_progShafts = 0, m_progBlur = 0;
+    bool m_ssrThisFrame = false; // m_ssrScene holds this frame's wet scene
+    GLuint m_depthTex = 0, m_depthFbo = 0;
+    bool m_aoThisFrame = false; // m_aoScene holds this frame's shaded scene
+    // Sun shadows (beginShadowPass): the shadow map, unit 2 of mesh draws.
+    GLuint m_shadowTex = 0, m_shadowFbo = 0;
+    std::uint32_t m_shadowSize = 0;
+    bool m_shadowThisFrame = false; // the map holds this frame's shadows
+    bool m_shadowKept = false;      // the last shadow pass kept earlier frames' shadows
+    GLuint m_boundShadowTex = ~0u;
+    // Live reflections (beginProbePass): the colour texture is one of
+    // m_textures (m_probeId), so draws sample it like any other.
+    std::uint32_t m_probeId = 0;
+    GLuint m_probeFbo = 0, m_probeDepthRb = 0;
+    Extent2D m_probeExtent;
+    bool m_probeThisFrame = false; // the texture holds this frame's probe
+    bool m_probeKept = false;      // the last probe pass kept earlier frames' colour
+    void destroyProbe();
 
     Pass m_pass = Pass::None;
     bool m_inFrame = false;
@@ -210,6 +281,7 @@ private:
 
     PipelineState m_state;
     bool m_stateValid = false;
+    bool m_clipDistanceOn = false; // GL_CLIP_DISTANCE0, for the grass shells
     GLuint m_boundTex[2] = {~0u, ~0u};
     GLuint m_boundSampler[2] = {~0u, ~0u};
 
@@ -223,11 +295,13 @@ GlDevice::~GlDevice() {
         return;
     SDL_GL_MakeCurrent(m_window.sdl(), m_context);
     destroySceneTargets();
+    destroyProbe(); // its colour texture leaves m_textures
     m_textures.forEach([&](std::uint32_t, GlTexture& t) { gl.DeleteTextures(1, &t.id); });
     m_buffers.forEach([&](std::uint32_t, GlBuffer& b) { gl.DeleteBuffers(1, &b.id); });
     for (auto& [k, s] : m_samplers)
         gl.DeleteSamplers(1, &s);
-    for (GLuint p : {m_progMesh, m_progOverlay, m_progComposite})
+    for (GLuint p : {m_progMesh, m_progOverlay, m_progComposite, m_progBloom, m_progDepthCopy, m_progAo, m_progAoBlur,
+                     m_progSsr, m_progShafts, m_progBlur, m_progTaa})
         if (p)
             gl.DeleteProgram(p);
     for (GLuint v : {m_vaoMesh, m_vaoOverlay, m_vaoEmpty})
@@ -304,7 +378,23 @@ bool GlDevice::init(const DeviceCreateInfo& ci, std::string* error) {
         m_progOverlay = compileProgram(MM2_SHADER_GLSL(overlay_vert), MM2_SHADER_GLSL(overlay_frag), &perr);
     if (m_progOverlay)
         m_progComposite = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(composite_frag), &perr);
-    if (!m_progComposite) {
+    if (m_progComposite)
+        m_progBloom = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(bloom_frag), &perr);
+    if (m_progBloom)
+        m_progDepthCopy = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(depthcopy_frag), &perr);
+    if (m_progDepthCopy)
+        m_progAo = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(ao_frag), &perr);
+    if (m_progAo)
+        m_progAoBlur = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(aoblur_frag), &perr);
+    if (m_progAoBlur)
+        m_progSsr = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(ssr_frag), &perr);
+    if (m_progSsr)
+        m_progShafts = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(shafts_frag), &perr);
+    if (m_progShafts)
+        m_progBlur = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(motionblur_frag), &perr);
+    if (m_progBlur)
+        m_progTaa = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(taa_frag), &perr);
+    if (!m_progTaa) {
         *error = "shader compilation failed: " + perr;
         return false;
     }
@@ -379,7 +469,8 @@ GLuint GlDevice::compileProgram(const char* vsSrc, const char* fsSrc, std::strin
     if (GLuint b = gl.GetUniformBlockIndex(p, "DrawBlock"); b != GL_INVALID_INDEX)
         gl.UniformBlockBinding(p, b, 1);
     gl.UseProgram(p);
-    for (auto [name, unit] : {std::pair{"uTexture0", 0}, {"uTexture1", 1}, {"uScene", 0}})
+    for (auto [name, unit] : {std::pair{"uTexture0", 0}, {"uTexture1", 1}, {"uScene", 0}, {"uShadow", 2}, {"uRaw", 2},
+                              {"uHistory", 2}})
         if (GLint loc = gl.GetUniformLocation(p, name); loc >= 0)
             gl.Uniform1i(loc, unit);
     gl.UseProgram(0);
@@ -576,6 +667,15 @@ BufferSlice GlDevice::uploadTransient(BufferKind kind, std::span<const std::byte
 // --- Targets -------------------------------------------------------------------
 
 void GlDevice::destroySceneTargets() {
+    destroyPostTargets();
+    if (m_shadowFbo)
+        gl.DeleteFramebuffers(1, &m_shadowFbo);
+    if (m_shadowTex)
+        gl.DeleteTextures(1, &m_shadowTex);
+    m_shadowFbo = m_shadowTex = 0;
+    m_shadowSize = 0;
+    m_shadowThisFrame = false;
+    m_boundShadowTex = ~0u;
     if (m_sceneFbo)
         gl.DeleteFramebuffers(1, &m_sceneFbo);
     if (m_resolveFbo)
@@ -630,6 +730,253 @@ void GlDevice::createSceneTargets() {
     }
     gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
     log::debug("gl: scene target {}x{} ({}x MSAA), output {}x{}", w, h, m_samples, m_output.width, m_output.height);
+    createPostTargets();
+}
+
+void GlDevice::createPostTargets() {
+    auto make = [&](PostTarget& t, GLenum internalFormat, GLenum format, GLenum type, std::uint32_t w,
+                    std::uint32_t h) {
+        t.width = w;
+        t.height = h;
+        gl.GenTextures(1, &t.tex);
+        gl.ActiveTexture(GL_TEXTURE0);
+        gl.BindTexture(GL_TEXTURE_2D, t.tex);
+        m_boundTex[0] = ~0u;
+        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        gl.TexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internalFormat), static_cast<GLsizei>(w),
+                      static_cast<GLsizei>(h), 0, format, type, nullptr);
+        gl.GenFramebuffers(1, &t.fbo);
+        gl.BindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+        gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.tex, 0);
+        if (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+            log::error("gl: post framebuffer incomplete");
+    };
+    std::uint32_t w = m_sceneExtent.width, h = m_sceneExtent.height;
+    // The bloom chain in half floats, so its faint glows do not band.
+    for (int i = 0; i < detail::kBloomLevels; ++i) {
+        w = std::max(1u, w / 2);
+        h = std::max(1u, h / 2);
+        make(m_bloomDown[static_cast<std::size_t>(i)], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
+        if (i + 1 < detail::kBloomLevels)
+            make(m_bloomUp[static_cast<std::size_t>(i)], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
+    }
+    // Ambient occlusion: the scene depth blitted to a texture, distances,
+    // occlusion and distance, the shaded scene.
+    const std::uint32_t sw = m_sceneExtent.width, sh = m_sceneExtent.height;
+    make(m_aoDepth, GL_R32F, GL_RED, GL_FLOAT, sw, sh);
+    make(m_aoRaw, GL_RG16F, GL_RG, GL_FLOAT, sw, sh);
+    make(m_aoScene, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, sw, sh);
+    make(m_ssrScene, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, sw, sh);
+    make(m_shaftScene, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, sw, sh);
+    make(m_blurScene, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, sw, sh);
+    make(m_taa[0], GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, m_output.width, m_output.height);
+    make(m_taa[1], GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, m_output.width, m_output.height);
+    m_taaValid = false;
+    gl.GenTextures(1, &m_depthTex);
+    gl.ActiveTexture(GL_TEXTURE0);
+    gl.BindTexture(GL_TEXTURE_2D, m_depthTex);
+    m_boundTex[0] = ~0u;
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32F, static_cast<GLsizei>(sw), static_cast<GLsizei>(sh), 0,
+                  GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    gl.GenFramebuffers(1, &m_depthFbo);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, m_depthFbo);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_depthTex, 0);
+    gl.DrawBuffer(GL_NONE);
+    gl.ReadBuffer(GL_NONE);
+    if (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        log::error("gl: depth copy framebuffer incomplete");
+    gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    m_bloomThisFrame = false;
+    m_aoThisFrame = false;
+}
+
+void GlDevice::destroyPostTargets() {
+    auto destroy = [&](PostTarget& t) {
+        if (t.fbo)
+            gl.DeleteFramebuffers(1, &t.fbo);
+        if (t.tex)
+            gl.DeleteTextures(1, &t.tex);
+        t = {};
+    };
+    for (auto& t : m_bloomDown)
+        destroy(t);
+    for (auto& t : m_bloomUp)
+        destroy(t);
+    for (PostTarget* t : {&m_aoDepth, &m_aoRaw, &m_aoScene, &m_ssrScene, &m_shaftScene, &m_blurScene, &m_taa[0], &m_taa[1]})
+        destroy(*t);
+    m_taaValid = false;
+    m_ssrThisFrame = false;
+    m_postCurrent = nullptr;
+    if (m_depthFbo)
+        gl.DeleteFramebuffers(1, &m_depthFbo);
+    if (m_depthTex)
+        gl.DeleteTextures(1, &m_depthTex);
+    m_depthFbo = m_depthTex = 0;
+    m_bloomThisFrame = false;
+    m_aoThisFrame = false;
+}
+
+void GlDevice::beginPostPasses() {
+    gl.Disable(GL_BLEND);
+    gl.Disable(GL_DEPTH_TEST);
+    gl.Disable(GL_CULL_FACE);
+    gl.Disable(GL_SCISSOR_TEST);
+    m_scissorOn = false;
+    gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    invalidateState();
+    gl.BindVertexArray(m_vaoEmpty);
+    m_currentVao = m_vaoEmpty;
+}
+
+void GlDevice::drawPostPass(const PostTarget& dst, GLuint program, GLuint tex0, GLuint sampler0, GLuint tex1,
+                            GLuint sampler1, const void* constants, std::size_t size, GLuint tex2) {
+    gl.UseProgram(program);
+    m_currentProgram = program;
+    gl.BindFramebuffer(GL_FRAMEBUFFER, dst.fbo);
+    gl.Viewport(0, 0, static_cast<GLsizei>(dst.width), static_cast<GLsizei>(dst.height));
+    gl.ActiveTexture(GL_TEXTURE0);
+    gl.BindTexture(GL_TEXTURE_2D, tex0);
+    gl.BindSampler(0, sampler0);
+    gl.ActiveTexture(GL_TEXTURE1);
+    gl.BindTexture(GL_TEXTURE_2D, tex1 ? tex1 : tex0);
+    gl.BindSampler(1, sampler1 ? sampler1 : sampler0);
+    if (tex2) {
+        gl.ActiveTexture(GL_TEXTURE2);
+        gl.BindTexture(GL_TEXTURE_2D, tex2);
+        gl.BindSampler(2, sampler0);
+        m_boundShadowTex = ~0u;
+    }
+    gl.ActiveTexture(GL_TEXTURE0);
+    const auto [ubuf, uoff] = ringAlloc(m_uniformRing, size, static_cast<std::size_t>(m_uboAlign), nullptr);
+    gl.BindBuffer(GL_COPY_WRITE_BUFFER, ubuf);
+    gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(uoff), static_cast<GLsizeiptr>(size), constants);
+    gl.BindBufferRange(GL_UNIFORM_BUFFER, 1, ubuf, static_cast<GLintptr>(uoff), static_cast<GLsizeiptr>(size));
+    gl.DrawArrays(GL_TRIANGLES, 0, 3);
+    m_boundTex[0] = m_boundTex[1] = ~0u;
+    m_boundSampler[0] = m_boundSampler[1] = ~0u;
+}
+
+GLuint GlDevice::postSourceTex() const { return m_postCurrent ? m_postCurrent->tex : m_sceneTex; }
+
+void GlDevice::runAo() {
+    const PostProcess& post = postProcess();
+    m_aoThisFrame = false;
+    m_ssrThisFrame = false;
+    m_postCurrent = nullptr;
+    // The distance image feeds the ambient occlusion, the wet roads and the
+    // sun shafts.
+    const bool ao = post.ao > 0.0f;
+    // (The heat shimmer is drawn in the wet roads' pass.)
+    const bool wet = (post.wetness > 0.0f || post.heat > 0.0f) && sceneCamera().has_value();
+    const bool sun = post.shafts > 0.0f && sceneCamera().has_value() && sceneSun().has_value();
+    const bool moving = post.motionBlur > 0.0f && sceneCamera().has_value() && m_prevCamera && m_prevProjection;
+    const bool taa = post.taa && sceneCamera().has_value();
+    if (!taa)
+        m_taaValid = false; // its history is stale when it comes back
+    // The camera for the next frame's motion blur and anti-aliasing (or none).
+    struct KeepPrevious {
+        GlDevice& d;
+        ~KeepPrevious() {
+            d.m_prevProjection = d.sceneProjection();
+            d.m_prevCamera = d.sceneCamera();
+            d.m_prevTime = d.postProcess().time;
+        }
+    } keep{*this};
+    if (!m_sceneRendered || !(ao || wet || sun || moving || taa) || !sceneProjection() || !m_depthFbo) {
+        m_taaValid = false;
+        return;
+    }
+    // The scene depth (multisampled or not) into a plain depth texture.
+    const auto w = static_cast<GLint>(m_sceneExtent.width), h = static_cast<GLint>(m_sceneExtent.height);
+    gl.Disable(GL_SCISSOR_TEST);
+    m_scissorOn = false;
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_sceneFbo);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, m_depthFbo);
+    gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    beginPostPasses();
+    const GLuint point = sampler({Filter::Point, AddressMode::Clamp, AddressMode::Clamp});
+    const GLuint linear = sampler({Filter::Bilinear, AddressMode::Clamp, AddressMode::Clamp});
+    const Mat44& proj = *sceneProjection();
+    const auto copy = detail::depthCopyConstants(proj);
+    drawPostPass(m_aoDepth, m_progDepthCopy, m_depthTex, point, 0, 0, &copy, sizeof(copy));
+    if (ao) {
+        const auto aoc = detail::aoConstants(proj, post, m_aoDepth.width, m_aoDepth.height);
+        drawPostPass(m_aoRaw, m_progAo, m_aoDepth.tex, linear, 0, 0, &aoc, sizeof(aoc));
+        const auto blur = detail::aoBlurConstants(post, m_aoRaw.width, m_aoRaw.height);
+        drawPostPass(m_aoScene, m_progAoBlur, m_aoRaw.tex, linear, m_sceneTex, linear, &blur, sizeof(blur));
+        m_aoThisFrame = true;
+        m_postCurrent = &m_aoScene;
+    }
+    if (wet) {
+        const auto sc = detail::ssrConstants(proj, *sceneCamera(), post, sceneSky());
+        drawPostPass(m_ssrScene, m_progSsr, postSourceTex(), linear, m_aoDepth.tex, linear, &sc, sizeof(sc));
+        m_ssrThisFrame = true;
+        m_postCurrent = &m_ssrScene;
+    }
+    if (sun) {
+        const auto sc = detail::shaftsConstants(proj, *sceneCamera(), sceneSun()->direction, sceneSun()->color, post);
+        if (sc.a[2] > 0.0f && sc.a[3] > 0.0f) {
+            drawPostPass(m_shaftScene, m_progShafts, postSourceTex(), linear, m_aoDepth.tex, linear, &sc, sizeof(sc));
+            m_postCurrent = &m_shaftScene;
+        }
+    }
+    if (moving) {
+        const auto mc = detail::motionBlurConstants(proj, *sceneCamera(), *m_prevProjection, *m_prevCamera, post,
+                                                    post.time - m_prevTime, sceneFocus());
+        if (mc.params[3] > 0.0f) {
+            drawPostPass(m_blurScene, m_progBlur, postSourceTex(), linear, m_aoDepth.tex, linear, &mc, sizeof(mc));
+            m_postCurrent = &m_blurScene;
+        }
+    }
+    if (taa && m_taa[0].fbo) {
+        PostTarget& out = m_taa[m_taaIndex];
+        const PostTarget& history = m_taa[m_taaIndex ^ 1u];
+        const bool reset = !m_taaValid || !m_prevCamera || !m_prevProjection;
+        const auto tc = detail::taaConstants(proj, *sceneCamera(), m_prevProjection ? *m_prevProjection : proj,
+                                             m_prevCamera ? *m_prevCamera : *sceneCamera(), taaJitter(), reset, true,
+                                             sceneFocus(), stillRect(), m_sceneExtent);
+        drawPostPass(out, m_progTaa, postSourceTex(), linear, m_aoDepth.tex, linear, &tc, sizeof(tc), history.tex);
+        m_postCurrent = &out;
+        m_taaIndex ^= 1u;
+        m_taaValid = true;
+    }
+    gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void GlDevice::runBloom() {
+    const PostProcess& post = postProcess();
+    m_bloomThisFrame = false;
+    if (!m_sceneRendered || post.bloom <= 0.0f || !m_bloomUp[0].fbo)
+        return;
+    beginPostPasses();
+    const GLuint linear = sampler({Filter::Bilinear, AddressMode::Clamp, AddressMode::Clamp});
+    auto pass = [&](const PostTarget& dst, GLuint src, std::uint32_t srcW, std::uint32_t srcH, const PostTarget* add,
+                    float mode) {
+        detail::GpuBloomConstants bc{};
+        bc.params[0] = mode;
+        bc.params[1] = post.bloomThreshold;
+        bc.texel[0] = 1.0f / static_cast<float>(srcW);
+        bc.texel[1] = 1.0f / static_cast<float>(srcH);
+        if (add) {
+            bc.texel[2] = 1.0f / static_cast<float>(add->width);
+            bc.texel[3] = 1.0f / static_cast<float>(add->height);
+        }
+        drawPostPass(dst, m_progBloom, src, linear, add ? add->tex : 0, linear, &bc, sizeof(bc));
+    };
+    // Down: the bright pass from the scene, then halving. Up: each level's
+    // down image mixed with the blurred next smaller level.
+    pass(m_bloomDown[0], postSourceTex(), m_sceneExtent.width, m_sceneExtent.height, nullptr, 0.0f);
+    for (std::size_t i = 1; i < m_bloomDown.size(); ++i)
+        pass(m_bloomDown[i], m_bloomDown[i - 1].tex, m_bloomDown[i - 1].width, m_bloomDown[i - 1].height, nullptr,
+             1.0f);
+    const std::size_t last = m_bloomUp.size() - 1;
+    pass(m_bloomUp[last], m_bloomDown[last].tex, m_bloomDown[last].width, m_bloomDown[last].height,
+         &m_bloomDown[last + 1], 2.0f);
+    for (std::size_t i = last; i-- > 0;)
+        pass(m_bloomUp[i], m_bloomDown[i].tex, m_bloomDown[i].width, m_bloomDown[i].height, &m_bloomUp[i + 1], 2.0f);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    m_bloomThisFrame = true;
 }
 
 // --- Frame -----------------------------------------------------------------------
@@ -652,13 +999,19 @@ bool GlDevice::beginFrame() {
     m_stats.apiErrors = static_cast<std::uint32_t>(m_debugErrors);
     m_inFrame = true;
     m_sceneRendered = false;
+    m_shadowThisFrame = false;
+    m_probeThisFrame = false;
+    m_boundShadowTex = ~0u;
     m_captureReady = false;
     invalidateState();
     return true;
 }
 
 void GlDevice::setDefaultViewport() {
-    const Extent2D e = m_pass == Pass::Scene ? m_sceneExtent : m_output;
+    const Extent2D e = m_pass == Pass::Scene    ? m_sceneExtent
+                       : m_pass == Pass::Shadow ? Extent2D{m_shadowSize, m_shadowSize}
+                       : m_pass == Pass::Probe  ? m_probeExtent
+                                                : m_output;
     setViewport({0, 0, static_cast<float>(e.width), static_cast<float>(e.height), 0, 1});
     setScissor(nullptr);
 }
@@ -671,6 +1024,10 @@ void GlDevice::beginScene(const ClearValues& clearValues) {
 }
 
 void GlDevice::endScene() {
+    if (m_clipDistanceOn) {
+        gl.Disable(GL_CLIP_DISTANCE0);
+        m_clipDistanceOn = false;
+    }
     if (m_samples > 1) {
         const auto w = static_cast<GLint>(m_sceneExtent.width), h = static_cast<GLint>(m_sceneExtent.height);
         gl.Disable(GL_SCISSOR_TEST);
@@ -684,7 +1041,137 @@ void GlDevice::endScene() {
     m_pass = Pass::None;
 }
 
+bool GlDevice::beginShadowPass(std::uint32_t size, bool keep) {
+    if (!m_inFrame || m_pass != Pass::None || size == 0)
+        return false;
+    m_shadowKept = keep && m_shadowSize == size && m_shadowFbo;
+    if (m_shadowSize != size || !m_shadowFbo) {
+        if (m_shadowFbo)
+            gl.DeleteFramebuffers(1, &m_shadowFbo);
+        if (m_shadowTex)
+            gl.DeleteTextures(1, &m_shadowTex);
+        gl.GenTextures(1, &m_shadowTex);
+        gl.ActiveTexture(GL_TEXTURE0);
+        gl.BindTexture(GL_TEXTURE_2D, m_shadowTex);
+        m_boundTex[0] = ~0u;
+        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        gl.TexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32F, static_cast<GLsizei>(size), static_cast<GLsizei>(size), 0,
+                      GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+        gl.GenFramebuffers(1, &m_shadowFbo);
+        gl.BindFramebuffer(GL_FRAMEBUFFER, m_shadowFbo);
+        gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_shadowTex, 0);
+        gl.DrawBuffer(GL_NONE);
+        gl.ReadBuffer(GL_NONE);
+        if (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            log::error("gl: shadow framebuffer incomplete");
+            gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+            return false;
+        }
+        m_shadowSize = size;
+        m_boundShadowTex = ~0u;
+    }
+    m_pass = Pass::Shadow;
+    m_shadowThisFrame = false; // the map is being written: draws bind white
+    gl.BindFramebuffer(GL_FRAMEBUFFER, m_shadowFbo);
+    setDefaultViewport();
+    if (!m_shadowKept) {
+        ClearValues cv;
+        cv.clearColor = false;
+        cv.clearDepth = true;
+        cv.depth = 1.0f;
+        clear(cv);
+    }
+    return true;
+}
+
+void GlDevice::endShadowPass() {
+    if (m_pass != Pass::Shadow)
+        return;
+    gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    m_pass = Pass::None;
+    m_shadowThisFrame = true;
+    m_boundShadowTex = ~0u;
+}
+
+// --- OpenMM2 live reflections -----------------------------------------------------
+
+void GlDevice::destroyProbe() {
+    if (m_probeFbo)
+        gl.DeleteFramebuffers(1, &m_probeFbo);
+    if (m_probeDepthRb)
+        gl.DeleteRenderbuffers(1, &m_probeDepthRb);
+    m_probeFbo = m_probeDepthRb = 0;
+    if (m_probeId)
+        if (auto t = m_textures.remove(m_probeId))
+            gl.DeleteTextures(1, &t->id);
+    m_probeId = 0;
+    m_probeExtent = {};
+    m_probeThisFrame = false;
+    m_boundTex[0] = m_boundTex[1] = ~0u;
+}
+
+bool GlDevice::beginProbePass(std::uint32_t width, std::uint32_t height, bool keep) {
+    if (!m_inFrame || m_pass != Pass::None || width == 0 || height == 0)
+        return false;
+    m_probeKept = keep && m_probeExtent.width == width && m_probeExtent.height == height && m_probeFbo;
+    if (m_probeExtent.width != width || m_probeExtent.height != height || !m_probeFbo) {
+        destroyProbe();
+        GlTexture t;
+        t.width = width;
+        t.height = height;
+        gl.GenTextures(1, &t.id);
+        gl.ActiveTexture(GL_TEXTURE0);
+        gl.BindTexture(GL_TEXTURE_2D, t.id);
+        m_boundTex[0] = ~0u;
+        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA,
+                      GL_UNSIGNED_BYTE, nullptr);
+        m_probeId = m_textures.insert(t);
+        gl.GenRenderbuffers(1, &m_probeDepthRb);
+        gl.BindRenderbuffer(GL_RENDERBUFFER, m_probeDepthRb);
+        gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, 0, GL_DEPTH_COMPONENT32F, static_cast<GLsizei>(width),
+                               static_cast<GLsizei>(height));
+        gl.GenFramebuffers(1, &m_probeFbo);
+        gl.BindFramebuffer(GL_FRAMEBUFFER, m_probeFbo);
+        gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.id, 0);
+        gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_probeDepthRb);
+        if (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            log::error("gl: reflection probe framebuffer incomplete");
+            gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+            destroyProbe();
+            return false;
+        }
+        m_probeExtent = {width, height};
+    }
+    m_pass = Pass::Probe;
+    m_probeThisFrame = false; // being written: probeTexture() is null
+    gl.BindFramebuffer(GL_FRAMEBUFFER, m_probeFbo);
+    setDefaultViewport();
+    ClearValues cv;
+    cv.color = {0.0f, 0.0f, 0.0f, 1.0f};
+    cv.clearColor = !m_probeKept;
+    cv.clearDepth = true;
+    cv.depth = 1.0f;
+    clear(cv);
+    return true;
+}
+
+void GlDevice::endProbePass() {
+    if (m_pass != Pass::Probe)
+        return;
+    if (m_clipDistanceOn) {
+        gl.Disable(GL_CLIP_DISTANCE0);
+        m_clipDistanceOn = false;
+    }
+    gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    m_pass = Pass::None;
+    m_probeThisFrame = true;
+    m_boundShadowTex = ~0u;
+}
+
 void GlDevice::beginOverlay(const Vec4& clearColor) {
+    runAo(); // OpenMM2 post-processing, before the composite
+    runBloom();
     m_pass = Pass::Overlay;
     gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
     setDefaultViewport();
@@ -703,12 +1190,34 @@ void GlDevice::beginOverlay(const Vec4& clearColor) {
         gl.BindVertexArray(m_vaoEmpty);
         m_currentVao = m_vaoEmpty;
         gl.ActiveTexture(GL_TEXTURE0);
-        gl.BindTexture(GL_TEXTURE_2D, m_sceneTex);
+        gl.BindTexture(GL_TEXTURE_2D, postSourceTex());
         m_boundTex[0] = ~0u;
         const Filter f = m_sceneExtent == m_output ? Filter::Point : Filter::Bilinear;
         const GLuint s = sampler({f, AddressMode::Clamp, AddressMode::Clamp});
         gl.BindSampler(0, s);
         m_boundSampler[0] = s;
+        // Unit 1: the bloom (composite.frag reads it only with bloom on).
+        gl.ActiveTexture(GL_TEXTURE1);
+        gl.BindTexture(GL_TEXTURE_2D, m_bloomThisFrame ? m_bloomUp[0].tex : m_sceneTex);
+        const GLuint s1 = sampler({Filter::Bilinear, AddressMode::Clamp, AddressMode::Clamp});
+        gl.BindSampler(1, s1);
+        m_boundTex[1] = ~0u;
+        m_boundSampler[1] = s1;
+        gl.ActiveTexture(GL_TEXTURE0);
+        // OpenMM2 image filters (composite.frag's DrawBlock).
+        detail::GpuPostConstants pc = detail::toGpu(postProcess(), m_settings.renderScale);
+        if (!m_bloomThisFrame)
+            pc.detail[3] = 0.0f;
+        detail::setUnfilteredRects(pc, unfilteredRects(), m_sceneExtent, true);
+        gl.ActiveTexture(GL_TEXTURE2);
+        gl.BindTexture(GL_TEXTURE_2D, m_sceneTex);
+        gl.BindSampler(2, sampler({Filter::Bilinear, AddressMode::Clamp, AddressMode::Clamp}));
+        gl.ActiveTexture(GL_TEXTURE0);
+        m_boundShadowTex = ~0u; // the next mesh draw binds its own unit 2
+        const auto [ubuf, uoff] = ringAlloc(m_uniformRing, sizeof(pc), static_cast<std::size_t>(m_uboAlign), nullptr);
+        gl.BindBuffer(GL_COPY_WRITE_BUFFER, ubuf);
+        gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(uoff), sizeof(pc), &pc);
+        gl.BindBufferRange(GL_UNIFORM_BUFFER, 1, ubuf, static_cast<GLintptr>(uoff), sizeof(pc));
         gl.DrawArrays(GL_TRIANGLES, 0, 3);
     }
 }
@@ -781,7 +1290,7 @@ void GlDevice::clear(const ClearValues& cv) {
         gl.ClearColor(cv.color.x, cv.color.y, cv.color.z, cv.color.w);
         mask |= GL_COLOR_BUFFER_BIT;
     }
-    if (cv.clearDepth && m_pass == Pass::Scene) {
+    if (cv.clearDepth && (m_pass == Pass::Scene || m_pass == Pass::Shadow || m_pass == Pass::Probe)) {
         gl.DepthMask(GL_TRUE);
         gl.ClearDepth(cv.depth);
         mask |= GL_DEPTH_BUFFER_BIT;
@@ -825,6 +1334,7 @@ void GlDevice::applyState(const PipelineState& s, const DrawCall& call) {
             case BlendMode::Modulate: gl.BlendFuncSeparate(GL_DST_COLOR, GL_ZERO, GL_ZERO, GL_ONE); break;
             case BlendMode::Premultiplied: gl.BlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA); break;
             case BlendMode::Add: gl.BlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE); break;
+            case BlendMode::Shaded: gl.BlendFuncSeparate(GL_DST_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE); break;
             case BlendMode::Opaque: break;
             }
         }
@@ -869,9 +1379,17 @@ void GlDevice::applyState(const PipelineState& s, const DrawCall& call) {
     m_stateValid = true;
 }
 
-void GlDevice::draw(const DrawCall& call) {
-    if (call.count == 0)
+void GlDevice::draw(const DrawCall& drawn) {
+    if (drawn.count == 0)
         return;
+    // OpenMM2 sun shadows: the shadow pass draws casters depth only.
+    std::optional<DrawCall> caster;
+    if (m_pass == Pass::Shadow) {
+        caster = shadowCasterCall(drawn);
+        if (!caster)
+            return;
+    }
+    const DrawCall& call = caster ? *caster : drawn;
     const GlBuffer* vb = m_buffers.get(call.vertices.buffer.id);
     if (!vb)
         return;
@@ -880,6 +1398,16 @@ void GlDevice::draw(const DrawCall& call) {
         return;
     const PipelineState s = effectiveState(call.state);
     applyState(s, call);
+    // OpenMM2 grass shells: mesh.vert's clip distance, only for them (other
+    // programs do not write it).
+    const bool clip = (call.constants.flags & DrawFlag::GrassShell) != 0;
+    if (clip != m_clipDistanceOn) {
+        if (clip)
+            gl.Enable(GL_CLIP_DISTANCE0);
+        else
+            gl.Disable(GL_CLIP_DISTANCE0);
+        m_clipDistanceOn = clip;
+    }
 
     // Vertex input.
     const int fmt = s.vertexFormat == VertexFormat::Mesh ? 0 : 1;
@@ -932,8 +1460,25 @@ void GlDevice::draw(const DrawCall& call) {
         }
     }
 
+    // Unit 2 of mesh draws: the shadow map in a scene pass after this
+    // frame's shadow pass, white otherwise.
+    if (s.vertexFormat == VertexFormat::Mesh) {
+        const bool map = (m_pass == Pass::Scene || m_pass == Pass::Probe) && m_shadowThisFrame && m_shadowTex;
+        const GLuint tex = map ? m_shadowTex : m_white;
+        if (m_boundShadowTex != tex) {
+            gl.ActiveTexture(GL_TEXTURE2);
+            gl.BindTexture(GL_TEXTURE_2D, tex);
+            gl.BindSampler(2, sampler({Filter::Point, AddressMode::Clamp, AddressMode::Clamp}));
+            gl.ActiveTexture(GL_TEXTURE0);
+            m_boundTex[0] = ~0u;
+            m_boundShadowTex = tex;
+        }
+    }
+
     // Per-draw constants.
-    const detail::GpuDrawConstants dc = detail::toGpu(call.constants);
+    detail::GpuDrawConstants dc = detail::toGpu(call.constants);
+    if (m_pass == Pass::Scene || m_pass == Pass::Probe)
+        dc.flags = sceneFlags(call);
     const auto [ubuf, uoff] = ringAlloc(m_uniformRing, sizeof(dc), static_cast<std::size_t>(m_uboAlign), nullptr);
     gl.BindBuffer(GL_COPY_WRITE_BUFFER, ubuf);
     gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(uoff), sizeof(dc), &dc);

@@ -1,12 +1,15 @@
 #include "game/TextureLibrary.h"
 
 #include "asset/Image.h"
+#include "asset/Mm1TexSheet.h"
 #include "core/Log.h"
 #include "core/StringUtil.h"
+#include "core/Trace.h"
 #include "data/TextTables.h"
 #include "render/ImageUtil.h"
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 
 namespace mm2::game {
@@ -77,6 +80,25 @@ void TextureLibrary::clear() {
     m_animations.clear();
 }
 
+void TextureLibrary::setWaterTextures(std::vector<std::string> names) {
+    for (auto& n : names)
+        n = str::lower(n);
+    m_water = std::move(names);
+    for (auto& [key, t] : m_textures)
+        if (t)
+            t->water = isWater(key.substr(0, key.find('#')));
+    for (auto& [name, a] : m_animations) {
+        const bool w = isWater(name);
+        for (auto& f : a.frames)
+            f.water = w;
+        a.current.water = w;
+    }
+}
+
+bool TextureLibrary::isWater(std::string_view name) const {
+    return std::ranges::find(m_water, name) != m_water.end();
+}
+
 void TextureLibrary::setVariants(bool night, bool rain) {
     if (night == m_night && rain == m_rain)
         return;
@@ -91,12 +113,25 @@ void TextureLibrary::setVariants(bool night, bool rain) {
 // what was loaded at night unless it came from the "_ni" lookup. A name that
 // already ends in "_ni" is darkened like any other (its "_ni_ni" lookup fails).
 std::optional<WorldTexture> TextureLibrary::loadVariant(const std::string& name, bool mipmaps) {
+    if (name.starts_with(kMm1TexturePrefix)) {
+        // OpenMM2 Enhanced: MM1 textures arrive already resolved through
+        // MM1's texture sheet (night alternates, weather), so MM2's "_fa" and
+        // "_ni" lookups do not apply. The night alternates ("<name>_N") are
+        // lit windows; at night everything else is darkened as MM2 does.
+        const bool alternate = name.ends_with("_n");
+        auto t = load(name, m_night && !alternate, mipmaps);
+        if (t && alternate)
+            t->nightLit = true;
+        return t;
+    }
     if (m_rain)
         if (auto t = load(name + "_fa", m_night, mipmaps))
             return t;
     if (m_night)
-        if (auto t = load(name + "_ni", false, mipmaps))
+        if (auto t = load(name + "_ni", false, mipmaps)) {
+            t->nightLit = true;
             return t;
+        }
     return load(name, m_night, mipmaps);
 }
 
@@ -104,6 +139,28 @@ std::optional<TextureLibrary::LoadedImage> TextureLibrary::readImage(const std::
     // gfxLoadImageAll: texture/<name>.tex, then .tga, then .bmp (a file that
     // fails to load falls through to the next), then jpg/<name>.jpg.
     LoadedImage out;
+    if (name.starts_with(kMm1TexturePrefix)) {
+        // OpenMM2 Enhanced: an MM1 texture, from the 16-bit folders MM1's
+        // hardware renderer searches (asset::kMm1TexSearchPath). DDS rows are
+        // top first and MM1's UVs (Direct3D's) expect them so: no flip.
+        const std::string file = name.substr(kMm1TexturePrefix.size());
+        for (auto dir : asset::kMm1TexSearchPath) {
+            const std::string path = std::format("mm1/{}/{}.dds", dir, file);
+            auto bytes = m_vfs.readAll(path);
+            if (!bytes)
+                continue;
+            std::string error;
+            if (auto img = asset::decodeDds(*bytes, &error); img && !img->empty()) {
+                out.alphaFormat = img->alphaFormat;
+                out.image = std::move(*img);
+                if (!mipmaps)
+                    out.image.levels.resize(1);
+                return out;
+            }
+            log::warn("texture {}: {}", path, error);
+        }
+        return std::nullopt;
+    }
     const std::string base = "texture/" + name;
     if (auto bytes = m_vfs.readAll(base + ".tex")) {
         std::string error;
@@ -166,9 +223,19 @@ std::optional<TextureLibrary::LoadedImage> TextureLibrary::readImage(const std::
 }
 
 std::optional<WorldTexture> TextureLibrary::load(const std::string& name, bool darken, bool mipmaps) {
+    const auto start = std::chrono::steady_clock::now();
     auto loaded = readImage(name, mipmaps);
     if (!loaded)
         return std::nullopt;
+    // OpenMM2 hitch log: a texture loaded (read, decoded, uploaded).
+    struct Note {
+        const std::string& name;
+        std::chrono::steady_clock::time_point start;
+        ~Note() {
+            if (trace::active())
+                trace::note(std::format("texture {} {:.1f} ms", name, trace::msSince(start)));
+        }
+    } note{name, start};
     asset::Image& image = loaded->image;
     const std::uint32_t flags = loaded->flags;
 
@@ -240,6 +307,7 @@ std::optional<WorldTexture> TextureLibrary::load(const std::string& name, bool d
     t.flags = flags;
     t.translucent = image.hasTranslucency();
     t.alphaFormat = loaded->alphaFormat;
+    t.grass = str::lower(name).find("grass") != std::string::npos;
     // gfxRenderState::DoFlush: textures repeat unless their .tex flags clamp
     // U (0x1) or V (0x10000); other image types carry no flags and repeat.
     using render::AddressMode;
@@ -287,6 +355,8 @@ const WorldTexture* TextureLibrary::get(std::string_view nameIn, bool mipmaps) {
                         anim.rate = static_cast<float>(str::parseDouble(parts.back()).value_or(30.0));
                 }
             }
+            for (auto& f : anim.frames)
+                f.water = isWater(name);
             anim.current = anim.frames.front();
             auto& stored = m_animations[name] = std::move(anim);
             m_activeLimit = 0;
@@ -296,6 +366,8 @@ const WorldTexture* TextureLibrary::get(std::string_view nameIn, bool mipmaps) {
     m_activeLimit = 0;
     if (!t)
         log::debug("texture '{}' not found", name);
+    else
+        t->water = isWater(name);
     auto& slot = m_textures[key] = t;
     return slot ? &*slot : nullptr;
 }

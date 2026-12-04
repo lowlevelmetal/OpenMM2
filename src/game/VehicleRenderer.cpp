@@ -1,7 +1,10 @@
 #include "game/VehicleRenderer.h"
 
+#include <algorithm>
+
 #include "core/StringUtil.h"
 #include "game/CityRenderer.h"
+#include "game/SceneLights.h"
 
 #include <cmath>
 #include <format>
@@ -35,6 +38,11 @@ std::vector<fx::LensFlareQuad>* s_flareOut = nullptr;
 fx::Rand s_flareRand{0x5A1E};
 // vehSiren::Draw: ltLight::ComputeIntensity's threshold for the flares.
 constexpr float kFlareThreshold = 0.05f;
+// OpenMM2 clear coat (VehicleRenderer::setClearCoat).
+float s_clearCoat = 0.0f;
+// OpenMM2 live reflections (VehicleRenderer::setReflectionProbe).
+render::TextureHandle s_probe;
+bool s_rayReflections = false; // OpenMM2 ray traced reflections (setRayReflections)
 
 std::uint32_t argb(const Vec3& c) {
     auto b = [](float v) { return static_cast<std::uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
@@ -244,6 +252,28 @@ std::optional<asset::Lod> VehicleRenderer::lodFor(const VehiclePose& pose, const
     return objectLod(viewDepth(camera, pose.body.m3), m_radius, m_detail, m_detail.noDraw);
 }
 
+namespace {
+bool g_sunShadowsActive = false; // VehicleRenderer::setSunShadowsActive
+
+// OpenMM2 night lighting: a headlight's beam on the scene (chosen by eye):
+// a cone of ~25 degrees (`wide`: ~30, for one beam standing in for a
+// pair) tipped ~3 degrees down (mesh.frag flattens it to a dipped beam).
+render::SceneLight headlightBeam(const Vec3& position, const Vec3& forward, const Vec3& color, float strength,
+                                 float range, bool wide) {
+    render::SceneLight l;
+    l.position = position;
+    l.direction = (forward + Vec3{0.0f, -0.05f, 0.0f}).normalized();
+    l.range = range;
+    l.cosOuter = wide ? 0.866f : 0.9f; // 30 / 26 degrees
+    l.cosInner = wide ? 0.96f : 0.985f; // 16 / 10 degrees
+    // Halogen: a little warmer than the glow cards' white.
+    l.color = Vec3{color.x * 1.0f, color.y * 0.9f, color.z * 0.74f} * strength;
+    return l;
+}
+} // namespace
+
+void VehicleRenderer::setSunShadowsActive(bool on) { g_sunShadowsActive = on; }
+
 void VehicleRenderer::setLensFlareTarget(const Mat44* viewProj, float aspect,
                                          std::vector<fx::LensFlareQuad>* out) {
     s_flareViewProj = viewProj;
@@ -288,10 +318,23 @@ void VehicleRenderer::drawPart(std::string_view part, asset::Lod lod, const Mat3
     const GpuMesh* mesh = m_gpu ? findFilledLod(*m_gpu, part, lod) : nullptr;
     if (!mesh)
         return;
-    drawGpuMesh(m_device, m_textures, *mesh, live ? m_live : m_paint, Mat44::fromMat34(transform), options);
+    MeshDrawOptions o = options;
+    o.pixelLighting = m_enhancedLighting; // only lit draws use it (not shadows or glows)
+    o.gloss = s_clearCoat;
+    if (m_liveReflections) {
+        o.probe = s_probe;
+        o.rayReflections = s_rayReflections;
+    }
+    drawGpuMesh(m_device, m_textures, *mesh, live ? m_live : m_paint, Mat44::fromMat34(transform), o);
 }
 
-void VehicleRenderer::drawReflection(const Mat34& body) {
+void VehicleRenderer::setClearCoat(float gloss) { s_clearCoat = gloss; }
+void VehicleRenderer::setReflectionProbe(render::TextureHandle probe) { s_probe = probe; }
+void VehicleRenderer::setRayReflections(bool on) { s_rayReflections = on; }
+
+void VehicleRenderer::drawReflection(const Mat34& body) { drawReflectionAt(body, asset::Lod::High); }
+
+void VehicleRenderer::drawReflectionAt(const Mat34& body, asset::Lod lod) {
     // modShader::BeginEnvMap + modStatic::DrawEnvMapped: the high LOD body
     // again with refl_dc (cityLevel::GetEnvMap, intensity 1) mapped from the
     // camera-space normals, lit by an ambient of ftol(power x 255) grey only,
@@ -300,7 +343,7 @@ void VehicleRenderer::drawReflection(const Mat34& body) {
     if (!m_reflections)
         return;
     const WorldTexture* env = m_textures.get("refl_dc");
-    const GpuMesh* mesh = env ? findFilledLod(*m_gpu, m_bodyPart, asset::Lod::High) : nullptr;
+    const GpuMesh* mesh = env ? findFilledLod(*m_gpu, m_bodyPart, lod) : nullptr;
     if (!mesh)
         return;
     for (const auto& d : mesh->draws) {
@@ -318,7 +361,19 @@ void VehicleRenderer::drawReflection(const Mat34& body) {
         call.constants.world = Mat44::fromMat34(body);
         call.constants.color = {level, level, level, 1.0f};
         call.constants.flags = render::DrawFlag::Texture1 | render::DrawFlag::EnvMap1 | render::DrawFlag::Fog;
+        if (m_enhancedLighting)
+            call.constants.flags |= render::DrawFlag::PixelLighting; // per-pixel map and Fresnel
         call.textures[1] = {env->handle, env->sampler};
+        // OpenMM2 live reflections: the world around the car instead.
+        if (m_liveReflections && (s_probe || s_rayReflections)) {
+            call.constants.flags |= render::DrawFlag::EnvProbe;
+            call.textures[1] = {s_probe, kProbeSampler};
+            // Weaker than refl_dc's dim sphere map: the real sky is bright,
+            // and the clear coat reflects it as well (chosen by eye).
+            const float live = level * 0.35f;
+            call.constants.color = {live, live, live, 1.0f};
+        }
+        call.constants.dither = drawDither(); // OpenMM2 fades: with the car
         call.state.blend = render::BlendMode::Add;
         call.state.depthWrite = false;
         call.state.depthCompare = render::CompareOp::LessEqual;
@@ -462,9 +517,13 @@ void VehicleRenderer::drawTraffic(const VehiclePose& pose, asset::Lod lod) {
     for (const char* name : {"break0", "break1", "break2", "break3"})
         if (const auto* pivot = m_model.pivot(name))
             drawPart(str::upper(name), asset::Lod::High, Mat34::translation(pivot->origin) * pose.body, {}, false);
+    // OpenMM2 enhanced lighting: the reflection at the medium LOD too, so
+    // traffic a little farther away still shines (MM2: the high LOD only).
+    const bool reflect = lod == asset::Lod::High || (m_enhancedLighting && lod == asset::Lod::Medium);
+    if (reflect)
+        drawReflectionAt(pose.body, lod);
     if (lod != asset::Lod::High)
         return;
-    drawReflection(pose.body);
     // The wheels on the rails turn about their axles at their pivots (no
     // steering); WHL4 and WHL5 likewise at their own pivots. A car with a
     // body has its wheels where its vehWheelCheaps put them (pose.wheelWorld).
@@ -547,6 +606,8 @@ std::optional<Mat34> VehicleRenderer::shadowMatrix(const Mat34& body) const {
 }
 
 void VehicleRenderer::drawShadow(const VehiclePose& pose) {
+    if (g_sunShadowsActive)
+        return; // OpenMM2 sun shadows replace the blob
     // vehCarModel::DrawShadow: the high LOD shadow mesh on the ground,
     // alpha blended, depth tested without writes and pulled forward (MM2
     // narrows the depth range to 0.001-0.999).
@@ -634,9 +695,15 @@ void VehicleRenderer::drawGlows(const VehiclePose& pose, const Mat34& camera) {
             pull = len2 > 0.0f ? pull * (-s_glowSize / std::sqrt(len2)) : Vec3{};
             const Vec3 local = m_headlights[0]->position;
             addLightGlow(m_cards, pose.body.transform(local) + pull, -pose.body.m2, {1, 1, 1}, camera);
-            if (findFilledLod(*m_gpu, "HEADLIGHT1", asset::Lod::High))
+            const bool pair = findFilledLod(*m_gpu, "HEADLIGHT1", asset::Lod::High) != nullptr;
+            if (pair)
                 addLightGlow(m_cards, pose.body.transform({-local.x, local.y, local.z}) + pull, -pose.body.m2,
                              {1, 1, 1}, camera);
+            // OpenMM2 night lighting: one beam between the pair (the light
+            // budget), as bright as both.
+            addSceneLight(SceneLightKind::Headlight,
+                          headlightBeam(pose.body.transform({pair ? 0.0f : local.x, local.y, local.z}),
+                                        -pose.body.m2, {1, 1, 1}, pair ? 1.8f : 1.2f, 50.0f, pair));
         }
     } else {
         // Headlight beams (vehCarModel::DrawHeadlights) with the light flag,
@@ -660,9 +727,13 @@ void VehicleRenderer::drawGlows(const VehiclePose& pose, const Mat34& camera) {
                 m_beamDirection[0] = m_beamDirection[1] = -pose.body.m2;
             }
             for (std::size_t i = 0; i < 2; ++i)
-                if (m_headlights[i])
+                if (m_headlights[i]) {
                     addLightGlow(m_cards, pose.body.transform(m_headlights[i]->position), m_beamDirection[i],
                                  m_headlights[i]->color, camera);
+                    addSceneLight(SceneLightKind::Headlight,
+                                  headlightBeam(pose.body.transform(m_headlights[i]->position), m_beamDirection[i],
+                                                m_headlights[i]->color, 2.4f, 80.0f, false));
+                }
         }
         m_beamSirenAngle = pose.sirenAngle;
         // Siren beams (vehSiren::Draw): world-space directions turning about
@@ -673,6 +744,15 @@ void VehicleRenderer::drawGlows(const VehiclePose& pose, const Mat34& camera) {
                 const Vec3 direction = Mat34::rotationY(a).transformDir({1, 0, 0});
                 const Vec3 position = pose.body.transform(m_sirens[i].position);
                 addLightGlow(m_cards, position, direction, m_sirens[i].color, camera);
+                // OpenMM2 night lighting: the beam sweeping the street.
+                render::SceneLight beam;
+                beam.position = position;
+                beam.direction = (direction + Vec3{0.0f, -0.25f, 0.0f}).normalized();
+                beam.range = 16.0f;
+                beam.cosOuter = 0.57f; // 55 degrees
+                beam.cosInner = 0.9f;
+                beam.color = m_sirens[i].color * 1.6f;
+                addSceneLight(SceneLightKind::Headlight, beam);
                 // ltLensFlare::Draw with ltLight::ComputeIntensity(eye, 0.05).
                 if (m_flare && s_flareOut && s_flareViewProj)
                     m_flare->draw(position, m_sirens[i].color,

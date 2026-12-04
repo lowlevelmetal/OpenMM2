@@ -13,6 +13,11 @@
 
 namespace mm2::game {
 
+namespace {
+// OpenMM2 fades: how long a traffic car takes to fade in or out (s).
+constexpr float kCarFadeTime = 0.6f;
+} // namespace
+
 Vec3 skeletonWidthAxis(const Mat34& ped, const Mat34& camera) {
     // pedAnimation::DrawSkeleton offsets each quad's corners in the
     // pedestrian's own space (the world matrix is the pedestrian's) by the
@@ -34,7 +39,10 @@ AiRenderer::CarModel* AiRenderer::carModel(const std::string& name) {
     auto entry = std::make_unique<CarModel>();
     std::string error;
     auto read = [this](std::string_view path) { return m_vfs.readAll(path); };
-    if (auto model = asset::loadVehicleModel(name, read, &error)) {
+    std::optional<asset::VehicleModel> model = m_carSource ? m_carSource(name) : std::nullopt;
+    if (!model)
+        model = asset::loadVehicleModel(name, read, &error);
+    if (model) {
         entry->paintjobs = std::max<int>(1, static_cast<int>(model->pkg.paintjobs.size()));
         entry->model = std::make_unique<asset::VehicleModel>(std::move(*model));
     } else {
@@ -75,15 +83,9 @@ const asset::PedType* AiRenderer::posePed(const ai::Pedestrian& ped, std::vector
     return type;
 }
 
-void AiRenderer::drawPed(const ai::Pedestrian& ped, const Mat34& transform, const asset::PedType& type,
-                         const Camera& camera) {
-    // aiPedestrianInstance::Draw: the posed model within 35 m of the camera,
-    // the stick figure (pedAnimation::DrawSkeleton) beyond.
-    if (transform.m3.dist2(camera.position()) >= 1225.0f) {
-        drawSkeleton(ped, transform, type, camera);
-        return;
-    }
-    const auto& mesh = type.mesh;
+// The pedestrian's mesh skinned by m_bones and placed at `transform`, into
+// m_skinned.
+void AiRenderer::skinPed(const asset::PedMesh& mesh, const Mat34& transform) {
     m_skinned.resize(mesh.vertices.size());
     for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
         const auto& v = mesh.vertices[i];
@@ -102,9 +104,44 @@ void AiRenderer::drawPed(const ai::Pedestrian& ped, const Mat34& transform, cons
         out.uv0[0] = out.uv1[0] = v.uv.x;
         out.uv0[1] = out.uv1[1] = v.uv.y;
     }
-    const render::BufferSlice vb = m_device.uploadTransient(render::BufferKind::Vertex, std::span<const render::Vertex3D>(m_skinned));
-    const render::BufferSlice ib =
-        m_device.uploadTransient(render::BufferKind::Index, std::span<const std::uint32_t>(mesh.indices));
+}
+
+void AiRenderer::drawPed(const ai::Pedestrian& ped, const Mat34& transform, const asset::PedType& type,
+                         const Camera& camera) {
+    const asset::PedAnimation* anim = type.animation(ped.animFile);
+    if (!anim)
+        anim = type.animation(ped.state);
+    // pedAnimationInstance::Draw poses the sequence's current frame with the
+    // root translations pedAnimation::Load adjusted (normalizePedRoots): the
+    // pose starts and ends at the pedestrian's origin, which carries the
+    // motion. aiPedestrianInstance::Draw: the posed model within 35 m of the
+    // camera, the stick figure (pedAnimation::DrawSkeleton) beyond.
+    // OpenMM2 fades: from 31 to 39 m both, dithered between them.
+    const float dist = std::sqrt(transform.m3.dist2(camera.position()));
+    const float across = m_fades ? std::clamp((dist - 31.0f) / 8.0f, 0.0f, 1.0f) : (dist >= 35.0f ? 1.0f : 0.0f);
+    const float thin = drawDither(); // the thinning out before NoDraw (draw())
+    if (across > 0.0f) {
+        asset::posePed(type.skeleton, anim, ped.frame, m_bones);
+        setDrawDither(across < 1.0f ? std::max(across, 1.0f / 256.0f) : thin);
+        drawSkeleton(ped, transform, type, camera);
+        setDrawDither(thin);
+        if (across >= 1.0f)
+            return;
+    }
+    const float dither = across > 0.0f ? -std::max(across, 1.0f / 256.0f) : thin;
+    const auto& mesh = type.mesh;
+    // OpenMM2: posed and skinned once a frame, by whichever view draws it
+    // first (the sun's, the reflections' and the camera's share it).
+    auto [cached, fresh] = m_skinnedPeds.try_emplace(ped.id);
+    if (fresh) {
+        asset::posePed(type.skeleton, anim, ped.frame, m_bones);
+        skinPed(mesh, transform);
+        cached->second.vertices =
+            m_device.uploadTransient(render::BufferKind::Vertex, std::span<const render::Vertex3D>(m_skinned));
+        cached->second.indices =
+            m_device.uploadTransient(render::BufferKind::Index, std::span<const std::uint32_t>(mesh.indices));
+    }
+    const render::BufferSlice vb = cached->second.vertices, ib = cached->second.indices;
     for (std::size_t m = 0; m < mesh.materials.size(); ++m) {
         const auto& mat = mesh.materials[m];
         if (!mat.indexCount)
@@ -120,6 +157,7 @@ void AiRenderer::drawPed(const ai::Pedestrian& ped, const Mat34& transform, cons
         call.first = mat.firstIndex;
         call.constants.color = color;
         call.constants.flags = render::DrawFlag::Lighting | render::DrawFlag::Fog;
+        call.constants.dither = dither; // OpenMM2 fades
         // modModel::Draw under the default culling (as for every model).
         call.state.cull = render::CullMode::Back;
         call.state.frontFace = render::FrontFace::CounterClockwise;
@@ -190,6 +228,7 @@ void AiRenderer::drawSkeleton(const ai::Pedestrian& ped, const Mat34& transform,
     call.count = static_cast<std::uint32_t>(indices.size());
     call.constants.world = Mat44::identity();
     call.constants.flags = render::DrawFlag::VertexColor | render::DrawFlag::Fog;
+    call.constants.dither = drawDither(); // OpenMM2 fades
     call.state.cull = render::CullMode::None;
     m_device.draw(call);
 }
@@ -231,6 +270,23 @@ void AiRenderer::drawSignal(const ai::Signal& signal, const Mat34& frame, const 
     if (passes ? !passes->shadowsAndGlows : frame.m3.dist2(camera.position()) >= sq(m_detail.noDraw))
         return;
     const char* time = nightGlows ? "NIGHT" : "DAY";
+    if (signal.mm1) {
+        // OpenMM2 Enhanced, MM1's aiTrafficLightInstance::Draw: one of six
+        // glows (GLOWREDDAY .. GLOWGREENNIGHT), modelled about the CG like
+        // the body, so drawn at GetMatrix; no pedestrian signal.
+        if (const GpuMesh* glow = findFilledLod(*model, std::format("GLOW{}{}", colour, time), asset::Lod::High)) {
+            MeshDrawOptions opts;
+            opts.lighting = false;
+            opts.fog = false;
+            // FXLTGLOW is white with the glow's falloff in its alpha: added
+            // by alpha (SRCALPHA/ONE), or the falloff is lost to a flat disc.
+            opts.blend = render::BlendMode::Additive;
+            opts.depthWrite = false;
+            opts.alphaRef = 1.0f / 255.0f;
+            drawGpuMesh(m_device, m_textures, *glow, model->materials(0), Mat44::fromMat34(frame), opts);
+        }
+        return;
+    }
     const GpuMesh* glow = findFilledLod(*model, std::format("{}GLOW{}", colour, time), asset::Lod::High);
     const char* walkName = signal.state == ai::LightState::Walk ? "WALK" : "NOWALK";
     const GpuMesh* walk = findFilledLod(*model, std::format("{}_{}", walkName, time), asset::Lod::High);
@@ -266,6 +322,20 @@ void AiRenderer::draw(const ai::World& world, const Camera& camera, const Frustu
         const Mat34 transform = physical ? physical->transform
                                 : history ? history->transform(key, car.transform, generation)
                                           : car.transform;
+        // OpenMM2 fades: placed anew (a recycled slot): the car before it
+        // fades out where it was, if it was drawn last frame.
+        CarTrack* track = nullptr;
+        if (m_fades) {
+            track = &m_carTracks[car.id];
+            if (track->spawns != car.spawns) {
+                if (track->spawns >= 0 && track->drawn + 1 == m_fadeFrame)
+                    startGhost(*track);
+                // (The cars there when the race starts are there at once.)
+                track->born = track->spawns < 0 && m_fadeClock < 2.0f ? -100.0f : m_fadeClock;
+                track->spawns = car.spawns;
+            }
+            track->listed = m_fadeFrame;
+        }
         // cityLevel::DrawRooms: from the car's room; the renderer's
         // lvlInstance::IsVisible ends the car itself at NoDraw.
         RoomVisibility::Passes passes;
@@ -292,6 +362,7 @@ void AiRenderer::draw(const ai::World& world, const Camera& camera, const Frustu
         }
         r->setDetail(detail);
         r->setGroundProbe(m_probe);
+        r->setEnhancedLighting(m_enhancedCarLighting);
         VehiclePose pose;
         pose.body = transform;
         // aiVehicleInstance::Draw: the rail's tyre rotation about each axle,
@@ -315,27 +386,75 @@ void AiRenderer::draw(const ai::World& world, const Camera& camera, const Frustu
         // blinking with the car's own phase.
         if (ai::World::indicatorsOn(car, blinkClock))
             pose.indicators = static_cast<int>(car.signal);
+        // OpenMM2 fades: thinning out before NoDraw, fading in once placed.
+        float share = m_fades ? limitShare(viewDepth(camera.transform, transform.m3), detail.noDraw) : 1.0f;
+        if (track) {
+            share = std::min(share, std::max((m_fadeClock - track->born) / kCarFadeTime, 1.0f / 256.0f));
+            track->drawn = m_fadeFrame;
+            track->pose = pose;
+            track->renderer = r.get();
+            track->velocity = car.velocity;
+        }
+        setDrawDither(share < 1.0f ? share : 0.0f);
         if (rooms)
             r->draw(pose, camera.transform, passes);
         else
             r->draw(pose, camera.transform);
+        setDrawDither(0.0f);
         ++m_stats.cars;
+    }
+    if (m_fades) {
+        // OpenMM2 fades: the cars the traffic took away since the last frame
+        // (drawn then, not in it now) fade out where they were, going on at
+        // their speed.
+        for (auto it = m_carTracks.begin(); it != m_carTracks.end();) {
+            if (it->second.listed != m_fadeFrame) {
+                if (it->second.drawn + 1 == m_fadeFrame)
+                    startGhost(it->second);
+                it = m_carTracks.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (CarGhost& g : m_carGhosts) {
+            g.age += m_fadeDt;
+            g.pose.body.m3 = g.pose.body.m3 + g.velocity * m_fadeDt;
+            const float share = 1.0f - g.age / kCarFadeTime;
+            if (share <= 0.0f)
+                continue;
+            setDrawDither(std::max(share, 1.0f / 256.0f));
+            g.renderer->draw(g.pose, camera.transform);
+            setDrawDither(0.0f);
+        }
+        std::erase_if(m_carGhosts, [](const CarGhost& g) { return g.age >= kCarFadeTime; });
     }
     // Pedestrians are dynamic objects too: nothing beyond NoDraw (inferred:
     // MM2 draws them through lvlInstance::IsVisible like the cars).
     for (const auto& ped : world.peds()) {
+        if (!m_showPedestrians)
+            break;
         // Between the AI's last two steps; one put on a road in the last
         // step (aiPedestrian::Reset) is drawn where it is.
         const Mat34 transform =
             m_history ? m_history->transform(drawnKey(Drawn::Pedestrian, static_cast<std::uint64_t>(ped.id)),
                                              ped.transform, ped.placed ? 1u : 0u)
                       : ped.transform;
-        if (rooms && !roomPasses(m_pedRooms, ped.id, transform.m3).objects)
-            continue;
         if (transform.m3.dist2(eye) > sq(detail.noDraw) || !frustum.intersectsSphere(transform.m3, 2.0f))
             continue;
-        if (const asset::PedType* type = posePed(ped, m_bones)) {
+        if (rooms && !roomPasses(m_pedRooms, ped.id, transform.m3).objects)
+            continue;
+        if (const asset::PedType* type = pedType(ped.typeName)) {
+            float share = m_fades ? limitShare(std::sqrt(transform.m3.dist2(eye)), detail.noDraw) : 1.0f;
+            if (m_fades) {
+                // Placed on a road (aiPedestrian::Reset): it fades in there.
+                auto [born, fresh] = m_pedBorn.try_emplace(ped.id, -100.0f);
+                if (ped.placed && !(fresh && m_fadeClock < 2.0f))
+                    born->second = m_fadeClock;
+                share = std::min(share, std::max((m_fadeClock - born->second) / kCarFadeTime, 1.0f / 256.0f));
+            }
+            setDrawDither(share < 1.0f ? share : 0.0f); // OpenMM2 fades: thinning out before NoDraw
             drawPed(ped, transform, *type, camera);
+            setDrawDither(0.0f);
             ++m_stats.peds;
         }
     }
@@ -353,13 +472,16 @@ void AiRenderer::draw(const ai::World& world, const Camera& camera, const Frustu
         }
         if (!frustum.intersectsSphere(frame.m3, 6.0f))
             continue;
+        // MM1's lights glow at night only (aiTrafficLightInstance::Draw: time
+        // of day 3), MM2's from the evening on.
+        const bool nightGlows = signal.mm1 ? time == TimeOfDay::Night : time >= TimeOfDay::Evening;
         if (rooms) {
             const RoomVisibility::Passes passes = roomPasses(m_signalRooms, id, frame.m3);
             if (!passes.objects && !passes.shadowsAndGlows)
                 continue;
-            drawSignal(signal, frame, camera, time >= TimeOfDay::Evening, &passes);
+            drawSignal(signal, frame, camera, nightGlows, &passes);
         } else {
-            drawSignal(signal, frame, camera, time >= TimeOfDay::Evening, nullptr);
+            drawSignal(signal, frame, camera, nightGlows, nullptr);
         }
         ++m_stats.signals;
     }
@@ -370,10 +492,15 @@ int AiRenderer::paintJobs(const std::string& model) {
     return cm && cm->model ? cm->paintjobs : 1;
 }
 
-RoomVisibility::Passes AiRenderer::roomPasses(std::unordered_map<int, int>& rooms, int id, const Vec3& position) {
-    int& room = rooms[id];
-    room = m_rooms->findRoom(position, room);
-    return m_rooms->passes(room);
+RoomVisibility::Passes AiRenderer::roomPasses(std::unordered_map<int, RoomHint>& rooms, int id,
+                                              const Vec3& position) {
+    RoomHint& hint = rooms[id];
+    if (!hint.known || hint.at.x != position.x || hint.at.y != position.y || hint.at.z != position.z) {
+        hint.room = m_rooms->findRoom(position, hint.room);
+        hint.at = position;
+        hint.known = true;
+    }
+    return m_rooms->passes(hint.room);
 }
 
 } // namespace mm2::game

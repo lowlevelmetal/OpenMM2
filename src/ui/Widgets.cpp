@@ -8,7 +8,6 @@ namespace {
 
 constexpr double kRepeatDelay = 0.40;
 constexpr double kRepeatRate = 0.075;
-constexpr float kStickThreshold = 0.5f;
 
 std::uint32_t rgba(std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a = 255) {
     return render::packColor(r, g, b, a);
@@ -90,12 +89,11 @@ NavInput NavReader::read(const platform::Input& in, const render::UiLayout& layo
     for (const auto& pad : in.gamepads()) {
         auto btn = [&](GamepadButton b) { return pad.buttons.test(static_cast<int>(b)); };
         auto hit = [&](GamepadButton b) { return pad.pressed.test(static_cast<int>(b)); };
-        const float lx = pad.axes[static_cast<int>(GamepadAxis::LeftX)];
-        const float ly = pad.axes[static_cast<int>(GamepadAxis::LeftY)];
-        up |= btn(GamepadButton::DpadUp) || ly < -kStickThreshold;
-        down |= btn(GamepadButton::DpadDown) || ly > kStickThreshold;
-        left |= btn(GamepadButton::DpadLeft) || lx < -kStickThreshold;
-        right |= btn(GamepadButton::DpadRight) || lx > kStickThreshold;
+        // The left stick moves the pointer instead (app::frontend::stickPointer).
+        up |= btn(GamepadButton::DpadUp);
+        down |= btn(GamepadButton::DpadDown);
+        left |= btn(GamepadButton::DpadLeft);
+        right |= btn(GamepadButton::DpadRight);
         n.accept |= hit(GamepadButton::South) || hit(GamepadButton::Start);
         n.back |= hit(GamepadButton::East) || hit(GamepadButton::Back);
         n.tabNext |= hit(GamepadButton::RightShoulder);
@@ -268,13 +266,13 @@ void ValueBox::draw(UiFrame& f, bool focused) {
     const bool hot = focused || m_open;
     const std::uint32_t color = popup ? (hot ? style::kPopupFocus : style::kPopupText)
                                       : (hot ? style::kValueTextFocus : style::kValueText);
-    const FontSpec font = popup ? style::popupSmallFont() : style::valueFont();
+    const FontSpec spec = this->font ? *this->font : popup ? style::popupSmallFont() : style::valueFont();
     if (popup && !label.empty())
-        f.text.draw(f.overlay, font, label, box.x, box.y - labelHeight, style::kPopupText);
-    const float lh = f.text.lineHeight(f.overlay, font);
+        f.text.draw(f.overlay, spec, label, box.x, box.y - labelHeight, style::kPopupText);
+    const float lh = f.text.lineHeight(f.overlay, spec);
     const Vec4 clip{box.x, box.y, box.w, box.h};
     f.overlay.setClip(&clip);
-    f.text.draw(f.overlay, font, text, box.x + 5, box.y + (box.h - lh) * 0.5f, color);
+    f.text.draw(f.overlay, spec, text, box.x + 5, box.y + (box.h - lh) * 0.5f, color);
     f.overlay.setClip(nullptr);
     if (popup)
         outline(f.overlay, box, rgba(255, 255, 255)); // text effect 4: a white-pen rectangle
@@ -396,12 +394,12 @@ void ValueBox::drawPopup(UiFrame& f) {
     // popups' label font there) and always in yellow, the locked ones olive
     // (mmDropDown::SetDisabledColors), the highlight outlined
     // (mmDropDown::SetHighlight).
-    const FontSpec font = popup ? style::popupSmallFont() : style::valueFont();
+    const FontSpec spec = this->font ? *this->font : popup ? style::popupSmallFont() : style::valueFont();
     for (const auto& c : listCells(opts.size())) {
         f.overlay.rect(c.box.x, c.box.y, c.box.w, c.box.h, rgba(0, 0, 0));
         const Vec4 clip{c.box.x, c.box.y, c.box.w, c.box.h};
         f.overlay.setClip(&clip);
-        f.text.draw(f.overlay, font, opts[static_cast<std::size_t>(c.index)], c.box.x, c.box.y,
+        f.text.draw(f.overlay, spec, opts[static_cast<std::size_t>(c.index)], c.box.x, c.box.y,
                     isOptionEnabled(c.index) ? style::kValueText : style::kOptionDisabled);
         f.overlay.setClip(nullptr);
         if (c.index == m_hover)

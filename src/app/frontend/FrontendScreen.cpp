@@ -1,6 +1,7 @@
 // The game's menus: page stack, shared state and the Screen wrapper.
 #include "app/Screens.h"
 #include "app/frontend/Frontend.h"
+#include "app/frontend/PopupOptions.h"
 #include "app/frontend/Showroom.h"
 #include "audio/Music.h"
 #include "core/Log.h"
@@ -372,6 +373,7 @@ void Frontend::update(double dt) {
     if (!m_soundFn)
         m_soundFn = [this](std::string_view name, float volume) { playSound(name, volume); };
     const render::UiLayout screen = render::computeUiLayout(ctx.device().outputExtent(), ctx.display.uiScale);
+    stickPointer(ctx, dt); // OpenMM2: the gamepad's pointer
     const ui::NavInput nav = navReader.read(ctx.input, screen, dt);
     ui::UiFrame f{*ctx.overlay, textures, text, nav, time, &m_soundFn};
     // MenuManager::OpenDialog leaves the menu under a dialog enabled: the
@@ -678,7 +680,7 @@ std::string formatTime(float seconds) {
 //   "profile:Test;page:races;wait:5;nav:down;nav:right"
 // Commands: profile:<name> (create/select), page:<name>, nav:<up|down|left|
 // right|accept|back|tab>, wait:<frames>, wait:race (until a race has been
-// driven), mode:<cruise|blitz|circuit|race|crash>, city:<map>,
+// driven), mode:<cruise|blitz|circuit|race|crash>, index:<race, 0-based>, city:<map>,
 // vehicle:<name>, time:<morning|noon|evening|night>, result:<position>
 // (opens the results screen),
 // mp:<host|join:addr|chat:text|ready|start|team:n|mode:m|car:name[:paint]>
@@ -749,6 +751,16 @@ void Script::run(Frontend& fe, const std::string& cmd, const std::string& arg) {
                          : arg == "crash"   ? GameMode::CrashCourse
                                             : GameMode::Cruise;
         fe.config.raceIndex = fe.config.mode == GameMode::Cruise ? -1 : 0;
+        fe.applyRaceDefaults(fe.config);
+    } else if (cmd == "index") {
+        // The race of the mode (0-based), with its defaults.
+        fe.config.raceIndex = static_cast<int>(str::parseInt(arg).value_or(0));
+        fe.applyRaceDefaults(fe.config);
+    } else if (cmd == "pro") {
+        // Professional difficulty ("pro:0" back to amateur).
+        fe.config.difficulty = arg == "0" ? game::Difficulty::Amateur : game::Difficulty::Professional;
+        if (fe.profile) // the race start takes the profile's
+            fe.profile->difficulty = fe.config.difficulty;
         fe.applyRaceDefaults(fe.config);
     } else if (cmd == "city") {
         fe.config.city = arg;
