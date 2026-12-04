@@ -75,8 +75,6 @@ std::optional<BangerData> parseBangerData(std::string_view name, std::string_vie
     return d;
 }
 
-// tune/banger/<name>.dgBangerData (dgBangerData::GetDirName,
-// dgBangerData::GetClassName).
 std::optional<BangerData> parseMm1BangerData(std::string_view name, std::string_view text, std::string* error) {
     std::string out;
     out.reserve(text.size());
@@ -129,6 +127,8 @@ std::optional<BangerData> parseMm1BangerData(std::string_view name, std::string_
     return d;
 }
 
+// tune/banger/<name>.dgBangerData (dgBangerData::GetDirName,
+// dgBangerData::GetClassName).
 BangerDataLibrary::BangerDataLibrary(const vfs::Vfs& vfs) : m_vfs(vfs) {
     constexpr std::string_view prefix = "tune/banger/", suffix = ".dgbangerdata";
     for (const auto& e : vfs.listFiles()) {
