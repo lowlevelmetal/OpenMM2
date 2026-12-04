@@ -77,12 +77,6 @@ struct ObjectDetail {
 std::optional<asset::Lod> objectLod(float depth, float radius, const ObjectDetail& detail,
                                     std::optional<float> limit = std::nullopt);
 
-// OpenMM2 fades (not in MM2): objectLod as a crossfade. Within a band about
-// each of its thresholds (5% of it and 2 m either side) the levels on both
-// sides are drawn, dithered between them by how far across the band the
-// object is (render::DrawConstants::dither): `lod` on `share` of the
-// pixels, `other` on the rest; over the last 10% before `limit` the object
-// thins out (`share` alone). Outside them, `lod` with share 1, as objectLod.
 // OpenMM2 fades: a dither for the draws that set none of their own
 // (MeshDrawOptions::dither 0), while a whole object (a car of many parts)
 // thins out. Set it around the object's draws and back to 0 after.
@@ -92,6 +86,12 @@ float drawDither();
 // 10% of it thins out; 1 before).
 float limitShare(float depth, float limit);
 
+// OpenMM2 fades (not in MM2): objectLod as a crossfade. Within a band about
+// each of its thresholds (5% of it and 2 m either side) the levels on both
+// sides are drawn, dithered between them by how far across the band the
+// object is (render::DrawConstants::dither): `lod` on `share` of the
+// pixels, `other` on the rest; over the last 10% before `limit` the object
+// thins out (`share` alone). Outside them, `lod` with share 1, as objectLod.
 struct LodFade {
     asset::Lod lod = asset::Lod::High;
     float share = 1.0f;
