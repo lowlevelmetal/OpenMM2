@@ -51,6 +51,7 @@ OUT(2) vec2 vUv1;
 OUT(3) float vFog;
 OUT(4) vec3 vWorldNormal; // kPixelLighting
 OUT(5) vec3 vWorldPos;    // kPixelLighting
+OUT(7) vec3 vAlbedo;      // kVertexAlbedo: the colour x the vertex colour, unlit
 #ifdef MM2_OPENGL
 out float gl_ClipDistance[1]; // OpenMM2 grass shells: clipped at the grass distance (GL_CLIP_DISTANCE0)
 #else
@@ -94,6 +95,7 @@ void main() {
     vec4 color = draw.color;
     if ((draw.flags & kVertexColor) != 0u)
         color *= aColor;
+    vAlbedo = color.rgb;
     // Direct3D 7's fixed function takes normals through the inverse
     // transpose of the world matrix and, with D3DRENDERSTATE_NORMALIZENORMALS
     // off (MM2 never sets it), does not renormalise them: a scaled instance

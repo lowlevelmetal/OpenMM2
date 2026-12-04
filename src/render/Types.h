@@ -341,6 +341,11 @@ inline constexpr std::uint32_t NoCast = 1u << 20;
 // texture in city/materials.csv), which the OpenMM2 water
 // (FrameConstants::water) shades with waves and reflections.
 inline constexpr std::uint32_t Water = 1u << 19;
+// Set by callers: the colour times the vertex colour is the surface's own
+// colour, not baked light (GibRenderer's blood and pieces): the OpenMM2
+// night lights light it, unlit by the frame's lights and never undarkened
+// (MM2 halves only textures at night).
+inline constexpr std::uint32_t VertexAlbedo = 1u << 21;
 } // namespace DrawFlag
 
 struct DrawConstants {

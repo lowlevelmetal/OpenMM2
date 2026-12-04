@@ -46,6 +46,7 @@ const uint kGrass = 65536u;
 const uint kFlatNormals = 131072u;
 const uint kNightLit = 262144u;
 const uint kWater = 524288u;
+const uint kVertexAlbedo = 2097152u;
 
 TEXTURE0 uTexture0;
 TEXTURE1 uTexture1;
@@ -57,6 +58,7 @@ IN(2) vec2 vUv1;
 IN(3) float vFog;
 IN(4) vec3 vWorldNormal;
 IN(5) vec3 vWorldPos;
+IN(7) vec3 vAlbedo; // kVertexAlbedo (mesh.vert)
 #ifndef MM2_OPENGL
 IN(6) float vClip; // OpenMM2 grass shells: < 0 past the layer's reach (mesh.vert)
 #endif
@@ -1188,8 +1190,10 @@ void main() {
     if (solid && frame.lightInfo.x > 0.5) {
         // The texture's own colour: at night MM2 halves all but the night
         // variants (FrameConstants::nightAlbedo in shadowCascadeInfo[1].w).
-        float undarken = (draw.flags & kNightLit) != 0u ? 1.0 : max(frame.shadowCascadeInfo[1].w, 1.0);
-        vec3 albedo = tex0.rgb * draw.color.rgb * undarken;
+        // With kVertexAlbedo the vertex colour is the surface's too (gibs).
+        bool own = (draw.flags & kVertexAlbedo) != 0u;
+        float undarken = own || (draw.flags & kNightLit) != 0u ? 1.0 : max(frame.shadowCascadeInfo[1].w, 1.0);
+        vec3 albedo = tex0.rgb * (own ? vAlbedo : draw.color.rgb) * undarken;
         sceneLit = albedo * sceneLights(lightingNormal(pixel, n));
         c.rgb += sceneLit;
     }
