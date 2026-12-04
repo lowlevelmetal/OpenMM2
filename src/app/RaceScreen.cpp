@@ -1432,6 +1432,8 @@ public:
     // probe pass.
     render::TextureHandle drawReflectionProbe(Context& ctx, const std::optional<SunShadows>& sun) {
         game::VehicleRenderer::setReflectionProbe({}); // none while the probe draws
+        // The device keeps the views across races: they are kept only from the last frame (m_probeValid).
+        const bool probeValid = std::exchange(m_probeValid, false);
         const IniFile& tweaks = drawnTweaks(ctx.settings.ini, ctx.originalLook);
         int setting = tweakValue(tweaks, "LiveReflections");
         // Ray traced: no probe; the car traces its reflections (High where
@@ -1445,12 +1447,15 @@ public:
             return {};
         const std::uint32_t size = setting == 2 ? 512u : 256u;
         render::Device& dev = ctx.device();
-        if (!dev.beginProbePass(3 * size, 2 * size, true))
+        // From the middle of the body, a little above the floor pan.
+        const Vec3 center = m_drawPose.body.m3 + m_drawPose.body.m1 * 0.6f;
+        // Not across a jump of more than a few metres (a restart, a reset to the road; 10 m: at 300 km/h and
+        // 20 fps the car moves 4 m a frame).
+        const bool keep = probeValid && center.dist2(m_probeAt) < 10.0f * 10.0f;
+        if (!dev.beginProbePass(3 * size, 2 * size, keep))
             return {};
         const bool kept = dev.probeKept();
         const std::uint32_t frameNo = m_probeFrame++;
-        // From the middle of the body, a little above the floor pan.
-        const Vec3 center = m_drawPose.body.m3 + m_drawPose.body.m1 * 0.6f;
         render::FrameConstants frame = m_env.frame;
         if (sun)
             applySunShadows(frame, *sun);
@@ -1494,6 +1499,8 @@ public:
         dev.setScissor(nullptr);
         m_detail.grassDistance = grass;
         dev.endProbePass();
+        m_probeValid = true;
+        m_probeAt = center;
         return dev.probeTexture();
     }
 
@@ -3246,6 +3253,7 @@ private:
                 }
                 m_copVoiceDelay = kNoCopVoice; // aiAudioManager::LoadCopVoice: no police line queued
                 m_musicFinished = m_musicResults = false;
+                m_probeValid = false; // OpenMM2 live reflections: all the probe's views drawn anew
                 m_drawnPhys.clear(); // OpenMM2: drawn where everything now is
                 m_drawnAi.clear();
                 m_cams.reset(cameraTarget());
@@ -5062,6 +5070,7 @@ private:
         if (envKey != m_rayEnvKey) {
             m_rayEnvKey = envKey;
             m_rayStaticsValid = false;
+            m_probeValid = false; // and the reflection probe's kept views (OpenMM2 live reflections)
         }
     }
 
@@ -9598,6 +9607,10 @@ private:
     static constexpr float kLampReach = 140.0f;
     render::TextureHandle m_probe; // OpenMM2 live reflections this frame (drawReflectionProbe)
     std::uint32_t m_probeFrame = 0; // which of its views are due (drawReflectionProbe)
+    // Whether the probe's views were drawn last frame, in this race, at the time and weather it has now, and
+    // where from (drawReflectionProbe keeps them only then).
+    bool m_probeValid = false;
+    Vec3 m_probeAt;
     std::optional<game::Profile> m_profile; // the driver, for the view settings and rewards
     std::string m_chatText;                  // PUChat's text field
     std::unique_ptr<game::session::CopsAndRobbers> m_cr; // mmMultiCR's rules
