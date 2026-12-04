@@ -61,9 +61,9 @@ public:
     // AudCreatureContainer::PlayImpactReaction for pedestrian `id` (MM2's
     // pedestrians never call it).
     void impact(int id, float force);
-    // OpenMM2 extra (the PED GIBS option): pedestrian `id` is gone: its voice
-    // stops in mid-scream (also one still sounding after its slot went, if
-    // no other pedestrian has had that voice since) and its slot goes.
+    // OpenMM2 extra (the PED GIBS option): pedestrian `id` is gone: the lines
+    // it started stop in mid-scream (also one still sounding after its slot
+    // went) and its slot goes; other pedestrians' lines go on.
     void silence(int id);
     void stop();
 

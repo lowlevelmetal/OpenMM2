@@ -158,9 +158,14 @@ public:
     bool empty() const;
 
     // A pedestrian (its type and clothing variant, its posed skeleton in the
-    // world) hit by a car at `velocity` bursts.
-    void explode(const asset::PedType& type, int variant, std::span<const Mat34> bones, const Vec3& velocity);
-    // Runs the 60 Hz updates due; `cars` kick the pieces they drive into.
+    // world) hit by a car at `velocity` bursts. `hitter`: a point inside what
+    // hit it (the car's box), so that what is on the car's side of a wall
+    // the pedestrian is diving through stays there.
+    void explode(const asset::PedType& type, int variant, std::span<const Mat34> bones, const Vec3& velocity,
+                 std::optional<Vec3> hitter = std::nullopt);
+    // Runs the 60 Hz updates due; `cars` kick the pieces they drive into,
+    // each update with the car where it stands at that update's end (between
+    // GibCar::from and frame).
     void update(float dt, std::span<const GibCar> cars);
 
     const std::vector<Gib>& gibs() const { return m_gibs; }
@@ -185,6 +190,7 @@ public:
 private:
     void step(float dt, std::span<const GibCar> cars);
     void stepGib(Gib& gib, float dt, std::span<const GibCar> cars);
+    void fly(Gib& gib, float dt);
     bool kick(Gib& gib, const GibCar& car);
     // The piece added, until the next one is (null: refused).
     Gib* addGib(std::shared_ptr<const GibMesh> mesh, const Vec3& position, const Vec3& velocity, float bounce,
@@ -206,6 +212,7 @@ private:
     std::vector<std::shared_ptr<const GibMesh>> m_meat;
     std::shared_ptr<const GibMesh> m_bone, m_eye;
     FixedTicker m_ticker;
+    std::vector<GibCar> m_stepCars; // update(): the cars at one update's end
     Rand m_rand;
 };
 

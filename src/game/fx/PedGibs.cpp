@@ -487,7 +487,7 @@ void PedGibs::addPool(const Vec3& position, float radius) {
 }
 
 void PedGibs::explode(const asset::PedType& type, int variant, std::span<const Mat34> bones,
-                      const Vec3& velocity) {
+                      const Vec3& velocity, std::optional<Vec3> hitter) {
     if (bones.empty() || !finite(velocity))
         return;
     Vec3 middle;
@@ -523,7 +523,14 @@ void PedGibs::explode(const asset::PedType& type, int variant, std::span<const M
     float lowest = middle.y;
     for (const Mat34& b : bones)
         lowest = std::min(lowest, b.m3.y);
-    const Vec3 inside{middle.x, std::max(middle.y, lowest + 0.4f), middle.z};
+    Vec3 inside{middle.x, std::max(middle.y, lowest + 0.4f), middle.z};
+    // One diving through a wall (a facade's bound) is burst from the car's
+    // side of it.
+    if (hitter && finite(*hitter)) {
+        Vec3 point, normal;
+        if (probe(*hitter, inside, point, normal) && std::abs(normal.y) < 0.5f)
+            inside = point + normal * 0.05f;
+    }
     auto above = [&](const Vec3& at, float lift) {
         Vec3 point, normal;
         return probe(inside, at, point, normal) ? point + normal * lift : at;
@@ -648,11 +655,16 @@ bool PedGibs::kick(Gib& gib, const GibCar& car) {
 void PedGibs::stepGib(Gib& gib, float dt, std::span<const GibCar> cars) {
     gib.previous = gib.transform;
     gib.age += dt;
+    if (!gib.resting)
+        fly(gib, dt);
+    // Then the cars, where they stand at the end of this update, so that one
+    // the car has just passed is not drawn inside it.
     if (gib.age > kKickGrace)
         for (const GibCar& car : cars)
             kick(gib, car);
-    if (gib.resting)
-        return;
+}
+
+void PedGibs::fly(Gib& gib, float dt) {
     gib.velocity.y -= kGravity * dt;
     const float w = gib.spin.mag();
     if (w > 1.0e-3f)
@@ -749,8 +761,13 @@ void PedGibs::update(float dt, std::span<const GibCar> cars) {
         m_ticker.reset();
         return;
     }
-    for (int n = m_ticker.advance(dt); n > 0; --n)
-        step(FixedTicker::kStep, cars);
+    const int n = m_ticker.advance(dt);
+    for (int i = 1; i <= n; ++i) {
+        m_stepCars.assign(cars.begin(), cars.end());
+        for (GibCar& car : m_stepCars)
+            car.frame = blendTransform(car.from, car.frame, static_cast<float>(i) / static_cast<float>(n));
+        step(FixedTicker::kStep, m_stepCars);
+    }
 }
 
 Mat34 PedGibs::drawn(const Gib& gib) const {

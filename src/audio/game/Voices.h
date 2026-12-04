@@ -181,15 +181,8 @@ public:
     };
 
     void load(Mixer& mixer, SoundBank& bank, CreatureVoiceDef def);
-    void setOwner(Owner* owner) {
-        m_owner = owner;
-        if (owner)
-            m_lastOwner = owner;
-    }
+    void setOwner(Owner* owner) { m_owner = owner; }
     Owner* owner() const { return m_owner; }
-    // OpenMM2 (PedestrianAudio::silence): the last owner it had, kept when
-    // the owner lets it go (its lines may still be sounding). Only compared.
-    const Owner* lastOwner() const { return m_lastOwner; }
     // AudCreature::Update(speed): AudCreatureContainer::UpdateStatics updates
     // every creature every frame with the player's speed. Each block counts
     // the time the speed spends in and out of its range; a queued near-miss
@@ -209,6 +202,10 @@ public:
     void unassign();
     // OpenMM2's teardown: unassign() and every line stops.
     void stop();
+    // OpenMM2 (PedestrianAudio::silence): the lines `speaker` started stop,
+    // whoever has the voice now (a line plays out after its owner lets the
+    // voice go). The others go on.
+    void stopLinesOf(const Owner* speaker);
     // IsPlaying: the chosen line of a block, or the impact line, is playing.
     bool speaking() const;
     // EchoOn / EchoOff / UpdateEcho: every line's echo.
@@ -224,6 +221,7 @@ private:
     struct Avoid {
         VoiceSpeedTrigger def;
         std::vector<SoundSlot> slots;
+        std::vector<const Owner*> speakers; // OpenMM2: who started each line (stopLinesOf)
         float timeIn = 0, timeOut = 0;
         bool queued = false;
         float queueTime = 0;
@@ -237,11 +235,11 @@ private:
     CreatureVoiceDef m_def;
     std::vector<Avoid> m_avoids;
     std::vector<SoundSlot> m_impactSlots;
+    std::vector<const Owner*> m_impactSpeakers; // OpenMM2: who started each line
     bool m_impactQueued = false;
     float m_impactTime = 0;
     std::size_t m_impactLine = 0;
     Owner* m_owner = nullptr;
-    const Owner* m_lastOwner = nullptr;
     // AudCreatureAvoid / AudCreatureImpact start at attenuation 1, pan 0.
     float m_attenuation = 1.0f, m_pan = 0.0f, m_distance2 = 0.0f;
 };

@@ -618,12 +618,14 @@ void CreatureVoice::load(Mixer& mixer, SoundBank& bank, CreatureVoiceDef def) {
         Avoid a;
         a.def = t;
         a.slots.resize(t.lines.size());
+        a.speakers.assign(t.lines.size(), nullptr);
         for (std::size_t i = 0; i < t.lines.size(); ++i)
             a.slots[i].load(mixer, bank, t.lines[i].wave, Bus::Effects);
         m_avoids.push_back(std::move(a));
     }
     m_impactSlots.clear();
     m_impactSlots.resize(m_def.impactLines.size());
+    m_impactSpeakers.assign(m_def.impactLines.size(), nullptr);
     for (std::size_t i = 0; i < m_def.impactLines.size(); ++i)
         m_impactSlots[i].load(mixer, bank, m_def.impactLines[i].wave, Bus::Effects);
     m_impactQueued = false;
@@ -684,6 +686,7 @@ void CreatureVoice::playAvoid(Avoid& a) {
     slot.setVolume(m_attenuation * a.def.lines[a.line].volume);
     slot.setPan(m_pan);
     slot.playOnce();
+    a.speakers[a.line] = m_owner;
     a.queued = false;
 }
 
@@ -695,6 +698,7 @@ void CreatureVoice::playImpact() {
     slot.setVolume(m_attenuation * m_def.impactLines[m_impactLine].volume);
     slot.setPan(m_pan);
     slot.playOnce();
+    m_impactSpeakers[m_impactLine] = m_owner;
     g_lastImpactLine = static_cast<int>(m_impactLine);
     m_impactQueued = false;
     g_impactClock = 0.0f;
@@ -758,11 +762,29 @@ void CreatureVoice::unassign() {
 
 void CreatureVoice::stop() {
     unassign();
-    for (auto& a : m_avoids)
+    for (auto& a : m_avoids) {
         for (auto& s : a.slots)
             s.stop();
+        std::ranges::fill(a.speakers, nullptr);
+    }
     for (auto& s : m_impactSlots)
         s.stop();
+    std::ranges::fill(m_impactSpeakers, nullptr);
+}
+
+void CreatureVoice::stopLinesOf(const Owner* speaker) {
+    if (!speaker)
+        return;
+    auto stopIn = [speaker](std::vector<SoundSlot>& slots, std::vector<const Owner*>& speakers) {
+        for (std::size_t i = 0; i < slots.size() && i < speakers.size(); ++i)
+            if (speakers[i] == speaker) {
+                slots[i].stop();
+                speakers[i] = nullptr;
+            }
+    };
+    for (auto& a : m_avoids)
+        stopIn(a.slots, a.speakers);
+    stopIn(m_impactSlots, m_impactSpeakers);
 }
 
 bool CreatureVoice::speaking() const {

@@ -556,6 +556,41 @@ TEST(AudioParityWorld, PedestrianVoicesFollowMm2) {
     EXPECT_EQ(mixer.activeVoices(), 0);
     thief.releaseSlot();
     pair.stop();
+    mixer.stopAll();
+
+    // Two women share a voice file: a nearer one takes the slot, and the
+    // voice, while the farther one's line plays on. Each one's silence stops
+    // her own line only.
+    for (const bool hitFar : {true, false}) {
+        Object3DManager single(1);
+        PedestrianAudio share;
+        share.load(data.vfs, bank, mixer, &single);
+        PedestrianSoundInput farOne{7, "pedmodel_woman", {20, 0, 0}, false};
+        PedestrianSoundInput nearOne{8, "pedmodel_woman", {3, 0, 0}, false};
+        ASSERT_TRUE(screamIn(share, farOne));
+        // The nearer one dodges: the slot is hers, without a line of her own.
+        nearOne.avoiding = true;
+        {
+            FixedSeedSource none(1000);
+            share.update({&nearOne, 1}, listener, 20.0f, 0.02f);
+        }
+        nearOne.avoiding = false;
+        ASSERT_TRUE(share.audible(8));
+        ASSERT_FALSE(share.audible(7));
+        ASSERT_EQ(mixer.activeVoices(), 1); // the farther one's line
+        if (hitFar) {
+            share.silence(8); // not hers
+            EXPECT_EQ(mixer.activeVoices(), 1);
+            share.silence(7);
+            EXPECT_EQ(mixer.activeVoices(), 0);
+        } else {
+            share.silence(8);
+            EXPECT_EQ(mixer.activeVoices(), 1);
+            EXPECT_FALSE(share.audible(8));
+        }
+        share.stop();
+        mixer.stopAll();
+    }
     peds.stop();
 }
 

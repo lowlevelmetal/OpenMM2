@@ -539,6 +539,78 @@ TEST(PedGibs, PiecesDoNotLingerInTheCar) {
     }
 }
 
+// A car sliding sideways at a low frame rate: pieces trailing it are tested
+// where the car stands after each update, not where it ends the frame.
+TEST(PedGibs, PiecesDoNotLingerInASlidingCarAtLowFrameRates) {
+    for (const float fps : {20.0f, 30.0f}) {
+        PedGibs gibs;
+        gibs.setProbe(flatGround);
+        const float speed = 35.0f, dt = 1.0f / fps;
+        const Vec3 v{speed, 0, 0};
+        // The car's left side (x -1 in its frame) just past the pedestrian.
+        float x = 0.8f;
+        gibs.explode(figure(), 0, standing({0, 0, 0}), v);
+        std::vector<int> run(gibs.gibs().size());
+        int longest = 0;
+        for (int i = 0; i < static_cast<int>(fps); ++i, x += speed * dt) {
+            GibCar car = carAt({x - speed * dt, 0, 0}, {x, 0, 0}, v);
+            gibs.update(dt, {&car, 1});
+            ASSERT_EQ(gibs.gibs().size(), run.size());
+            for (std::size_t k = 0; k < run.size(); ++k) {
+                const Vec3 at = car.frame.untransform(gibs.gibs()[k].transform.m3);
+                const bool inside = at.x > car.box.min.x && at.x < car.box.max.x && at.y > car.box.min.y &&
+                                    at.y < car.box.max.y && at.z > car.box.min.z && at.z < car.box.max.z;
+                run[k] = inside ? run[k] + 1 : 0;
+                longest = std::max(longest, run[k]);
+            }
+        }
+        EXPECT_LE(longest, 1) << fps << " fps";
+    }
+}
+
+// A pedestrian diving through a wall (a facade's bound) bursts on the car's
+// side of it.
+TEST(PedGibs, OneDivingThroughAWallBurstsOnTheCarsSide) {
+    // Two-sided, as the city's probe geometry: a wall at x = 0 over a road.
+    const auto city = [](const Vec3& from, const Vec3& to, Vec3& point, Vec3& normal) {
+        float best = 2.0f;
+        if ((from.x < 0.0f) != (to.x < 0.0f) && from.x != to.x) {
+            best = from.x / (from.x - to.x);
+            point = lerp(from, to, best);
+            point.x = 0.0f;
+            normal = {-1, 0, 0};
+        }
+        if ((from.y < 0.0f) != (to.y < 0.0f) && from.y != to.y) {
+            const float t = from.y / (from.y - to.y);
+            if (t < best) {
+                best = t;
+                point = lerp(from, to, t);
+                point.y = 0.0f;
+                normal = {0, 1, 0};
+            }
+        }
+        return best <= 1.0f;
+    };
+    PedGibs gibs;
+    gibs.setProbe(city);
+    // Most of the body already through it, the car on the near side.
+    std::vector<Mat34> bones;
+    for (int i = 0; i < 19; ++i)
+        bones.push_back(Mat34::translation(
+            {0.06f * static_cast<float>(i % 7) - 0.12f, 0.1f * static_cast<float>(i) * 0.9f, 0.0f}));
+    gibs.explode(figure(), 0, bones, {6, 0, 0}, Vec3{-1.6f, 0.8f, 0.0f});
+    ASSERT_FALSE(gibs.gibs().empty());
+    for (const auto& g : gibs.gibs())
+        EXPECT_LT(g.transform.m3.x, 0.0f);
+    for (const auto& d : gibs.drops())
+        EXPECT_LT(d.position.x, 0.0f);
+    // Without the car's side the body's middle decides, as before.
+    PedGibs alone;
+    alone.setProbe(city);
+    alone.explode(figure(), 0, bones, {6, 0, 0});
+    EXPECT_TRUE(std::ranges::any_of(alone.gibs(), [](const auto& g) { return g.transform.m3.x > 0.0f; }));
+}
+
 // One lying on the road, its bones a little under it (or on a slope): every
 // piece starts above the road, and none falls through it.
 TEST(PedGibs, PiecesBornUnderTheRoadComeUpOnIt) {

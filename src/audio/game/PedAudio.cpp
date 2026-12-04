@@ -112,16 +112,16 @@ public:
         if (hasSlot())
             lose();
     }
-    // Its voice, and any of its file's voices it had last and that nobody
-    // has now: a line still sounding after the slot went to a nearer or
-    // louder sound (MM2 lets it end).
+    // The lines it started, on whichever of its file's voices they sound
+    // (one plays out after the slot went to a nearer or louder sound, as in
+    // MM2), and those it queued; another pedestrian's line on its voice goes
+    // on.
     void silence() {
+        if (m_creature)
+            m_creature->unassign();
         if (m_set >= 0 && static_cast<std::size_t>(m_set) < m_audio.m_sets.size())
             for (CreatureVoice& voice : m_audio.m_sets[static_cast<std::size_t>(m_set)].perSlot)
-                if (voice.owner() == this || (!voice.owner() && voice.lastOwner() == this))
-                    voice.stop();
-        if (m_creature)
-            m_creature->stop();
+                voice.stopLinesOf(this);
         stop();
     }
     bool holdsSlot() const { return hasSlot(); }

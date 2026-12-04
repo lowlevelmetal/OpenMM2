@@ -3992,7 +3992,7 @@ private:
                     bone = bone * ped.transform;
                 if (!game::fx::hitsPedestrian(car, m_gibBones))
                     continue;
-                m_gibs->explode(*type, ped.variant, m_gibBones, car.velocity);
+                m_gibs->explode(*type, ped.variant, m_gibBones, car.velocity, car.frame.transform(car.box.center()));
                 if (m_splats)
                     m_splats->play(ped.transform.m3 + Vec3{0, 1, 0}, car.velocity.mag() / 25.0f);
                 hit.push_back(ped.id);

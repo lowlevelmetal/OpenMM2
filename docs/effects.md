@@ -224,8 +224,9 @@ tests in `tests/game/test_ped_gibs.cpp`.
   run and dive as ever), so many still get away.
 * **Off the streets**: `ai::Pedestrians::remove` puts the pedestrian back at
   the head of the pool, as `aiMap::ClearPeds` does, so it is placed again on
-  the next road populated. Its scream is cut off (`PedestrianAudio::silence`),
-  also one still sounding after a louder sound took its slot.
+  the next road populated. Its scream is cut off (`PedestrianAudio::silence`:
+  the lines it started, also one still sounding after a louder sound took
+  its slot; another pedestrian's line on the same voice goes on).
   The car, the rules and the network feel nothing of it. In a network game
   each machine has its own pedestrians (as in MM2) and bursts its own. With
   the option off nothing differs; with it on, a pedestrian that is gone no
