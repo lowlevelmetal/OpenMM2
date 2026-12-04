@@ -10,6 +10,8 @@ namespace mm2::app {
 
 void Context::saveSettings() {
     display.save(settings.ini);
+    if (showFps || settings.ini.get("Display", "ShowFps"))
+        settings.ini.setBool("Display", "ShowFps", showFps);
     if (!settings.save(settingsPath))
         log::warn("settings: cannot write {}", settingsPath.string());
 }

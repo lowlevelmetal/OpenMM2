@@ -76,6 +76,11 @@ struct Context {
     // OpenMM2: F9 in a race shows the original look (no tweaks) until pressed
     // again; not saved (Tweaks.h drawnTweaks).
     bool originalLook = false;
+    // OpenMM2: F10's frame rate counter ([Display] ShowFps, read at start).
+    // Kept out of settings.ini until saveSettings writes it, so an options
+    // page's Cancel, which puts back its copy of the settings, does not undo
+    // F10.
+    bool showFps = false;
     // Automation: this frame is the last (as --frames' last, with its
     // --screenshot); set by OPENMM2_DEBUG_NET_SHOT_MS in a network race.
     bool lastFrameRequested = false;

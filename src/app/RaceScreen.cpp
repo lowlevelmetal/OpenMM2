@@ -8796,11 +8796,9 @@ private:
                 changeDisplay(ctx, [fps](render::DisplaySettings& d) { d.frameCap = fps; });
             }
         }
-        bool showFps = ctx.settings.ini.getBool("Display", "ShowFps", false);
-        if (rowToggle("Frame rate counter", "##fps", showFps, "The frame rate in a corner of the screen. F10 toggles it.")) {
-            ctx.settings.ini.setBool("Display", "ShowFps", showFps);
+        if (rowToggle("Frame rate counter", "##fps", ctx.showFps,
+                      "The frame rate in a corner of the screen. F10 toggles it."))
             ctx.saveSettings();
-        }
 
         sectionHeader("Picture");
         ImGui::TextDisabled("Window %u x %u   3D view %u x %u", out.width, out.height, scene.width, scene.height);

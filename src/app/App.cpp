@@ -24,6 +24,7 @@
 #include <cfloat>
 #include <chrono>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <format>
 #include <string>
@@ -123,6 +124,27 @@ void drawFpsCounter(double fps, double ms) {
     list->AddText(font, size, at, color, text.c_str());
 }
 
+// F12's file: openmm2-<local date>-<local time>.png in `dir` (made if
+// missing), with -2, -3 ... added when that name is taken (several in one
+// second), so no picture is overwritten.
+std::filesystem::path screenshotPath(const std::filesystem::path& dir) {
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char stamp[32] = {};
+    std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &local);
+    auto path = dir / std::format("openmm2-{}.png", stamp);
+    for (int n = 2; std::filesystem::exists(path, ec) && n < 1000; ++n)
+        path = dir / std::format("openmm2-{}-{}.png", stamp, n);
+    return path;
+}
+
 } // namespace
 
 int run(const CommandLine& cl) {
@@ -141,6 +163,7 @@ int run(const CommandLine& cl) {
     ctx.settingsPath = cl.configPath ? str::toPath(*cl.configPath) : Settings::defaultPath();
     ctx.settings.load(ctx.settingsPath);
     ctx.display.load(ctx.settings.ini);
+    ctx.showFps = ctx.settings.ini.getBool("Display", "ShowFps", false);
     applyCommandLine(cl, ctx.display);
 
     std::string error;
@@ -215,7 +238,7 @@ int run(const CommandLine& cl) {
     // activated, cleared when the game is activated again (initially active).
     bool active = true;
     bool audioPaused = false;
-    double fpsTime = 0.0, fpsShown = 0.0, msShown = 0.0;
+    double fpsStart = -1.0, fpsShown = 0.0, msShown = 0.0; // the frame rate counter (F10)
     int fpsFrames = 0;
     while (!ctx.quit) {
         ctx.input.beginFrame();
@@ -239,6 +262,7 @@ int run(const CommandLine& cl) {
             // No tick: the first frame after reactivation measures the whole
             // pause, which the clock holds to MM2's 0.1 s limit.
             platform::waitForEvents(0.25);
+            fpsStart = -1.0;
             continue;
         }
         double dt = clock.tick();
@@ -260,6 +284,7 @@ int run(const CommandLine& cl) {
         }
         if (!begun) {
             platform::sleepPrecise(0.01); // minimised
+            fpsStart = -1.0;
             continue;
         }
         platform::imgui::newFrame();
@@ -272,7 +297,7 @@ int run(const CommandLine& cl) {
         // averaged over half a second. F11 switches between a window and full screen (desktop), unless the
         // race binds it to an action (MM2 refused only F1-F10 as bindings; OpenMM2 refuses F11 and F12 too).
         if (ctx.input.keyPressed(platform::Key::F10)) {
-            ctx.settings.ini.setBool("Display", "ShowFps", !ctx.settings.ini.getBool("Display", "ShowFps", false));
+            ctx.showFps = !ctx.showFps;
             ctx.saveSettings();
         }
         if (ctx.input.keyPressed(platform::Key::F11) && !screen->bindsKey(platform::Key::F11)) {
@@ -285,15 +310,22 @@ int run(const CommandLine& cl) {
             ctx.display = next;
             ctx.saveSettings();
         }
-        fpsTime += dt;
-        ++fpsFrames;
-        if (fpsTime >= 0.5) {
-            fpsShown = fpsFrames / fpsTime;
-            msShown = 1000.0 * fpsTime / fpsFrames;
-            fpsTime = 0.0;
-            fpsFrames = 0;
+        // The counter measures the frames by the clock (dt is held to MM2's 0.1 s at most, and
+        // OPENMM2_DEBUG_FIXED_DT replaces it), from the first frame drawn after a freeze or while minimised.
+        {
+            const double now = clock.elapsed();
+            if (fpsStart < 0.0)
+                fpsStart = now;
+            else
+                ++fpsFrames;
+            if (fpsFrames > 0 && now - fpsStart >= 0.5) {
+                fpsShown = fpsFrames / (now - fpsStart);
+                msShown = 1000.0 * (now - fpsStart) / fpsFrames;
+                fpsStart = now;
+                fpsFrames = 0;
+            }
         }
-        if (fpsShown > 0.0 && ctx.settings.ini.getBool("Display", "ShowFps", false))
+        if (fpsShown > 0.0 && ctx.showFps)
             drawFpsCounter(fpsShown, msShown);
         ImGui::Render();
 
@@ -348,12 +380,7 @@ int run(const CommandLine& cl) {
         ++frame;
 
         if (userShot) {
-            const auto dir = paths::userDataDir() / "screenshots";
-            std::error_code ec;
-            std::filesystem::create_directories(dir, ec);
-            const auto now = std::chrono::system_clock::now();
-            const auto path = dir / std::format("openmm2-{:%Y%m%d-%H%M%S}.png",
-                                                std::chrono::floor<std::chrono::seconds>(now));
+            const auto path = screenshotPath(paths::userDataDir() / "screenshots");
             render::Image image;
             if (dev.readCapture(image) && render::writePng(path, image))
                 log::info("screenshot: {}", str::fromPath(path));
