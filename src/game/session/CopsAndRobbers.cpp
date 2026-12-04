@@ -31,15 +31,23 @@ std::optional<CrLocations> loadCrLocations(const vfs::Vfs& vfs, const std::strin
 
 std::optional<CrLocations> loadCrLocationsIn(const vfs::Vfs& vfs, const std::string& folder) {
     auto bytes = vfs.readAll(folder + "multicopwaypoints.csv");
-    if (!bytes)
+    const bool mm1 = !bytes;
+    if (mm1)
         bytes = vfs.readAll(folder + "copswaypoints.csv"); // MM1's name
     if (!bytes)
         return std::nullopt;
     auto pts = city::parseWaypoints(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
-    // mmMultiCR::LoadCSV needs at least three places.
+    // mmMultiCR::LoadCSV needs at least three places (MM1: one set).
     if (!pts || pts->size() < 3)
         return std::nullopt;
     CrLocations loc;
+    if (mm1) {
+        // MM1's mmMultiCR::LoadCSV / ResetPositions: rows 3i, 3i + 1 and
+        // 3i + 2 are set i's bank, gold and hideout.
+        for (std::size_t i = 0; i + 2 < pts->size(); i += 3)
+            loc.sets.push_back({(*pts)[i].position, (*pts)[i + 1].position, (*pts)[i + 2].position});
+        return loc;
+    }
     for (const auto& p : *pts)
         loc.points.push_back(p.position);
     return loc;
@@ -106,15 +114,30 @@ Vec3 CopsAndRobbers::randomPoint() {
 }
 
 void CopsAndRobbers::newSet() {
-    // mmMultiCR::GetNewSet / GetRandomPoints: gold, then a different bank,
-    // then a hideout different from both.
-    m_set.gold = randomPoint();
-    m_set.bank = randomPoint();
-    for (int i = 0; i < 64 && m_set.bank == m_set.gold; ++i)
+    if (const auto& sets = m_locations.sets; !sets.empty()) {
+        // mmMultiCR::GetNewSet with fixed sets: GetRandomIndex, a random set
+        // other than the current one (the first before any is picked), then
+        // ResetPositions. With a single set the original retries forever;
+        // OpenMM2 keeps that set. MM2's ResetPositions gives the bank the
+        // hideout's height; MM1's, whose data this is, does not.
+        if (sets.size() > 1) {
+            std::size_t i = m_setIndex;
+            while (i == m_setIndex)
+                i = nextRandom(m_rng) % sets.size();
+            m_setIndex = i;
+        }
+        m_set = sets[m_setIndex];
+    } else {
+        // mmMultiCR::GetNewSet / GetRandomPoints: gold, then a different
+        // bank, then a hideout different from both.
+        m_set.gold = randomPoint();
         m_set.bank = randomPoint();
-    m_set.hideout = randomPoint();
-    for (int i = 0; i < 64 && (m_set.hideout == m_set.bank || m_set.hideout == m_set.gold); ++i)
+        for (int i = 0; i < 64 && m_set.bank == m_set.gold; ++i)
+            m_set.bank = randomPoint();
         m_set.hideout = randomPoint();
+        for (int i = 0; i < 64 && (m_set.hideout == m_set.bank || m_set.hideout == m_set.gold); ++i)
+            m_set.hideout = randomPoint();
+    }
     m_goldPos = m_set.gold;
     m_carrier = -1;
     m_goldActive = true;

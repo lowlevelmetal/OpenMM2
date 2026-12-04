@@ -367,11 +367,15 @@ exact levels of detail.
 ## Cops and Robbers
 
 MM1's `race/<city>/copswaypoints.csv` ("Cops and Robbers waypoint set for
-c39", then `x,y,z,...` rows; 19 places in Chicago) is MM2's
-`multicopwaypoints.csv` under another name, the pool the bank, gold and
-hideout are drawn from (`game::session::loadCrLocationsIn` tries both in the
-city's race folder). Verified: a Chicago Cops and Robbers game starts with
-the gold on MM1's places, and two machines play a Chicago cruise together
+c39", then `x,y,z,...` rows; 19 places in Chicago) has MM2's
+`multicopwaypoints.csv` layout but is not a pool: MM1's `mmMultiCR::LoadCSV`
+reads it as fixed sets of three consecutive rows, the bank, the gold and the
+hideout (`ResetPositions`), rows / 3 of them (Chicago's six; the last row is
+left over). Each new set, the first included, is a random set other than the
+current one, which starts as the first (`GetRandomIndex`); MM2's `GetNewSet`
+does the same when it has sets. `game::session::loadCrLocationsIn` reads it
+so when the city's race folder has no `multicopwaypoints.csv` (Open1560's
+game.asm). Verified: two machines play a Chicago cruise together
 (the props' catalogues match, the host's traffic is shared). In network
 games the drawbridges stay up (MM1's rule; see the drawbridges). The host
 settings no longer offer MM1's cities (the joiners would need MM1's data

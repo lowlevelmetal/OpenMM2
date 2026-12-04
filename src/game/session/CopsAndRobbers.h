@@ -22,6 +22,11 @@ namespace mm2::game::session {
 // hideout (robbers; red). Free-For-All puts police cars in team 0.
 enum class CrTeam : std::uint8_t { Robber, Cop, Red, Blue };
 
+// One placement of the three objects.
+struct CrSet {
+    Vec3 bank, gold, hideout;
+};
+
 // race/<city>/multicopwaypoints.csv: a pool of places. Each set (the start,
 // and after every delivery) puts the bank, the gold and the hideout on
 // random, different places of the pool (mmMultiCR::LoadCSV / GetRandomPoints;
@@ -31,17 +36,19 @@ enum class CrTeam : std::uint8_t { Robber, Cop, Red, Blue };
 // city has one.
 struct CrLocations {
     std::vector<Vec3> points;
+    // Fixed sets (GetNewSet takes a random one of them, other than the
+    // current, instead of drawing from the pool when there are any): MM1's
+    // copswaypoints.csv.
+    std::vector<CrSet> sets;
 };
 std::optional<CrLocations> loadCrLocations(const vfs::Vfs& vfs, const std::string& raceDir);
 // The same from a city's race folder (city::raceFolder: "race/<dir>/", or
-// "mm1/race/<dir>/" for an MM1 city). OpenMM2 Enhanced: MM1's cities name
-// the pool copswaypoints.csv (same layout), tried when MM2's name is absent.
+// "mm1/race/<dir>/" for an MM1 city). OpenMM2 (MM1 cities): MM1's
+// race/<city>/copswaypoints.csv, tried when MM2's pool is absent, is read
+// as MM1's mmMultiCR::LoadCSV reads it: fixed sets of three consecutive
+// rows, the bank, the gold and the hideout (ResetPositions; rows / 3 sets,
+// a last incomplete one ignored).
 std::optional<CrLocations> loadCrLocationsIn(const vfs::Vfs& vfs, const std::string& folder);
-
-// One placement of the three objects.
-struct CrSet {
-    Vec3 bank, gold, hideout;
-};
 
 struct CrSettings {
     CopsAndRobbersMode mode = CopsAndRobbersMode::FreeForAll;
@@ -249,6 +256,7 @@ private:
     std::vector<std::pair<int, int>> m_scores;
     std::vector<std::pair<int, float>> m_lockout; // car id, seconds it cannot pick up
     CrSet m_set;
+    std::size_t m_setIndex = 0; // the current fixed set, which GetRandomIndex avoids
     int m_carrier = -1;
     bool m_goldActive = true; // the gold's waypoint (+0x18 clear): not carried, not requested
     Vec3 m_goldPos;

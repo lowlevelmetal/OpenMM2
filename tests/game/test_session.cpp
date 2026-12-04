@@ -865,7 +865,86 @@ TEST(CopsAndRobbers, RetailLocations) {
         auto loc = loadCrLocations(*test::gameData(), c);
         ASSERT_TRUE(loc) << c;
         EXPECT_GE(loc->points.size(), 40u);
+        EXPECT_TRUE(loc->sets.empty()) << c;
     }
+}
+
+#include "vfs/DirectoryFs.h"
+#include "vfs/Mm1Source.h"
+
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <random>
+
+// MM1's copswaypoints.csv (made-up places here): fixed sets of three rows,
+// the bank, the gold and the hideout (mmMultiCR::LoadCSV / ResetPositions),
+// a last incomplete set ignored; each new set is a random other one
+// (GetRandomIndex), the first excluded at the start.
+TEST(CopsAndRobbers, Mm1FixedSets) {
+    const auto dir =
+        std::filesystem::temp_directory_path() / std::format("openmm2_crsets_{}", std::random_device{}());
+    std::filesystem::create_directories(dir / "race" / "testcity");
+    {
+        std::ofstream f(dir / "race" / "testcity" / "copswaypoints.csv", std::ios::binary);
+        f << "x,y,z,heading,radius\n";
+        for (int i = 0; i < 10; ++i)
+            f << std::format("{},0.5,{},0,5\n", 10 * i, -20 * i);
+    }
+    vfs::Vfs v;
+    v.mount(std::make_shared<vfs::DirectoryFs>(dir));
+    const auto loc = loadCrLocationsIn(v, "race/testcity/");
+    std::filesystem::remove_all(dir);
+    ASSERT_TRUE(loc);
+    EXPECT_TRUE(loc->points.empty());
+    ASSERT_EQ(loc->sets.size(), 3u);
+    EXPECT_EQ(loc->sets[1].bank, (Vec3{30, 0.5f, -60}));
+    EXPECT_EQ(loc->sets[1].gold, (Vec3{40, 0.5f, -80}));
+    EXPECT_EQ(loc->sets[1].hideout, (Vec3{50, 0.5f, -100}));
+
+    auto setIndex = [&](const CrSet& s) {
+        for (std::size_t i = 0; i < loc->sets.size(); ++i)
+            if (s.bank == loc->sets[i].bank && s.gold == loc->sets[i].gold &&
+                s.hideout == loc->sets[i].hideout)
+                return static_cast<int>(i);
+        return -1;
+    };
+    CopsAndRobbers cr(CrSettings{}, *loc);
+    cr.addCar(1, CrTeam::Robber);
+    int current = setIndex(cr.set());
+    EXPECT_GT(current, 0);
+    EXPECT_EQ(cr.goldPosition(), cr.set().gold);
+    std::vector<CopsAndRobbers::Car> cars{{1, CrTeam::Robber, cr.set().gold, false, false}};
+    for (int delivery = 0; delivery < 8; ++delivery) {
+        cars[0].position = cr.set().gold;
+        cr.update(3.0f, cars, {});
+        ASSERT_EQ(cr.goldCarrier(), 1);
+        cars[0].position = cr.set().hideout;
+        cr.update(0.1f, cars, {});
+        const int next = setIndex(cr.set());
+        ASSERT_GE(next, 0);
+        EXPECT_NE(next, current);
+        current = next;
+    }
+
+    // A single set is kept (the original would retry forever).
+    CrLocations one;
+    one.sets.push_back(loc->sets[2]);
+    CopsAndRobbers single(CrSettings{}, one);
+    EXPECT_EQ(single.set().hideout, loc->sets[2].hideout);
+}
+
+TEST(CopsAndRobbers, Mm1ChicagoSets) {
+    MM2_REQUIRE_GAME_DATA();
+    const char* mm1 = std::getenv("OPENMM2_MM1_SOURCE");
+    if (!mm1 || !*mm1)
+        GTEST_SKIP() << "set OPENMM2_MM1_SOURCE to a Midtown Madness 1 disc image or CORE.AR";
+    vfs::Vfs v;
+    ASSERT_TRUE(vfs::mountMm1Source(v, str::toPath(mm1)));
+    const auto loc = loadCrLocationsIn(v, "mm1/race/chicago/");
+    ASSERT_TRUE(loc);
+    EXPECT_TRUE(loc->points.empty());
+    EXPECT_GE(loc->sets.size(), 2u);
 }
 
 #include "asset/Image.h"
