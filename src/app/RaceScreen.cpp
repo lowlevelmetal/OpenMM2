@@ -1525,7 +1525,8 @@ public:
         if (gibs && translucent)
             m_gibRenderer->drawStains(*m_gibs, camera, frustum);
         if (m_ai && m_aiRenderer) {
-            m_aiRenderer->setFades(fades, dt); // OpenMM2 fades: the main view
+            // OpenMM2 fades: the main view; the fading cars stand still while the race is paused.
+            m_aiRenderer->setFades(fades, m_paused ? 0.0f : dt);
             m_aiRenderer->draw(*m_ai, camera, frustum, m_result.config.timeOfDay, carLights(), m_detail.objects,
                                [this](int id) { return physicalTrafficCar(id); });
             m_aiRenderer->setFades(false);
@@ -3256,6 +3257,8 @@ private:
                 m_probeValid = false; // OpenMM2 live reflections: all the probe's views drawn anew
                 m_drawnPhys.clear(); // OpenMM2: drawn where everything now is
                 m_drawnAi.clear();
+                if (m_aiRenderer)
+                    m_aiRenderer->resetFades(); // OpenMM2 fades: no tracks or ghosts of the cars before
                 m_cams.reset(cameraTarget());
                 // The race modes' Reset: mmPlayer::SetPreRaceCam again.
                 if (m_result.config.mode != game::GameMode::Cruise && !multiplayer(ctx))

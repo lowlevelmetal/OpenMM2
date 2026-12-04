@@ -62,14 +62,28 @@ public:
     // where the traffic places it and out where it takes it away
     // (aiMap::AdjustAmbients fills and empties whole roads at once as the
     // player moves on: cars appeared and vanished in view, 200-300 m off),
-    // rather than switching. The simulation is as MM2's.
+    // rather than switching. The simulation is as MM2's. Once a frame; when
+    // they were off the frame before (the option, F9), they start over
+    // (resetFades).
     void setFades(bool on, float dt = 0.0f) {
         m_fades = on;
         if (on) {
+            if (m_fadeOnFrame + 1 != m_frame)
+                resetFades();
+            m_fadeOnFrame = m_frame;
             m_fadeDt = dt;
             m_fadeClock += dt;
             ++m_fadeFrame;
         }
+    }
+    // OpenMM2 fades start over (a restart): no car tracks, ghosts or
+    // pedestrians' fade-ins from before; the cars and pedestrians there now
+    // are there at once.
+    void resetFades() {
+        m_carTracks.clear();
+        m_carGhosts.clear();
+        m_pedBorn.clear();
+        m_fadeClock = 0.0f;
     }
     void draw(const ai::World& world, const Camera& camera, const Frustum& frustum, TimeOfDay time, bool lights,
               const ObjectDetail& detail, const PhysicalCarQuery& physicalCar = {});
@@ -130,7 +144,8 @@ private:
     // taken away.
     float m_fadeDt = 0.0f, m_fadeClock = 0.0f;
     std::uint32_t m_fadeFrame = 0;
-    std::uint32_t m_frame = 0; // beginFrame's count
+    std::uint32_t m_frame = 0;         // beginFrame's count
+    std::uint32_t m_fadeOnFrame = ~0u; // the last m_frame with the fades on
     struct CarTrack {
         int spawns = -1;
         float born = -100.0f;        // m_fadeClock when it was placed
