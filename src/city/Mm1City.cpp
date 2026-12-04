@@ -1,11 +1,13 @@
 #include "city/Mm1City.h"
 
+#include "city/RoomInfo.h"
 #include "core/File.h"
 #include "core/StringUtil.h"
 #include "vfs/Mm1Source.h"
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <format>
 #include <limits>
 
@@ -39,6 +41,43 @@ std::string_view textOf(const std::vector<std::byte>& b) {
 }
 
 } // namespace
+
+int mm1CellRoomFlags(std::string_view city, int cell, int fileFlags) {
+    int f = fileFlags;
+    if (city.empty() || (city[0] != 'c' && city[0] != 'C'))
+        return f;
+    if (cell < 200 || cell == 513 || cell == 646)
+        f |= 0x20;
+    if (f & Mm1RoomFlag::Static)
+        f |= Mm1RoomFlag::NoSkid;
+    if (cell == 36)
+        f |= Mm1RoomFlag::NoSkid;
+    if (f & Mm1RoomFlag::Water)
+        f |= 0x20;
+    if (cell == 5)
+        f |= 0x80;
+    if (cell == 1379 || cell == 1352)
+        f |= 0x100;
+    return f;
+}
+
+std::vector<std::uint16_t> mm1LevelRoomFlags(const Mm1City& city) {
+    std::vector<std::uint16_t> out(static_cast<std::size_t>(std::max(city.maxCells, 0)), 0);
+    for (const auto& cell : city.cells) {
+        if (cell.index <= 0 || static_cast<std::size_t>(cell.index) >= out.size())
+            continue;
+        const int f = mm1CellRoomFlags(city.name, cell.index, cell.roomFlags);
+        std::uint16_t level = 0;
+        if (f & Mm1RoomFlag::Covered)
+            level |= LevelRoomFlag::Subterranean | LevelRoomFlag::Covered;
+        if (f & Mm1RoomFlag::Water)
+            level |= LevelRoomFlag::WaterOfDeath;
+        if (f & Mm1RoomFlag::NoSkid)
+            level |= LevelRoomFlag::Bridge;
+        out[static_cast<std::size_t>(cell.index)] = level;
+    }
+    return out;
+}
 
 std::optional<std::vector<Mm1Cell>> parseMm1Cells(std::string_view text, int* maxCells, std::string* error) {
     std::vector<std::string_view> lines;
@@ -401,19 +440,28 @@ std::optional<Mm1City> loadMm1City(const vfs::Vfs& vfs, std::string_view name, s
     if (auto b = vfs.readAll(base + ".gizmo"))
         c.bridges = parseMm1Gizmo(textOf(*b));
     if (auto b = vfs.readAll(base + ".ext")) {
-        const auto parts = str::split(textOf(*b), ' ');
+        // Four numbers separated by white space.
         std::array<float, 4> e{};
         int n = 0;
-        for (const auto& part : parts) {
-            if (n == 4)
+        std::string_view rest = textOf(*b);
+        while (n < 4 && !rest.empty()) {
+            const auto start = rest.find_first_not_of(" \t\r\n");
+            if (start == std::string_view::npos)
                 break;
-            if (auto v = str::parseDouble(part))
-                e[static_cast<std::size_t>(n++)] = static_cast<float>(*v);
+            rest.remove_prefix(start);
+            const auto end = std::min(rest.find_first_of(" \t\r\n"), rest.size());
+            const auto v = str::parseDouble(rest.substr(0, end));
+            rest.remove_prefix(end);
+            if (!v || !std::isfinite(*v) || std::fabs(*v) > 1.0e6)
+                break;
+            e[static_cast<std::size_t>(n++)] = static_cast<float>(*v);
         }
         if (n == 4)
             c.extent = e;
         else
             c.warnings.push_back(base + ".ext: expected four numbers");
+    } else {
+        c.warnings.push_back(base + ".ext: missing");
     }
     return c;
 }

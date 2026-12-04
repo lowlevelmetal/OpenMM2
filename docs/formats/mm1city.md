@@ -17,7 +17,7 @@ ground and landmarks are prebuilt meshes per cell, and the buildings are
 |---|---|---|
 | `city/<city>.cells` | `asRenderWeb::LoadCells` | text: cell count, max id, then `id,cullFlags[,roomFlags,tagCount,tags...]` |
 | `city/<city>.ptl` | `asRenderWeb::LoadPortals` | portals between cells (`PtlPortal`, 0x24 bytes) |
-| `city/<city>.ext` | | text: x min, z min, x max, z max of the city (Chicago: −1428 −1480 1301 1420) |
+| `city/<city>.ext` | | text: x min, z min, x max, z max of the city (Chicago: −1428 −1480 1301 1420), separated by white space; the city's bounds and the HUD map's scale (`Mm1City::extent`) |
 | `city/<city>.bng` | `mmCullCity::LoadBangers` | props and other placed objects; see below |
 | `city/<city>.fcd` | `mmCullCity::LoadFacades` | facades and buildings; see below |
 | `city/<city>.gizmo` | | text: drawbridges (`DrawBridgeN` blocks of `mesh,flag,x0,y0,z0,x1,y1,z1`) |
@@ -202,6 +202,38 @@ Where the footprints find no cell (such a filled hole), the room is the
 cell of the ground under the position, so a car there keeps simulating.
 All of this is inferred; whether MM1's own collision covers these spots
 is unknown.
+
+### Room flags
+
+A cell's `roomFlags` (the third `.cells` column) are what
+`mmCullCity::GetRoomFlags` answers. `mmCellRenderer::Init` adds to them in
+Chicago (`mmGame::Init`'s `CHICAGO`: a map name starting with `c`): 0x20 for
+cells below 200 and cells 513 and 646, 0x40 for 0x10 rooms and cell 36, 0x20
+for 0x4 rooms, 0x80 for cell 5, 0x100 for cells 1352 and 1379
+(`city::mm1CellRoomFlags`). What MM1 does with them (game.asm, Open1560's
+`cullcity.h` notes):
+
+| Bits | MM1 | Chicago's cells |
+|---|---|---|
+| 0x1, 0x2 | `GetRoomFlags & 3`: covered. `mmPlayer::Update` plays the echo, `mmWheel::Update` leaves the weather's friction out, `ToggleCam`/`ToggleDash`, `aiMap::DetermineOppMapComponent` | 41 (tunnels, Lower Wacker) |
+| 0x4 | water: `mmMultiCR::DropGold` drops no gold there, `mmPhysicsMGR::ClosestNeighboringCullRoom` | 81-90 (the river), 91-95 (the lake) |
+| 0x10 | `mmBangerActive`: props there are never woken | 18 (among them the drawbridges', 685-699) |
+| 0x40 | `mmWheel` lays no skid tracks (`skid.cpp`) | the 0x10 cells and cell 36 |
+
+OpenMM2's systems read MM2's lvlRoomInfo flags (`city::LevelRoomFlag`), so
+`city::mm1LevelRoomFlags` translates them into `CityData::levelRoomFlags`,
+indexed by cell (inferred: the mapping is OpenMM2's): 0x1/0x2 →
+Subterranean | Covered (as MM2's cityLevel::Load gives a subterranean room:
+the tunnel echo and the MM1 ambience ducking, no rain, the camera, the
+respawn rules), 0x4 → Water of Death (police give up a chase there, Cops and
+Robbers drops no gold there), 0x40 → Bridge (no skid tracks). RaceScreen
+finds the room of a point as the collision does (`Mm1Level::findRoom`).
+
+A car in a water cell is in MM2's water of death at the height of the cell's
+water plane (`Mm1Level::waterLevel`: the top of the bound's upward water
+polygons, Chicago's river 5 m down and the lake at 0): it floats, then
+"Sleep with the fishes!" and a reset after 5 s. Inferred: MM1's own
+handling of a car in the water is not ported.
 
 Drawbridges (`city/<city>.gizmo`, `mmBridgeMgr::Init` and
 `mmBridgeSet::ReadEntry`): blocks named on a line of their own and closed

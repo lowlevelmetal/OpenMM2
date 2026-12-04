@@ -107,6 +107,28 @@ struct Mm1BridgeTuning {
 // file leaves out keep `defaults`' values; "1.#INF" reads as infinity.
 Mm1BridgeTuning parseMm1BridgeTuning(std::string_view text, const Mm1BridgeTuning& defaults = {});
 
+// MM1's room flags (Mm1Cell::roomFlags, mmCullCity::GetRoomFlags), named
+// after what MM1 does with them (Open1560 cullcity.h's ROOM_FLAG_* notes).
+namespace Mm1RoomFlag {
+// Either of the two low bits: a covered room (a tunnel, Lower Wacker).
+// mmPlayer::Update plays the echo there and mmWheel::Update leaves the
+// weather's friction out (GetRoomFlags & 3).
+inline constexpr int Covered = 0x3;
+// Water: mmMultiCR::DropGold drops no gold there; implies 0x20.
+inline constexpr int Water = 0x4;
+// mmBangerActive: props in the room are never woken; implies NoSkid.
+inline constexpr int Static = 0x10;
+// mmWheel lays no skid tracks there (skid.cpp).
+inline constexpr int NoSkid = 0x40;
+} // namespace Mm1RoomFlag
+
+// mmCellRenderer::Init: a cell's room flags as MM1 keeps them, the .cells
+// value plus, in Chicago (mmGame::Init's CHICAGO: a map name starting with
+// 'c'), 0x20 for cells below 200 and cells 513 and 646, NoSkid for Static
+// rooms and cell 36, 0x20 for Water rooms, 0x80 for cell 5 and 0x100 for
+// cells 1352 and 1379. After Open1560 (GPL-3.0), game.asm.
+int mm1CellRoomFlags(std::string_view city, int cell, int fileFlags);
+
 // asRenderWeb::LoadCells: "<count>\n<max id>\n" then
 // "id,cullFlags[,roomFlags,tagCount,tag...]" per cell.
 std::optional<std::vector<Mm1Cell>> parseMm1Cells(std::string_view text, int* maxCells = nullptr,
@@ -155,6 +177,14 @@ struct Mm1City {
     // the VFS root: "mm1/bms/chicagocity/cull1000_h.bms".
     std::string cellMeshPath(int index, std::string_view group, bool landmarks = true) const;
 };
+
+// The cells' flags (mm1CellRoomFlags) as MM2's lvlRoomInfo flags
+// (city::LevelRoomFlag), indexed by cell (maxCells entries), for the systems
+// that read MM2's: Covered -> Subterranean | Covered (MM2's cityLevel::Load
+// gives a subterranean room both: the tunnel echo, rain, the camera), Water
+// -> WaterOfDeath, NoSkid -> Bridge (the flag MM2's skid tracks avoid).
+// Inferred: MM1 tests its own bits; the mapping is OpenMM2's.
+std::vector<std::uint16_t> mm1LevelRoomFlags(const Mm1City& city);
 
 // Loads city `name` from the MM1 files under vfs::kMm1Prefix. The cells and
 // portals are required; the rest add warnings when missing.

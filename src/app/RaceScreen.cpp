@@ -1915,15 +1915,8 @@ private:
                                                      ctx.game->strings, m_result.config.city, m_result.config.vehicle);
         m_hud->options().metric = ctx.settings.metricUnits;
         m_hud->options().mm1 = m_city->mm1.has_value(); // OpenMM2 Enhanced: MM1's HUD in MM1's cities
-        if (m_city->mm1) {
-            // MM1's map: city/<city>.ext, "x min, z min, x max, z max".
-            std::array<float, 4> extent{};
-            if (auto b = ctx.game->vfs.readAll(std::format("mm1/city/{}.ext", m_city->mm1->name))) {
-                const std::string text(reinterpret_cast<const char*>(b->data()), b->size());
-                std::sscanf(text.c_str(), "%f %f %f %f", &extent[0], &extent[1], &extent[2], &extent[3]);
-            }
-            m_hud->setMm1Map(m_city->mm1->name, extent);
-        }
+        if (m_city->mm1) // MM1's map: city/<city>.ext (Mm1City::extent warns when it is missing or short)
+            m_hud->setMm1Map(m_city->mm1->name, m_city->mm1->extent.value_or(std::array<float, 4>{}));
         m_hud->options().uiScale = ctx.display.uiScale;
         loadViewSettings(ctx);
         // mmSingleBlitz::InitHUD turns the icons on (iconState = 1).
@@ -2158,9 +2151,8 @@ private:
             m_ai->resetAndPopulate(m_player->sim().resetPos());
             seed = m_random.state();
         }
-        const auto pick = m_session->placeRespawnStart(*m_city, seed, [this](const Vec3& p) {
-            return m_cityRenderer ? m_cityRenderer->roomAt(p) : 0;
-        });
+        const auto pick =
+            m_session->placeRespawnStart(*m_city, seed, [this](const Vec3& p) { return levelRoomAt(p); });
         if (m_ai)
             m_ai->reset(); // mmGame::Reset (mmGameManager::Reset)
         if (!pick)
@@ -2272,13 +2264,19 @@ private:
         };
     }
 
+    // The room `p` is in, as CityData::levelRoomFlags counts them: MM2's
+    // PSDL room (the renderer's RoomLocator), or an MM1 city's cell (its
+    // footprints, Mm1Level::findRoom, as its collision and AI use).
+    int levelRoomAt(const Vec3& p) const {
+        if (m_city->mm1)
+            return m_cityLevel ? m_cityLevel->findRoom(p, 0) : 0;
+        return m_cityRenderer ? m_cityRenderer->roomAt(p) : 0;
+    }
 
     // lvlRoomInfo's flags of the room `p` is in (city::LevelRoomFlag), not
     // the PSDL's room flags.
     int levelRoomFlagsAt(const Vec3& p) const {
-        if (!m_cityRenderer)
-            return 0;
-        const int room = m_cityRenderer->roomAt(p);
+        const int room = levelRoomAt(p);
         if (room <= 0 || static_cast<std::size_t>(room) >= m_city->levelRoomFlags.size())
             return 0;
         return m_city->levelRoomFlags[static_cast<std::size_t>(room)];
@@ -2289,21 +2287,18 @@ private:
     // city/<map>.water) and cityLevel::GetWaterLevel, the .water file's
     // level for every room.
     std::optional<float> waterLevelAt(const Vec3& p) const {
-        // OpenMM2 Enhanced: MM1's water is its river (cells 81-90, the water plane 5 m down) and the lake (cells
-        // 91-95, at 0); a car in one is in water of death (MM2's float, then "Sleep with the fishes!" and a reset
-        // after 5 s). The cells are the ones whose meshes hold T_WATER (OPENMM2_DEBUG_WATER_CELLS); inferred.
+        // OpenMM2 (not in MM2): an MM1 city's water rooms are the cells with MM1's water room flag
+        // (city::Mm1RoomFlag::Water: Chicago's river and lake), at the height of the cell's water plane (the
+        // river 5 m down, the lake at 0); a car in one is in water of death (MM2's float, then "Sleep with
+        // the fishes!" and a reset after 5 s). Inferred: MM1's own handling of a car in the water is not
+        // ported.
         if (m_city->mm1) {
-            if (!m_cityLevel)
+            const game::Mm1Level* level = m_cityLevel ? m_cityLevel->mm1() : nullptr;
+            const int room = level ? level->findRoom(p, 0) : 0;
+            if (room <= 0 || static_cast<std::size_t>(room) >= m_city->levelRoomFlags.size() ||
+                !(m_city->levelRoomFlags[static_cast<std::size_t>(room)] & city::LevelRoomFlag::WaterOfDeath))
                 return std::nullopt;
-            const int room = m_cityLevel->findRoom(p, 0);
-            static const bool dbg = std::getenv("OPENMM2_DEBUG_WATER") != nullptr;
-            if (dbg && p.y < 1.0f)
-                log::info("water: room {} at ({:.1f},{:.1f},{:.1f})", room, p.x, p.y, p.z);
-            if (room >= 81 && room <= 90)
-                return p.y < -4.0f ? std::optional<float>(-5.0f) : std::nullopt;
-            if (room >= 91 && room <= 95)
-                return std::optional<float>(0.0f);
-            return std::nullopt;
+            return level->waterLevel(room);
         }
         if (!m_city->water || !(levelRoomFlagsAt(p) & city::LevelRoomFlag::WaterOfDeath))
             return std::nullopt;
@@ -3604,8 +3599,7 @@ private:
         // number a pick, since the counter is each machine's own.
         st.randomIntersection = [this]() -> std::optional<Vec3> {
             const auto pick = game::session::respawnXYZ(
-                *m_city, [this](const Vec3& p) { return m_cityRenderer ? m_cityRenderer->roomAt(p) : 0; }, {},
-                m_crRng, 1);
+                *m_city, [this](const Vec3& p) { return levelRoomAt(p); }, {}, m_crRng, 1);
             if (!pick)
                 return std::nullopt;
             return pick->position - Vec3{0.0f, 2.0f, 0.0f};
@@ -3622,7 +3616,7 @@ private:
                 return hit.position;
             return p;
         };
-        auto roomOf = [this](const Vec3& p) { return m_cityRenderer ? m_cityRenderer->roomAt(p) : 0; };
+        auto roomOf = [this](const Vec3& p) { return levelRoomAt(p); };
         st.sameRoom = [roomOf](const Vec3& gold, const Vec3& car) {
             return roomOf(gold + Vec3{0.0f, 1.5f, 0.0f}) == roomOf(car);
         };

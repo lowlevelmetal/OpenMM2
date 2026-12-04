@@ -387,8 +387,11 @@ std::optional<CityData> loadCity(const vfs::Vfs& v, std::string_view city, std::
     if (auto b = bytesOf("city/materials.csv", false))
         c.textureMaterials = parseTextureMaterials(text(*b));
 
-    // lvlRoomInfo's flags (cityLevel::Load, lvlLevel::LoadInstances).
-    {
+    // lvlRoomInfo's flags (cityLevel::Load, lvlLevel::LoadInstances); an MM1
+    // city's come from its cells, indexed by cell as its rooms are.
+    if (c.mm1) {
+        c.levelRoomFlags = mm1LevelRoomFlags(*c.mm1);
+    } else {
         const auto materials = sdlTextureMaterials(c.psdl, c.textureMaterials, [&](std::string_view name) {
             return sdlMaterialIndex(c.materials, name);
         });

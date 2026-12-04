@@ -25,6 +25,7 @@
 #include "vfs/Vfs.h"
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -53,6 +54,11 @@ public:
 
     int roomCount() const { return static_cast<int>(m_rooms.size()); }
     int polygonCount() const { return m_polygonCount; }
+    // The height of a cell's water plane (the top of its bound's upward
+    // water polygons: Chicago's river 5 m down, the lake at 0), nothing for
+    // a cell without one. OpenMM2: the level a car in the cell's water
+    // floats at (RaceScreen's waterLevelAt; inferred).
+    std::optional<float> waterLevel(int room) const;
 
     // The MM2 material name an MM1 physics material stands for.
     static std::string_view mm2MaterialFor(std::string_view mm1Name);
@@ -115,6 +121,7 @@ private:
     std::vector<std::vector<PolyRef>> m_grid;
 
     std::vector<Room> m_rooms; // by cell index
+    std::vector<std::optional<float>> m_waterLevels; // by cell index (waterLevel)
     const city::Mm1CellLocator* m_locator = nullptr; // the city's (CityData outlives the level)
     std::vector<std::string> m_soupNames;
     int m_polygonCount = 0;

@@ -100,6 +100,9 @@ public:
     int staticInstances() const { return static_cast<int>(m_instances.size()); }
     int missingBounds() const { return m_missingBounds; }
 
+    // An MM1 city's level (null for MM2's cities).
+    const Mm1Level* mm1() const { return m_mm1.get(); }
+
 private:
     const city::CityData& m_city;
     city::RoomLocator m_locator;

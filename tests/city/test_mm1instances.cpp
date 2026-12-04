@@ -1,15 +1,17 @@
 // MM1 city object lists (.bng, .fcd) and their placement matrices.
 #include "city/CityData.h"
 #include "city/Mm1City.h"
-#include "vfs/DirectoryFs.h"
 #include "city/Mm1Instances.h"
+#include "city/RoomInfo.h"
+#include "vfs/DirectoryFs.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <cstring>
 #include <string_view>
 #include <vector>
 
@@ -255,6 +257,74 @@ TEST(Mm1City, ListsMm1CitiesBesideMm2Ones) {
     EXPECT_EQ(cities[2].mapName, "london");
     EXPECT_FALSE(cities[2].mm1);
     EXPECT_EQ(raceFolder(cities[2]), "race/london/");
+}
+
+TEST(Mm1City, RoomFlagsFollowMmCellRendererInit) {
+    // Chicago (a map name starting with 'c') adds flags by cell; others keep the file's.
+    EXPECT_EQ(mm1CellRoomFlags("chicago", 300, 0), 0);
+    EXPECT_EQ(mm1CellRoomFlags("chicago", 150, 0), 0x20);
+    EXPECT_EQ(mm1CellRoomFlags("chicago", 36, 0), 0x20 | Mm1RoomFlag::NoSkid);
+    EXPECT_EQ(mm1CellRoomFlags("chicago", 300, Mm1RoomFlag::Static),
+              Mm1RoomFlag::Static | Mm1RoomFlag::NoSkid);
+    EXPECT_EQ(mm1CellRoomFlags("chicago", 300, Mm1RoomFlag::Water), Mm1RoomFlag::Water | 0x20);
+    EXPECT_EQ(mm1CellRoomFlags("chicago", 5, 1), 1 | 0x20 | 0x80);
+    EXPECT_EQ(mm1CellRoomFlags("chicago", 1352, 0), 0x100);
+    EXPECT_EQ(mm1CellRoomFlags("detroit", 36, Mm1RoomFlag::Static), Mm1RoomFlag::Static);
+
+    // As MM2's lvlRoomInfo flags, by cell.
+    Mm1City city;
+    city.name = "chicago";
+    city.maxCells = 12;
+    const std::vector<std::pair<int, int>> cells{{1, 1}, {2, 3}, {3, 4}, {4, 16}, {5, 0}, {11, 2}};
+    for (const auto& [index, flags] : cells)
+        city.cells.push_back(Mm1Cell{index, 0, flags, {}});
+    const auto level = mm1LevelRoomFlags(city);
+    ASSERT_EQ(level.size(), 12u);
+    constexpr std::uint16_t kCovered = LevelRoomFlag::Subterranean | LevelRoomFlag::Covered;
+    EXPECT_EQ(level[0], 0);
+    EXPECT_EQ(level[1], kCovered);
+    EXPECT_EQ(level[2], kCovered);
+    EXPECT_EQ(level[3], LevelRoomFlag::WaterOfDeath);
+    EXPECT_EQ(level[4], LevelRoomFlag::Bridge); // no skid tracks
+    EXPECT_EQ(level[5], 0);
+    EXPECT_EQ(level[11], kCovered);
+    // A cell id past maxCells is left out rather than indexed.
+    city.cells.push_back(Mm1Cell{40, 0, 4, {}});
+    EXPECT_EQ(mm1LevelRoomFlags(city).size(), 12u);
+}
+
+TEST(Mm1City, LoadsTheExtentWhateverTheSpacing) {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "openmm2_test_mm1_extent";
+    fs::remove_all(root);
+    fs::create_directories(root / "mm1" / "city");
+    std::ofstream(root / "mm1" / "city" / "testcity.cells") << "1\n4\n2,0\n";
+    {
+        std::ofstream ptl(root / "mm1" / "city" / "testcity.ptl", std::ios::binary);
+        ptl.write("\0\0\0\0\0\0\0\0", 8); // no portals
+    }
+    std::ofstream(root / "mm1" / "city" / "testcity.ext") << "-100.5\t-200\r\n300 400.25\n";
+    vfs::Vfs v;
+    v.mount(std::make_shared<vfs::DirectoryFs>(root));
+    std::string err;
+    auto city = loadMm1City(v, "testcity", &err);
+    ASSERT_TRUE(city) << err;
+    ASSERT_TRUE(city->extent);
+    EXPECT_FLOAT_EQ((*city->extent)[0], -100.5f);
+    EXPECT_FLOAT_EQ((*city->extent)[1], -200.0f);
+    EXPECT_FLOAT_EQ((*city->extent)[2], 300.0f);
+    EXPECT_FLOAT_EQ((*city->extent)[3], 400.25f);
+
+    // Not four finite numbers: no extent, and a warning.
+    std::ofstream(root / "mm1" / "city" / "testcity.ext") << "1 2 nan 4\n";
+    vfs::Vfs v2;
+    v2.mount(std::make_shared<vfs::DirectoryFs>(root));
+    auto bad = loadMm1City(v2, "testcity", &err);
+    fs::remove_all(root);
+    ASSERT_TRUE(bad) << err;
+    EXPECT_FALSE(bad->extent);
+    EXPECT_NE(std::ranges::find(bad->warnings, "mm1/city/testcity.ext: expected four numbers"),
+              bad->warnings.end());
 }
 
 TEST(Mm1BridgeTuning, DefaultsAreMm1Constructors) {

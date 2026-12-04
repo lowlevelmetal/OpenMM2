@@ -146,6 +146,13 @@ Mm1Level::Mm1Level(const city::Mm1City& city, const vfs::Vfs& vfs,
         }
     }
 
+    // Each cell's water plane: the top of its upward water polygons.
+    m_waterLevels.assign(m_rooms.size(), std::nullopt);
+    for (std::size_t r = 0; r < m_rooms.size(); ++r)
+        for (const Poly& poly : m_rooms[r].polys)
+            if (poly.water && poly.normal.y >= 0.7f)
+                m_waterLevels[r] = std::max(m_waterLevels[r].value_or(poly.box.max.y), poly.box.max.y);
+
     // The portals: neighbours and the edges between them (the polygon's
     // bottom edge, from the last corner to the third).
     for (const auto& portal : city.portals) {
@@ -856,6 +863,12 @@ int Mm1Level::guardElevatedEdges(const city::Mm1AiMap& map) {
         buildGrid();
     log::info("mm1 collision: {} wall pieces added along elevated roads' open edges", added);
     return added;
+}
+
+std::optional<float> Mm1Level::waterLevel(int room) const {
+    if (room <= 0 || static_cast<std::size_t>(room) >= m_waterLevels.size())
+        return std::nullopt;
+    return m_waterLevels[static_cast<std::size_t>(room)];
 }
 
 int Mm1Level::findRoom(const Vec3& position, int hint) const {
