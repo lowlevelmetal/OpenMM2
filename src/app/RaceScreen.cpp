@@ -735,8 +735,9 @@ public:
         m_camera.farPlane = m_env.farClip;
         render::FrameConstants frame = m_env.frame;
         frame.view = m_camera.view();
-        // OpenMM2 temporal anti-aliasing: shifted by this frame's jitter, only when its pass runs (not while
-        // letterboxed: the post passes need the view to fill the scene target, below).
+        // OpenMM2 temporal anti-aliasing: shifted by this frame's jitter, only when its pass runs: the jitter
+        // is zero where the device cannot run it (Device::taaAvailable), and it is not used while letterboxed
+        // (the post passes need the view to fill the scene target, below).
         const Mat44 unjittered =
             Mat44::perspective(proj.fovY, proj.aspect, m_camera.nearPlane, m_camera.farPlane, true);
         frame.proj = letterbox ? unjittered : dev.taaJitterProjection(unjittered);

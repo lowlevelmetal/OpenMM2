@@ -138,6 +138,8 @@ public:
     TextureHandle probeTexture() const override {
         return m_probeThisFrame && m_pass != Pass::Probe ? TextureHandle{m_probeId} : TextureHandle{};
     }
+    // runAo's TAA: the scene depth copy (ensureDepthCopy) and the programs.
+    bool taaAvailable() const override { return m_progDepthCopy && m_progTaa && !m_depthCopyFailed; }
     Extent2D outputExtent() const override { return m_output; }
     Extent2D sceneExtent() const override { return m_sceneExtent; }
     void beginScene(const ClearValues& clear) override;

@@ -176,9 +176,11 @@ public:
     // offset, in normalised device coordinates, to add to this frame's
     // scene projection (a Halton 2, 3 sequence of sixteen, each within half
     // a scene pixel: upscaled, eight left the window's pixels between them
-    // unvisited); zero without it. Device::taaJitterProjection applies it.
+    // unvisited); zero without it, or where the device cannot run its pass
+    // (taaAvailable), which would leave the shifted pictures unresolved and
+    // the view shaking. Device::taaJitterProjection applies it.
     Vec2 taaJitter() const {
-        if (!m_post.taa)
+        if (!m_post.taa || !taaAvailable())
             return {};
         const Extent2D e = sceneExtent();
         if (!e.width || !e.height)
@@ -195,6 +197,11 @@ public:
         return {(halton(i, 2) - 0.5f) * 2.0f / static_cast<float>(e.width),
                 (halton(i, 3) - 0.5f) * 2.0f / static_cast<float>(e.height)};
     }
+    // Whether the TAA pass can run with the scene targets as they are: it
+    // reads the scene depth, which a GPU may not be able to sample at the
+    // chosen multisampling (or making it readable failed), and needs its
+    // shaders. False where a backend has no TAA pass.
+    virtual bool taaAvailable() const { return false; }
     // `proj` (a perspective projection for row vectors, w = -z) shifted by
     // the jitter on screen.
     Mat44 taaJitterProjection(Mat44 proj) const {

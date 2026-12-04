@@ -214,6 +214,12 @@ public:
     void endProbePass() override;
     bool probeKept() const override { return m_probeKept; }
     bool rayTracingSupported() const override { return m_rayTracing; }
+    // runAo's TAA: a readable scene depth at this sample count (beginScene),
+    // its depth copy and its own shader.
+    bool taaAvailable() const override {
+        return m_sceneDepthSampleable && !m_sceneDepthFailed && m_taaFs &&
+               (m_samples != VK_SAMPLE_COUNT_1_BIT ? m_depthCopyMsFs : m_depthCopyFs);
+    }
     bool beginRayScene(bool statics, bool first, bool last) override;
     bool rayStatics() const override { return m_pass == Pass::RayScene && m_rayScene.capturingStatics(); }
     bool rayStaticsWhole() const override { return !m_rayScene.capturingPart(); }
