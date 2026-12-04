@@ -165,6 +165,17 @@ area. The OpenMM2-only check reclassified the
 files whose area reads `openmm2-only` from O to M; their game behaviour is
 audited in [openmm2-only.md](openmm2-only.md).
 
+The 59 files the merge of the enhancements into 0.5.0 added (2026-12-04:
+the F2 panel's tweaks, the render extras and ray tracing, the frame timing
+aids, MM1's Chicago and its tools) are class O, with their lines as of the
+merge's fixes. The Chicago files (`Mm1*`, `Bms`, `Dlp`, `AresArchive`,
+`PrefixFs`) read MM1's data and run only for an MM1 city; where they follow
+MM1's code it is Open1560's (Copyright (C) 2020 Brick, GPL-3.0-or-later), as
+each such file says. The others run only with a `[Tweaks]` row or a debug
+switch on, or are tools. Their records are in
+[openmm2-only.md](openmm2-only.md), "Enhancements panel, render extras and
+Chicago (MM1)".
+
 | File | Lines | Class | Area |
 | --- | ---: | --- | --- |
 | `src/ai/AmbientRoute.cpp` | 369 | P | ai-ambient-city |
@@ -210,6 +221,8 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/app/DrawTrace.h` | 35 | O | - |
 | `src/app/ForceFeedback.cpp` | 311 | P | mm2-input-ff |
 | `src/app/ForceFeedback.h` | 114 | P | mm2-input-ff |
+| `src/app/FrameTiming.cpp` | 159 | O | - |
+| `src/app/FrameTiming.h` | 50 | O | - |
 | `src/app/GameData.cpp` | 153 | O | - |
 | `src/app/GameData.h` | 37 | O | - |
 | `src/app/GameInput.cpp` | 505 | P | mm2-input-ff |
@@ -221,6 +234,7 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/app/Settings.cpp` | 81 | M | frontend-ui |
 | `src/app/Settings.h` | 63 | M | frontend-ui |
 | `src/app/SetupScreen.cpp` | 248 | O | - |
+| `src/app/Tweaks.h` | 448 | O | - |
 | `src/app/frontend/Frontend.h` | 244 | P | frontend-ui |
 | `src/app/frontend/FrontendScreen.cpp` | 871 | P | frontend-ui |
 | `src/app/frontend/MenuPointer.cpp` | 40 | P | mm2-infrastructure |
@@ -236,10 +250,18 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/app/frontend/Showroom.cpp` | 214 | P | mm2-frontend |
 | `src/app/frontend/Showroom.h` | 78 | P | mm2-frontend |
 | `src/app/main.cpp` | 104 | O | - |
+| `src/asset/Bms.cpp` | 245 | O | - |
+| `src/asset/Bms.h` | 85 | O | - |
 | `src/asset/Bound.cpp` | 304 | F | phys-bounds |
 | `src/asset/Bound.h` | 100 | F | phys-bounds |
+| `src/asset/Dlp.cpp` | 147 | O | - |
+| `src/asset/Dlp.h` | 47 | O | - |
 | `src/asset/Image.cpp` | 389 | F | formats |
 | `src/asset/Image.h` | 100 | F | formats |
+| `src/asset/Mm1Bound.cpp` | 151 | O | - |
+| `src/asset/Mm1Bound.h` | 67 | O | - |
+| `src/asset/Mm1TexSheet.cpp` | 167 | O | - |
+| `src/asset/Mm1TexSheet.h` | 89 | O | - |
 | `src/asset/Mtx.cpp` | 24 | F | formats |
 | `src/asset/Mtx.h` | 34 | F | formats |
 | `src/asset/Ped.cpp` | 842 | F | formats |
@@ -259,6 +281,8 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/audio/EchoEffect.h` | 112 | P | audio |
 | `src/audio/Mixer.cpp` | 316 | M | audio |
 | `src/audio/Mixer.h` | 135 | M | audio |
+| `src/audio/Mm1CdMusic.cpp` | 438 | O | - |
+| `src/audio/Mm1CdMusic.h` | 143 | O | - |
 | `src/audio/Music.cpp` | 767 | M | audio |
 | `src/audio/Music.h` | 270 | M | audio |
 | `src/audio/MusicDirector.cpp` | 129 | M | audio |
@@ -301,6 +325,14 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/city/Environment.h` | 101 | F | ai-ambient-city |
 | `src/city/Inst.cpp` | 46 | F | ai-ambient-city |
 | `src/city/Inst.h` | 29 | F | ai-ambient-city |
+| `src/city/Mm1AiMap.cpp` | 495 | O | - |
+| `src/city/Mm1AiMap.h` | 130 | O | - |
+| `src/city/Mm1CellLocator.cpp` | 159 | O | - |
+| `src/city/Mm1CellLocator.h` | 57 | O | - |
+| `src/city/Mm1City.cpp` | 484 | O | - |
+| `src/city/Mm1City.h` | 196 | O | - |
+| `src/city/Mm1Instances.cpp` | 153 | O | - |
+| `src/city/Mm1Instances.h` | 97 | O | - |
 | `src/city/PathSet.cpp` | 45 | F | ai-ambient-city |
 | `src/city/PathSet.h` | 36 | F | ai-ambient-city |
 | `src/city/Psdl.cpp` | 320 | F | ai-ambient-city |
@@ -332,6 +364,8 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/core/Paths.h` | 24 | O | - |
 | `src/core/StringUtil.cpp` | 135 | M | openmm2-only |
 | `src/core/StringUtil.h` | 35 | M | openmm2-only |
+| `src/core/Trace.cpp` | 16 | O | - |
+| `src/core/Trace.h` | 25 | O | - |
 | `src/data/CNumbers.h` | 128 | F | formats |
 | `src/data/DatFile.cpp` | 275 | F | formats |
 | `src/data/DatFile.h` | 63 | F | formats |
@@ -371,6 +405,12 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/game/Interpolation.h` | 160 | O | - |
 | `src/game/MeshDraw.cpp` | 88 | P | rendering-fx |
 | `src/game/MeshDraw.h` | 53 | P | rendering-fx |
+| `src/game/Mm1CityRenderer.cpp` | 541 | O | - |
+| `src/game/Mm1CityRenderer.h` | 138 | O | - |
+| `src/game/Mm1Level.cpp` | 1044 | O | - |
+| `src/game/Mm1Level.h` | 142 | O | - |
+| `src/game/Mm1Props.cpp` | 299 | O | - |
+| `src/game/Mm1Props.h` | 77 | O | - |
 | `src/game/ModelLibrary.cpp` | 131 | P | rendering-fx |
 | `src/game/ModelLibrary.h` | 68 | P | rendering-fx |
 | `src/game/PlayerVehicle.cpp` | 200 | P | vehicle |
@@ -378,9 +418,15 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/game/Profile.cpp` | 527 | P | camera-props |
 | `src/game/Profile.h` | 212 | P | camera-props |
 | `src/game/RaceConfig.h` | 80 | P | session |
+| `src/game/ReflectionProbe.cpp` | 51 | O | - |
+| `src/game/ReflectionProbe.h` | 61 | O | - |
 | `src/game/RoomVisibility.h` | 70 | P | mm2-city-render |
+| `src/game/SceneLights.cpp` | 82 | O | - |
+| `src/game/SceneLights.h` | 38 | O | - |
 | `src/game/Strings.cpp` | 38 | P | session |
 | `src/game/Strings.h` | 43 | P | session |
+| `src/game/SunShadow.cpp` | 89 | O | - |
+| `src/game/SunShadow.h` | 72 | O | - |
 | `src/game/TexelDamage.cpp` | 168 | P | rendering-fx |
 | `src/game/TexelDamage.h` | 65 | P | rendering-fx |
 | `src/game/TextureLibrary.cpp` | 210 | P | rendering-fx |
@@ -469,6 +515,10 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/game/world/CableCars.h` | 164 | P | mm2-world-objects |
 | `src/game/world/Gizmos.cpp` | 885 | P | mm2-world-objects |
 | `src/game/world/Gizmos.h` | 289 | P | mm2-world-objects |
+| `src/game/world/Mm1Anim.cpp` | 355 | O | - |
+| `src/game/world/Mm1Anim.h` | 131 | O | - |
+| `src/game/world/Mm1Bridges.cpp` | 421 | O | - |
+| `src/game/world/Mm1Bridges.h` | 151 | O | - |
 | `src/game/world/PathSpline.cpp` | 146 | P | mm2-world-objects |
 | `src/game/world/PathSpline.h` | 72 | P | mm2-world-objects |
 | `src/net/AmbientState.cpp` | 23 | O | - |
@@ -599,14 +649,26 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/render/opengl/GlApi.cpp` | 28 | O | - |
 | `src/render/opengl/GlApi.h` | 119 | O | - |
 | `src/render/opengl/GlDevice.cpp` | 972 | O | - |
+| `src/render/shaders/ao.frag` | 97 | O | - |
+| `src/render/shaders/aoblur.frag` | 50 | O | - |
+| `src/render/shaders/bloom.frag` | 76 | O | - |
 | `src/render/shaders/composite.frag` | 9 | M | rendering-fx |
 | `src/render/shaders/composite.vert` | 13 | M | rendering-fx |
+| `src/render/shaders/depthcopy.frag` | 18 | O | - |
+| `src/render/shaders/depthcopy_ms.frag` | 20 | O | - |
 | `src/render/shaders/mesh.frag` | 57 | M | rendering-fx |
 | `src/render/shaders/mesh.vert` | 77 | M | rendering-fx |
+| `src/render/shaders/motionblur.frag` | 95 | O | - |
 | `src/render/shaders/overlay.frag` | 25 | M | rendering-fx |
 | `src/render/shaders/overlay.vert` | 26 | M | rendering-fx |
 | `src/render/shaders/prelude_gl.glsl` | 12 | M | rendering-fx |
 | `src/render/shaders/prelude_vk.glsl` | 12 | M | rendering-fx |
+| `src/render/shaders/prelude_vk_ray.glsl` | 13 | O | - |
+| `src/render/shaders/shafts.frag` | 88 | O | - |
+| `src/render/shaders/ssr.frag` | 225 | O | - |
+| `src/render/shaders/taa.frag` | 147 | O | - |
+| `src/render/vulkan/RayScene.cpp` | 622 | O | - |
+| `src/render/vulkan/RayScene.h` | 264 | O | - |
 | `src/render/vulkan/VmaImpl.cpp` | 8 | O | - |
 | `src/render/vulkan/VulkanDevice.cpp` | 2279 | O | - |
 | `src/ui/Font.cpp` | 331 | M | frontend-ui |
@@ -619,6 +681,8 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/ui/TextureCache.h` | 64 | M | frontend-ui |
 | `src/ui/Widgets.cpp` | 920 | M | frontend-ui |
 | `src/ui/Widgets.h` | 429 | M | frontend-ui |
+| `src/vfs/AresArchive.cpp` | 193 | O | - |
+| `src/vfs/AresArchive.h` | 58 | O | - |
 | `src/vfs/DaveArchive.cpp` | 163 | M | formats |
 | `src/vfs/DaveArchive.h` | 63 | M | formats |
 | `src/vfs/DirectoryFs.cpp` | 63 | O | - |
@@ -628,6 +692,9 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/vfs/GameSource.h` | 66 | M | openmm2-only |
 | `src/vfs/IsoImage.cpp` | 290 | O | - |
 | `src/vfs/IsoImage.h` | 56 | O | - |
+| `src/vfs/Mm1Source.cpp` | 87 | O | - |
+| `src/vfs/Mm1Source.h` | 24 | O | - |
+| `src/vfs/PrefixFs.h` | 55 | O | - |
 | `src/vfs/Vfs.cpp` | 62 | M | formats |
 | `src/vfs/Vfs.h` | 43 | M | formats |
 | `src/video/Avi.cpp` | 178 | O | - |
@@ -648,6 +715,9 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `tools/mm2tool/cmd_data.cpp` | 88 | O | - |
 | `tools/mm2tool/cmd_fx.cpp` | 239 | O | - |
 | `tools/mm2tool/cmd_gameaudio.cpp` | 169 | O | - |
+| `tools/mm2tool/cmd_mm1.cpp` | 1237 | O | - |
+| `tools/mm2tool/cmd_mm1audit.cpp` | 426 | O | - |
+| `tools/mm2tool/cmd_mm1traffic.cpp` | 296 | O | - |
 | `tools/mm2tool/cmd_music.cpp` | 307 | O | - |
 | `tools/mm2tool/cmd_ped.cpp` | 386 | O | - |
 | `tools/mm2tool/cmd_phys.cpp` | 441 | O | - |
