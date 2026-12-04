@@ -725,9 +725,11 @@ public:
         m_camera.farPlane = m_env.farClip;
         render::FrameConstants frame = m_env.frame;
         frame.view = m_camera.view();
-        // OpenMM2 temporal anti-aliasing: shifted by this frame's jitter.
-        frame.proj = dev.taaJitterProjection(
-            Mat44::perspective(proj.fovY, proj.aspect, m_camera.nearPlane, m_camera.farPlane, true));
+        // OpenMM2 temporal anti-aliasing: shifted by this frame's jitter, only when its pass runs (not while
+        // letterboxed: the post passes need the view to fill the scene target, below).
+        const Mat44 unjittered =
+            Mat44::perspective(proj.fovY, proj.aspect, m_camera.nearPlane, m_camera.farPlane, true);
+        frame.proj = letterbox ? unjittered : dev.taaJitterProjection(unjittered);
         frame.cameraPosition = m_camera.position();
         frame.haze = hazeFromTweaks(tweaks); // OpenMM2 distance haze
         // OpenMM2 night lighting while the cars' lights are on: the car lights
@@ -815,8 +817,10 @@ public:
         dev.setFrameConstants(frame);
         // OpenMM2 ambient occlusion reads the depth with this projection; it
         // assumes the view fills the scene target, so not while letterboxed.
+        // Without the jitter: the passes and the anti-aliasing's history
+        // (reprojected by the last frame's) are in the unshifted view.
         if (!letterbox) {
-            dev.setSceneProjection(frame.proj);
+            dev.setSceneProjection(unjittered);
             dev.setSceneCamera(m_camera.transform);
             // The sun for the shafts: the key light, as bright as it is a sun
             // (none at night, as the sun shadows).
