@@ -76,6 +76,14 @@ struct InputFrame {
 // the triggers sharing Z, the D-pad as the POV, buttons A, B, X, Y, LB, RB,
 // Back, Start and the stick clicks).
 JoystickFrame readJoystick(const platform::Input& in, Controller c, float deadZone);
+// readJoystick's choice: whether the first game pad stands for the joystick
+// for controller `c` (the game pad controller takes a game pad before a raw
+// joystick, the others a raw joystick before a game pad).
+bool padIsJoystick(Controller c, bool padConnected, bool joystickConnected);
+// The joystick button (1-10) a game pad's button is read as while the pad
+// stands for the joystick (readJoystick's order), 0 for the others (the
+// D-pad is the POV hat).
+int padJoyButton(platform::GamepadButton b);
 // The whole frame; `width` / `height` are the window's size in the units of
 // platform::Input::mousePosition().
 InputFrame readFrame(const platform::Input& in, Controller c, float deadZone, float width, float height);
@@ -120,6 +128,9 @@ public:
     const Options& options() const { return m_options; }
     Binding binding(Action a) const { return m_set[static_cast<std::size_t>(a)]; }
     IoType ioType(Action a) const { return m_io[static_cast<std::size_t>(a)]; }
+    // OpenMM2: a slot the controller reads is bound to the control (the race
+    // leaves such a game pad button or function key to the binding).
+    bool bound(Binding b) const;
 
     // mmInput::Update (ProcessEvents, then ProcessStates).
     void update(const InputFrame& f, float dt);

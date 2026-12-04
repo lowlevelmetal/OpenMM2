@@ -295,7 +295,8 @@ public:
         }
         m_lookMessage = std::max(0.0f, m_lookMessage - static_cast<float>(m_frameDt));
         // OpenMM2: F2 opens and closes the enhancements panel, every OpenMM2 visual tweak changed on the fly
-        // (MM2's F2 pause is not ported: docs/parity/mm2/game-flow.md). So does a gamepad's Back (Select).
+        // (MM2's F2 pause is not ported: docs/parity/mm2/game-flow.md). So does a gamepad's Back (Select)
+        // with Gamepad menus on, when no control is bound to it (padMenuPressed).
         if ((!m_flyCamera || m_photo) && m_popup == Popup::None && backPressed(ctx))
             m_showEnhance = !m_showEnhance;
         if ((!m_flyCamera || m_photo) && ctx.input.keyPressed(platform::Key::F2))
@@ -4360,24 +4361,31 @@ private:
             frontend::injectKey(ctx, step.key);
     }
 
-    // OpenMM2: a gamepad's Back (Select) pressed this frame.
-    static bool backPressed(Context& ctx) {
-        for (const auto& pad : ctx.input.gamepads())
-            if (pad.pressed.test(static_cast<std::size_t>(platform::GamepadButton::Back)))
-                return true;
-        return false;
-    }
-
-    // MenuManager::CheckInput while the popup is up.
-    // OpenMM2: a gamepad's Start pressed this frame (tweak GamepadMenus).
-    static bool startPressed(Context& ctx) {
+    // OpenMM2 ([Tweaks] GamepadMenus): a gamepad's menu button pressed this frame that the race's controls
+    // leave free. The first pad can stand for the joystick (controls::readJoystick), its Back and Start for
+    // joystick buttons 7 and 8, which the GamePad controller's defaults bind to Shift Down and Shift Up
+    // (mmInput::SetDefaultConfig): a button bound to an action is the action's alone.
+    bool padMenuPressed(Context& ctx, platform::GamepadButton b) const {
         if (!tweakOn(ctx.settings.ini, "GamepadMenus"))
             return false;
-        for (const auto& pad : ctx.input.gamepads())
-            if (pad.pressed.test(static_cast<std::size_t>(platform::GamepadButton::Start)))
+        const auto& pads = ctx.input.gamepads();
+        const bool padIsJoystick =
+            controls::padIsJoystick(m_gameInput.controller(), !pads.empty(), !ctx.input.joysticks().empty());
+        const int button = controls::padJoyButton(b);
+        for (std::size_t i = 0; i < pads.size(); ++i) {
+            if (!pads[i].pressed.test(static_cast<std::size_t>(b)))
+                continue;
+            const bool read = i == 0 && padIsJoystick && button > 0;
+            if (!read || !m_gameInput.bound(controls::Binding::joy(controls::component::joyButton(button))))
                 return true;
+        }
         return false;
     }
+    // OpenMM2: a gamepad's Back (Select) opens and closes the enhancements panel.
+    bool backPressed(Context& ctx) const { return padMenuPressed(ctx, platform::GamepadButton::Back); }
+    // MenuManager::CheckInput while the popup is up.
+    // OpenMM2: a gamepad's Start opens and closes the race's menu, as Escape does.
+    bool startPressed(Context& ctx) const { return padMenuPressed(ctx, platform::GamepadButton::Start); }
 
     void updatePopup(Context& ctx, double dt) {
         if (!m_popupMenu)

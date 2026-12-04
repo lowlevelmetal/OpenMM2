@@ -274,9 +274,13 @@ inline constexpr std::array kTweaks{
             {"Off", "On"}, 2),
     // A gamepad in the menus (not in MM2, whose menus read the keyboard and
     // mouse): Start opens and closes the race's menu, as Escape does, and
-    // the left stick moves the pointer (frontend::stickPointer).
+    // Back the enhancements panel, each only while no control is bound to it
+    // (RaceScreen::padMenuPressed); the left stick moves the pointer
+    // (frontend::stickPointer).
     control("GamepadMenus", "CAMERA", "Gamepad menus",
-            "Start opens and closes the race menu, and the left stick moves the menu pointer.", {"Off", "On"}, 2),
+            "Start opens and closes the race menu and Back this panel (unless a control is bound to them); "
+            "the left stick moves the menu pointer.",
+            {"Off", "On"}, 2),
 };
 
 inline const Tweak* findTweak(std::string_view key) {

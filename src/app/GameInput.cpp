@@ -85,14 +85,37 @@ float povFromHat(std::uint8_t hat) {
     return (kRange - static_cast<float>(angle)) / kRange;
 }
 
+namespace {
+
+// DirectInput's buttons of an XInput pad, in order: A, B, X, Y, LB, RB, Back,
+// Start and the stick clicks.
+constexpr platform::GamepadButton kPadButtons[] = {
+    platform::GamepadButton::South,        platform::GamepadButton::East,
+    platform::GamepadButton::West,         platform::GamepadButton::North,
+    platform::GamepadButton::LeftShoulder, platform::GamepadButton::RightShoulder,
+    platform::GamepadButton::Back,         platform::GamepadButton::Start,
+    platform::GamepadButton::LeftStick,    platform::GamepadButton::RightStick};
+
+} // namespace
+
+bool padIsJoystick(Controller c, bool padConnected, bool joystickConnected) {
+    return padConnected && (c == Controller::GamePad || !joystickConnected);
+}
+
+int padJoyButton(platform::GamepadButton b) {
+    for (std::size_t i = 0; i < std::size(kPadButtons); ++i)
+        if (kPadButtons[i] == b)
+            return static_cast<int>(i) + 1;
+    return 0;
+}
+
 JoystickFrame readJoystick(const platform::Input& in, Controller c, float deadZone) {
     using platform::GamepadAxis;
     using platform::GamepadButton;
     JoystickFrame j;
     const auto& pads = in.gamepads();
     const auto& sticks = in.joysticks();
-    const bool usePad = c == Controller::GamePad ? !pads.empty() : sticks.empty() && !pads.empty();
-    if (usePad) {
+    if (padIsJoystick(c, !pads.empty(), !sticks.empty())) {
         const auto& p = pads.front();
         const auto axis = [&p](GamepadAxis a) { return p.axes[static_cast<std::size_t>(a)]; };
         const auto down = [&p](GamepadButton b) { return p.buttons.test(static_cast<std::size_t>(b)); };
@@ -109,15 +132,10 @@ JoystickFrame readJoystick(const platform::Input& in, Controller c, float deadZo
         hat |= down(GamepadButton::DpadLeft) ? 0x8 : 0;
         j.pov = povFromHat(hat);
         j.hasPov = true; // the D-pad
-        constexpr GamepadButton kOrder[] = {GamepadButton::South,        GamepadButton::East,
-                                            GamepadButton::West,         GamepadButton::North,
-                                            GamepadButton::LeftShoulder, GamepadButton::RightShoulder,
-                                            GamepadButton::Back,         GamepadButton::Start,
-                                            GamepadButton::LeftStick,    GamepadButton::RightStick};
-        for (std::size_t i = 0; i < std::size(kOrder); ++i)
-            if (down(kOrder[i]))
+        for (std::size_t i = 0; i < std::size(kPadButtons); ++i)
+            if (down(kPadButtons[i]))
                 j.buttons |= 1u << i;
-        j.numButtons = static_cast<int>(std::size(kOrder));
+        j.numButtons = static_cast<int>(std::size(kPadButtons));
         return j;
     }
     if (sticks.empty())
@@ -263,6 +281,13 @@ void GameInput::load(const IniFile& ini, const JoystickFrame& joy) {
         for (std::size_t i = 0; i < kActionCount; ++i)
             m_io[i] = assignedIoType(actions()[i].kind, m_set[i]);
     }
+}
+
+bool GameInput::bound(Binding b) const {
+    for (std::size_t i = 0; i < kActionCount; ++i)
+        if (m_set[i] == b && m_io[i] != IoType::None && slotEnabled(m_controller, static_cast<Action>(i)))
+            return true;
+    return false;
 }
 
 void GameInput::setPlayerTune(const data::DatNode& n) {
