@@ -359,8 +359,10 @@ private:
 
 struct CarAudioOptions {
     SurfaceWeather weather = SurfaceWeather::Dry;
-    // OpenMM2 Enhanced: play MM1's skid and banger-impact samples (mm1/aud, from
-    // AUDIO.AR) instead of MM2's (an MM1 city).
+    // OpenMM2 Enhanced, an MM1 city: MM1's car sounds instead of MM2's (mm1/aud
+    // from AUDIO.AR and mm1/tune): the engine, clutch and horn from the tune
+    // files, the surfaces and skids, suspension, wobble, the siren and the
+    // banger and wall impacts.
     bool mm1Sounds = false;
     // Police siren table: londonpolicesiren.csv in London, sfpolicesiren.csv in
     // every other city (mmGame::Init, vehCarAudioContainer::SetSirenCSVName).

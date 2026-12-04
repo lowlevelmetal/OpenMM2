@@ -189,12 +189,12 @@ ImpactTable mm1ImpactTable(ImpactTable base) {
     // leaves empty.
     struct Wall {
         const char* wave;
-        float lo, hi, minForce, maxForce, volLo, volHi;
+        float minForce, maxForce, volLo, volHi;
     };
     const Wall walls[] = {
-        {"carimpactsoft3", 0.0f, 0.0f, 2.0f, 5.0f, 0.89f, 0.92f},
-        {"carimpactmed1", 0.0f, 0.0f, std::nextafter(5.0f, 1e30f), 15.0f, 0.9f, 0.93f},
-        {"carimpacthuge1", 0.0f, 0.0f, std::nextafter(15.0f, 1e30f), 1e30f, 0.88f, 0.9f},
+        {"carimpactsoft3", 2.0f, 5.0f, 0.89f, 0.92f},
+        {"carimpactmed1", std::nextafter(5.0f, 1e30f), 15.0f, 0.9f, 0.93f},
+        {"carimpacthuge1", std::nextafter(15.0f, 1e30f), 1e30f, 0.88f, 0.9f},
     };
     for (int id : {0, 1, 2}) {
         BangerSoundDef& b = base.bangers[static_cast<std::size_t>(id)];
@@ -219,8 +219,9 @@ ImpactTable mm1ImpactTable(ImpactTable base) {
 // sample sets: clear {Surfacegrassskid, Skidcobble, Skidflagstone1, Tireskid1},
 // rain {Grassskidwet, Skidcobble, Skidflagstone1, Wetskid}, snow {Snowskid,
 // Tireskid1}; mmSurfaceAudio::UpdateSkidClear picks by the surface: 2 grass,
-// 3 cobble, 4 flagstone, the rest the tyre sample). The variant cycling on
-// the road samples (Tireskid1..3) is not ported.
+// 3 cobble, 4 flagstone, the rest the tyre sample). This is the first sample;
+// loadSurfaces adds the road's variants (Tireskid1..3, Wetskid / Wetskid2),
+// which UpdateSkidClear takes in turn above 35 m/s.
 std::string mm1SkidSample(int surface, SurfaceWeather w) {
     if (w == SurfaceWeather::Snow)
         return surface == 0 || surface == 1 ? "mm1:tireskid1" : "mm1:snowskid";
@@ -350,7 +351,11 @@ EngineSound::Evaluation EngineSound::evaluate(const EngineSampleDef& d, float rp
         // mmEngineAudio::UpdateRPM: v = clamp(x, min, max) as written there
         // (<= min gives min, >= max gives max); pitch likewise. The "low"
         // sample's volume runs on (0 - rpm): the field the asm subtracts from
-        // (+0x30) is never set.
+        // (+0x30) is never set. `silenced` is ignored on purpose: MM1 has no
+        // engine silence (mmCarSim::Update calls mmPlayerCarAudio::Update
+        // every frame and nothing in MM1 zeroes the engine's volumes), so its
+        // engine keeps running after a wreck (inferred from the code having
+        // no such call, where MM2 has vehEngineAudio::Silence).
         const auto clamp = [](float v, float lo, float hi) { return v <= lo ? lo : (v < hi ? v : hi); };
         const float x = d.mm1Low ? (0.0f - rpm) * d.mm1VolumeMultiplier : rpm * d.mm1VolumeMultiplier;
         e.volume = clamp(x, d.minVolume, d.maxVolume);
@@ -858,20 +863,17 @@ void ImpactSounds::play(const ImpactInput& impact, float attenuation, float pan)
         const auto& d = b.defs[i];
         if (only != b.defs.size() && i != only)
             continue;
-        if (d.mm1Divisor > 0.0f) {
-            // mmImpactAudio::PlayBanger (nothing under strength 3) / PlayWall
-            // (the soft, medium and huge bands): the strength range per sample.
-            if (impact.force < d.minForce || d.maxForce < impact.force)
-                continue;
-        } else if (impact.force < d.minForce || d.maxForce < impact.force) {
+        // The strength range per sample (MM1: mmImpactAudio::PlayBanger, nothing
+        // under strength 3, and PlayWall's soft, medium and huge bands).
+        if (impact.force < d.minForce || d.maxForce < impact.force)
             continue;
-        }
         // AudImpactData::PlaySample.
         auto& slot = b.slots[i];
         if (!slot.valid() || slot.playing())
             continue;
+        // MM1 scales the strength by the reciprocal of its divisor.
         const float volume = d.mm1Divisor > 0.0f
-                                 ? std::clamp(impact.force / d.mm1Divisor, d.minVolume, d.maxVolume)
+                                 ? std::clamp(impact.force * (1.0f / d.mm1Divisor), d.minVolume, d.maxVolume)
                                  : volumeFor(d, impact.force);
         slot.setVolume(volume * attenuation);
         slot.setPan(pan);
@@ -1469,18 +1471,15 @@ bool OpponentCarAudio::load(const vfs::Vfs& vfs, SoundBank& bank, Mixer& mixer, 
     stop();
     setManager(options.manager);
     // OpenMM2 Enhanced: an MM1 city's AI cars sound from MM1's tune files
-    // (tune/<car>_opp / _cop.mmopponentcaraudio, a network player's
-    // <car>.mmnetworkcaraudio, else the default).
+    // (tune/<car>_opp / _cop.mmopponentcaraudio, else the default). Network
+    // players' cars use them too (MM1 gives those <car>.mmnetworkcaraudio,
+    // which has no horn either; not ported).
     std::optional<CarAudioDef> def;
     if (options.mm1Sounds) {
         const std::string lc = str::lower(car);
-        std::vector<std::string> paths;
-        if (options.horn)
-            paths.push_back(std::format("mm1/tune/{}.mmnetworkcaraudio", lc));
-        else
-            paths.push_back(std::format("mm1/tune/{}{}.mmopponentcaraudio", lc, police ? "_cop" : "_opp"));
-        paths.push_back(std::format("mm1/tune/{}.mmopponentcaraudio", lc));
-        paths.push_back(options.horn ? "mm1/tune/default.mmnetworkcaraudio" : "mm1/tune/default.mmopponentcaraudio");
+        const std::string paths[] = {
+            std::format("mm1/tune/{}{}.mmopponentcaraudio", lc, police ? "_cop" : "_opp"),
+            std::format("mm1/tune/{}.mmopponentcaraudio", lc), "mm1/tune/default.mmopponentcaraudio"};
         for (const std::string& path : paths) {
             if (auto text = readText(vfs, path)) {
                 std::string err;
