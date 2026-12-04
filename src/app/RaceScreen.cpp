@@ -261,9 +261,19 @@ public:
         // mmInput::Update: the controller's bindings against the devices.
         {
             const auto size = ctx.window().size();
-            m_gameInput.update(controls::readFrame(ctx.input, m_gameInput.controller(), m_controlOptions.deadZone,
-                                                   static_cast<float>(size.width), static_cast<float>(size.height)),
-                               static_cast<float>(dt));
+            controls::InputFrame frame =
+                controls::readFrame(ctx.input, m_gameInput.controller(), m_controlOptions.deadZone,
+                                    static_cast<float>(size.width), static_cast<float>(size.height));
+            // OpenMM2: the mouse over the enhancements panel, or dragging on it, is the panel's: the game
+            // keeps the pointer where it last saw it (the mouse controller steers by it) with no button held.
+            if (panelHasMouse()) {
+                frame.mouseButtons = 0;
+                frame.mouseX = m_gameMouse.x;
+                frame.mouseY = m_gameMouse.y;
+            } else {
+                m_gameMouse = {frame.mouseX, frame.mouseY};
+            }
+            m_gameInput.update(frame, static_cast<float>(dt));
         }
         // mmReplayManager::Update, the next node of asRoot: a restart asked
         // for last frame resets the whole game before anything of this frame
@@ -4395,6 +4405,10 @@ private:
         const render::UiLayout layout = render::computeUiLayout(ctx.device().outputExtent(), ctx.display.uiScale);
         const bool stickPoints = frontend::stickPointer(ctx, dt); // OpenMM2: the gamepad's pointer
         ui::NavInput nav = m_nav.read(ctx.input, layout, dt, !stickPoints);
+        if (panelHasMouse()) { // OpenMM2: the mouse over the enhancements panel is the panel's
+            nav.mouseMoved = nav.mousePressed = nav.mouseDown = nav.mouseReleased = false;
+            nav.wheel = 0.0f;
+        }
         // OpenMM2: Start, which opened the main menu, closes it as Escape
         // does (in the menus it otherwise presses the focused item).
         if (m_popup == Popup::Main && startPressed(ctx)) {
@@ -8398,7 +8412,8 @@ private:
                 yawIn += axis(GamepadAxis::RightX) * 2.8f * dt;
                 pitchIn += axis(GamepadAxis::RightY) * 1.6f * dt;
             }
-            if (m_gameInput.controller() != controls::Controller::Mouse && in.mouseDown(platform::MouseButton::Right)) {
+            if (m_gameInput.controller() != controls::Controller::Mouse && !panelHasMouse() &&
+                in.mouseDown(platform::MouseButton::Right)) {
                 yawIn += in.mouseDelta().x * 0.005f;
                 pitchIn += in.mouseDelta().y * 0.004f;
             }
@@ -8486,7 +8501,8 @@ private:
             m_photoFov = std::clamp(m_photoFov * std::exp(zoom * dt * 0.8f), 0.35f, 2.1f);
             m_camera.horizontalFov = m_photoFov;
         }
-        if (in.mouseDown(platform::MouseButton::Right)) {
+        const bool mouse = !panelHasMouse(); // the enhancements panel's mouse is not the camera's
+        if (mouse && in.mouseDown(platform::MouseButton::Right)) {
             m_yaw -= in.mouseDelta().x * 0.004f;
             m_pitch = clampf(m_pitch - in.mouseDelta().y * 0.004f, -1.5f, 1.5f);
         }
@@ -8502,7 +8518,7 @@ private:
         const Mat34 rot = Mat34::rotationX(m_pitch) * Mat34::rotationY(m_yaw);
         const Vec3 forward = -rot.m2, right = rot.m0;
         // The wheel sets the speed (a quarter more or less a notch), Shift is four times faster.
-        if (const float wheel = in.mouseWheel().y; wheel != 0.0f)
+        if (const float wheel = mouse ? in.mouseWheel().y : 0.0f; wheel != 0.0f)
             m_flySpeed = std::clamp(m_flySpeed * std::pow(1.25f, wheel), 2.0f, 600.0f);
         const float speed = m_flySpeed * (in.keyDown(platform::Key::LShift) ? 4.0f : 1.0f);
         Vec3 move;
@@ -8953,6 +8969,10 @@ private:
         }
     }
 
+    // OpenMM2: an ImGui window (the enhancements panel, the debug panel) has the mouse: it is over one, or
+    // a drag began on one (ImGuiIO::WantCaptureMouse, from the last frame's windows).
+    static bool panelHasMouse() { return ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse; }
+
     void drawEnhancementsUi(Context& ctx) {
         IniFile& ini = ctx.settings.ini;
         const ImVec4 accent{0.36f, 0.72f, 1.00f, 1.00f};
@@ -8988,7 +9008,11 @@ private:
         constexpr int kColors = 15;
         constexpr int kVars = 7;
 
-        ImGui::Begin("Enhancements", nullptr, ImGuiWindowFlags_NoFocusOnAppearing);
+        // No keyboard or gamepad navigation: the arrows, Space and the pad's buttons drive the car while the
+        // panel is open (the panel is used with the mouse).
+        ImGui::Begin("Enhancements", nullptr,
+                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNavInputs |
+                         ImGuiWindowFlags_NoNavFocus);
         ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * sc);
 
         // The top line: the name, the frame rate and time, and the reset of everything.
@@ -9149,7 +9173,10 @@ private:
         const auto& s = m_cityRenderer->stats();
         ImGui::SetNextWindowPos({10, 10}, ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowBgAlpha(0.6f);
-        ImGui::Begin("World", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing);
+        // No keyboard or gamepad navigation, as the enhancements panel.
+        ImGui::Begin("World", nullptr,
+                     ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing |
+                         ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus);
         ImGui::Text("%.1f fps", ImGui::GetIO().Framerate);
         ImGui::Text("pos %.1f %.1f %.1f  room %d", m_position.x, m_position.y, m_position.z, s.cameraRoom);
         if (m_player)
@@ -9258,6 +9285,7 @@ private:
     // The player's controls: the [Controls] options and the chosen
     // controller's bindings read each frame (mmInput, app/GameInput).
     controls::GameInput m_gameInput;
+    Vec2 m_gameMouse{0.5f, 0.5f}; // the pointer as the game last saw it, across the window (panelHasMouse)
     controls::ForceFeedback m_ff; // mmPlayer::UpdateFF and the effects
     float m_steerApplied = 0.0f;  // the recorded steering (mmPlayer +0x2264)
     controls::Options m_controlOptions;
