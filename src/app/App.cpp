@@ -14,10 +14,12 @@
 #include "platform/Clock.h"
 #include "platform/Dialogs.h"
 #include "platform/ImGuiPlatform.h"
+#include "platform/Input.h"
 #include "platform/Platform.h"
 #include "render/ImageUtil.h"
 #include "ui/Font.h"
 
+#include <SDL3/SDL_events.h>
 #include <imgui.h>
 
 #include <algorithm>
@@ -29,6 +31,7 @@
 #include <format>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace mm2::app {
 namespace {
@@ -123,6 +126,40 @@ void drawFpsCounter(double fps, double ms) {
                         IM_COL32(0, 0, 0, 150), pad * 0.6f);
     list->AddText(font, size, at, color, text.c_str());
 }
+
+// OpenMM2: a frame's events go to Dear ImGui as they are read and to the
+// game's input (Context::input) once ImGui's frame has begun, in the same
+// order, when ImGuiIO::WantTextInput says whether a text box of ImGui's has
+// the keyboard (Ctrl+click on a slider of the F2 or F3 panel types a value).
+// The keys typed into it are its own: the game sees them neither go down nor
+// as text, so neither the race (Backspace the mirror, Enter the horn, Escape
+// the menu) nor F10-F12 act on them. It still sees every key go up, so none
+// it saw go down stays down. A text event's string is SDL's until the next
+// poll, so it is kept here (the game reads no other event's pointers).
+class HeldEvents {
+public:
+    void add(const SDL_Event& e) {
+        m_events.push_back({e, e.type == SDL_EVENT_TEXT_INPUT && e.text.text ? e.text.text : ""});
+    }
+    void forward(platform::Input& input, bool imguiTyping) {
+        for (Held& h : m_events) {
+            if (imguiTyping && (h.event.type == SDL_EVENT_KEY_DOWN || h.event.type == SDL_EVENT_TEXT_INPUT))
+                continue;
+            if (h.event.type == SDL_EVENT_TEXT_INPUT)
+                h.event.text.text = h.text.c_str();
+            input.handleEvent(h.event);
+        }
+        m_events.clear();
+        input.updateDevices(); // as pollEvents does after the events
+    }
+
+private:
+    struct Held {
+        SDL_Event event;
+        std::string text;
+    };
+    std::vector<Held> m_events;
+};
 
 // F12's file: openmm2-<local date>-<local time>.png in `dir` (made if
 // missing), with -2, -3 ... added when that name is taken (several in one
@@ -240,9 +277,13 @@ int run(const CommandLine& cl) {
     bool audioPaused = false;
     double fpsStart = -1.0, fpsShown = 0.0, msShown = 0.0; // the frame rate counter (F10)
     int fpsFrames = 0;
+    HeldEvents held; // this frame's events for ctx.input (HeldEvents)
     while (!ctx.quit) {
         ctx.input.beginFrame();
-        const auto ev = platform::pollEvents(&ctx.input, [](const SDL_Event& e) { platform::imgui::processEvent(e); });
+        const auto ev = platform::pollEvents(nullptr, [&held](const SDL_Event& e) {
+            platform::imgui::processEvent(e);
+            held.add(e);
+        });
         if (ev.quitRequested)
             ctx.quit = true;
         if (ev.resized)
@@ -260,7 +301,9 @@ int run(const CommandLine& cl) {
         }
         if (frozen) {
             // No tick: the first frame after reactivation measures the whole
-            // pause, which the clock holds to MM2's 0.1 s limit.
+            // pause, which the clock holds to MM2's 0.1 s limit. (No ImGui
+            // frame: the events go on with what the last one said.)
+            held.forward(ctx.input, ImGui::GetIO().WantTextInput);
             platform::waitForEvents(0.25);
             fpsStart = -1.0;
             continue;
@@ -283,12 +326,14 @@ int run(const CommandLine& cl) {
             begun = dev.beginFrame();
         }
         if (!begun) {
+            held.forward(ctx.input, ImGui::GetIO().WantTextInput);
             platform::sleepPrecise(0.01); // minimised
             fpsStart = -1.0;
             continue;
         }
         platform::imgui::newFrame();
         ImGui::NewFrame();
+        held.forward(ctx.input, ImGui::GetIO().WantTextInput);
         {
             const timing::Scope t("update");
             screen->update(ctx, dt);
