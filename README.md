@@ -299,7 +299,10 @@ protection, and behaviour that is inferred rather than known is marked as such.
   into this version: Chicago from Midtown Madness 1, the graphics panel and
   render effects, ray tracing, the photo mode, gamepad menus and more.
 - **Open1560** by Brick (GPL-3.0), the Midtown Madness 1 reimplementation
-  whose MM1 code OpenMM2's Chicago support follows.
+  on the same Angel engine. Parts of OpenMM2 are ported from it, as each
+  such file says: among them the engine's random numbers, the first versions
+  of the AI racers, police, cameras, HUD, particles and bangers, the trailer
+  joint, parts of the game audio, and the MM1 code behind the Chicago support.
 
 ## License
 
