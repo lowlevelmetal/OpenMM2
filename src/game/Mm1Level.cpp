@@ -9,7 +9,9 @@
 #include "vfs/Mm1Source.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <format>
 
 namespace mm2::game {
@@ -17,6 +19,33 @@ namespace {
 
 // lvlSDL::CollidePolyToLevel's buffer size, kept for MM1's polygons too.
 constexpr int kMaxPolygons = 256;
+
+// OpenMM2: how far from the origin a collision polygon may reach, each way.
+// Chicago lies within 2 km of it (its bounds span x -1500..1871, y -14..205,
+// z -1943..1876); a polygon reaching beyond 8 km, or not finite, comes from
+// corrupt data. Its cell's bound is skipped at load with a warning, and
+// buildGrid drops any other such polygon (a fill from a mesh, a wall from a
+// facade or a road), so the 16 m grid stays within 1,001 cells a side.
+constexpr float kMaxReach = 8000.0f;
+// OpenMM2: the most entries the grid takes, each polygon listed in every grid
+// cell its box touches (Chicago's come to about 0.2 M). Past it the grid is
+// refused, with an error, and the level has no collision: a few big polygons
+// would otherwise ask for gigabytes.
+constexpr std::uint64_t kMaxGridEntries = std::uint64_t{1} << 22;
+
+bool withinReach(const Vec3& p) {
+    return std::fabs(p.x) <= kMaxReach && std::fabs(p.y) <= kMaxReach && std::fabs(p.z) <= kMaxReach;
+}
+
+// static_cast<int>(v) clamped to 0..n - 1, the range taken in float first: a
+// value far out, or NaN, would make the conversion undefined.
+int clampedCell(float v, int n) {
+    if (!(v >= 0.0f))
+        return 0;
+    if (v >= static_cast<float>(n))
+        return n - 1;
+    return std::min(static_cast<int>(v), n - 1);
+}
 
 // Chicago's cells with bounds of their own (renderweb.cpp LoadRoomBounds).
 std::string_view specialBound(std::string_view city, int cell) {
@@ -97,6 +126,18 @@ Mm1Level::Mm1Level(const city::Mm1City& city, const vfs::Vfs& vfs,
         auto bound = asset::parseMm1Bound(*bytes, &err);
         if (!bound) {
             log::warn("mm1: bound of cell {}: {}", cell.index, err);
+            continue;
+        }
+        const bool outOfReach = std::ranges::any_of(bound->polygons, [&](const asset::Mm1BoundPolygon& p) {
+            for (int i = 0; i < (p.quad() ? 4 : 3); ++i)
+                if (!withinReach(
+                        bound->vertices[static_cast<std::size_t>(p.vertices[static_cast<std::size_t>(i)])]))
+                    return true;
+            return false;
+        });
+        if (outOfReach) {
+            log::warn("mm1: bound of cell {} reaches more than {:.0f} km from the origin: skipped",
+                      cell.index, kMaxReach / 1000.0f);
             continue;
         }
         auto& room = m_rooms[static_cast<std::size_t>(cell.index)];
@@ -689,7 +730,9 @@ Mm1Level::Mm1Level(const city::Mm1City& city, const vfs::Vfs& vfs,
     {
         int railWalls = 0, railPieces = 0;
         for (const auto& f : city.facades) {
-            if (!str::iequals(f.name, "t_rail01") || f.cell >= m_rooms.size())
+            // (A rail out of reach, or not finite, is corrupt: its piece count could not be taken.)
+            if (!str::iequals(f.name, "t_rail01") || f.cell >= m_rooms.size() || !withinReach(f.start) ||
+                !withinReach(f.end))
                 continue;
             const float len = std::hypot(f.end.x - f.start.x, f.end.z - f.start.z);
             if (len < 0.5f)
@@ -731,36 +774,33 @@ Mm1Level::Mm1Level(const city::Mm1City& city, const vfs::Vfs& vfs,
 }
 
 bool Mm1Level::wallNear(const Vec3& e) const {
-        if (m_grid.empty())
-            return false;
-        const int gx = static_cast<int>((e.x - m_gridMinX) / kGridCell);
-        const int gz = static_cast<int>((e.z - m_gridMinZ) / kGridCell);
-        if (gx < 0 || gz < 0 || gx >= m_gridNx || gz >= m_gridNz)
-            return false;
-        for (const PolyRef& ref : m_grid[static_cast<std::size_t>(gz) * static_cast<std::size_t>(m_gridNx) + static_cast<std::size_t>(gx)]) {
-            const Poly& poly = m_rooms[ref.room].polys[ref.index];
-            if (std::fabs(poly.normal.y) > 0.5f)
-                continue;
-            const float nl = std::hypot(poly.normal.x, poly.normal.z);
-            if (nl < 1e-4f)
-                continue;
-            const float dx = -poly.normal.z / nl, dz = poly.normal.x / nl;
-            float lo = 1e9f, hi = -1e9f, tmin = 1e9f, tmax = -1e9f;
-            for (int c = 0; c < poly.count; ++c) {
-                const Vec3& q = poly.v[static_cast<std::size_t>(c)];
-                lo = std::min(lo, q.y);
-                hi = std::max(hi, q.y);
-                const float t = (q.x - e.x) * dx + (q.z - e.z) * dz;
-                tmin = std::min(tmin, t);
-                tmax = std::max(tmax, t);
-            }
-            const Vec3& q0 = poly.v[0];
-            const float dist = ((e.x - q0.x) * poly.normal.x + (e.z - q0.z) * poly.normal.z) / nl;
-            if (std::fabs(dist) < 1.5f && tmin - 0.3f <= 0.0f && tmax + 0.3f >= 0.0f && hi >= e.y + 0.5f &&
-                lo <= e.y + 0.3f)
-                return true;
-        }
+    std::size_t cell = 0;
+    if (!gridCellOf(e.x, e.z, cell))
         return false;
+    for (const PolyRef& ref : m_grid[cell]) {
+        const Poly& poly = m_rooms[ref.room].polys[ref.index];
+        if (std::fabs(poly.normal.y) > 0.5f)
+            continue;
+        const float nl = std::hypot(poly.normal.x, poly.normal.z);
+        if (nl < 1e-4f)
+            continue;
+        const float dx = -poly.normal.z / nl, dz = poly.normal.x / nl;
+        float lo = 1e9f, hi = -1e9f, tmin = 1e9f, tmax = -1e9f;
+        for (int c = 0; c < poly.count; ++c) {
+            const Vec3& q = poly.v[static_cast<std::size_t>(c)];
+            lo = std::min(lo, q.y);
+            hi = std::max(hi, q.y);
+            const float t = (q.x - e.x) * dx + (q.z - e.z) * dz;
+            tmin = std::min(tmin, t);
+            tmax = std::max(tmax, t);
+        }
+        const Vec3& q0 = poly.v[0];
+        const float dist = ((e.x - q0.x) * poly.normal.x + (e.z - q0.z) * poly.normal.z) / nl;
+        if (std::fabs(dist) < 1.5f && tmin - 0.3f <= 0.0f && tmax + 0.3f >= 0.0f && hi >= e.y + 0.5f &&
+            lo <= e.y + 0.3f)
+            return true;
+    }
+    return false;
 }
 
 int Mm1Level::guardElevatedEdges(const city::Mm1AiMap& map) {
@@ -879,13 +919,10 @@ bool Mm1Level::groundNear(const Vec3& p, float below, float above) const {
 }
 
 const Mm1Level::Poly* Mm1Level::groundPolyNear(const Vec3& p, float below, float above) const {
-    if (m_grid.empty())
+    std::size_t cell = 0;
+    if (!gridCellOf(p.x, p.z, cell))
         return nullptr;
-    const int x = static_cast<int>((p.x - m_gridMinX) / kGridCell);
-    const int z = static_cast<int>((p.z - m_gridMinZ) / kGridCell);
-    if (x < 0 || z < 0 || x >= m_gridNx || z >= m_gridNz)
-        return nullptr;
-    for (const PolyRef& ref : m_grid[static_cast<std::size_t>(z) * static_cast<std::size_t>(m_gridNx) + static_cast<std::size_t>(x)]) {
+    for (const PolyRef& ref : m_grid[cell]) {
         const Poly& poly = m_rooms[ref.room].polys[ref.index];
         if (poly.normal.y < 0.7f || p.x < poly.box.min.x || p.x > poly.box.max.x || p.z < poly.box.min.z ||
             p.z > poly.box.max.z)
@@ -912,7 +949,48 @@ const Mm1Level::Poly* Mm1Level::groundPolyNear(const Vec3& p, float below, float
     return nullptr;
 }
 
+bool Mm1Level::gridCellOf(float x, float z, std::size_t& index) const {
+    if (m_grid.empty())
+        return false;
+    // Truncated toward zero as an int conversion would, the range taken in
+    // float first (a position far out, or NaN, would overflow it).
+    const float fx = (x - m_gridMinX) / kGridCell, fz = (z - m_gridMinZ) / kGridCell;
+    if (!(fx > -1.0f && fz > -1.0f && fx < static_cast<float>(m_gridNx) && fz < static_cast<float>(m_gridNz)))
+        return false;
+    index = static_cast<std::size_t>(static_cast<int>(fz)) * static_cast<std::size_t>(m_gridNx) +
+            static_cast<std::size_t>(static_cast<int>(fx));
+    return true;
+}
+
 void Mm1Level::buildGrid() {
+    m_grid.clear();
+    m_gridNx = m_gridNz = 0;
+    if (m_gridRefused)
+        return;
+    // OpenMM2: polygons out of kMaxReach (or not finite) are dropped, from the
+    // rooms too, so the grid's size and buildSoup's stay bounded.
+    int dropped = 0, droppedRoom = 0;
+    for (std::size_t r = 0; r < m_rooms.size(); ++r) {
+        auto& polys = m_rooms[r].polys;
+        const auto gone = std::ranges::remove_if(polys, [](const Poly& p) {
+            for (int i = 0; i < p.count; ++i)
+                if (!withinReach(p.v[static_cast<std::size_t>(i)]))
+                    return true;
+            return !p.box.valid();
+        });
+        if (gone.empty())
+            continue;
+        if (!dropped)
+            droppedRoom = static_cast<int>(r);
+        dropped += static_cast<int>(gone.size());
+        polys.erase(gone.begin(), gone.end());
+    }
+    if (dropped) {
+        m_polygonCount -= dropped;
+        log::warn(
+            "mm1 collision: {} polygons (cell {}'s first) reach more than {:.0f} km from the origin: dropped",
+            dropped, droppedRoom, kMaxReach / 1000.0f);
+    }
     Aabb all;
     for (const auto& room : m_rooms)
         for (const Poly& p : room.polys) {
@@ -921,18 +999,35 @@ void Mm1Level::buildGrid() {
         }
     if (!all.valid())
         return;
+    // (Within kMaxReach: at most 1,001 cells a side.)
+    const int nx = static_cast<int>((all.max.x - all.min.x) / kGridCell) + 1;
+    const int nz = static_cast<int>((all.max.z - all.min.z) / kGridCell) + 1;
+    auto range = [&](const Aabb& b) {
+        return std::array<int, 4>{std::clamp(static_cast<int>((b.min.x - all.min.x) / kGridCell), 0, nx - 1),
+                                  std::clamp(static_cast<int>((b.max.x - all.min.x) / kGridCell), 0, nx - 1),
+                                  std::clamp(static_cast<int>((b.min.z - all.min.z) / kGridCell), 0, nz - 1),
+                                  std::clamp(static_cast<int>((b.max.z - all.min.z) / kGridCell), 0, nz - 1)};
+    };
+    std::uint64_t entries = 0;
+    for (const auto& room : m_rooms)
+        for (const Poly& p : room.polys) {
+            const auto [x0, x1, z0, z1] = range(p.box);
+            entries += static_cast<std::uint64_t>(x1 - x0 + 1) * static_cast<std::uint64_t>(z1 - z0 + 1);
+        }
+    if (entries > kMaxGridEntries) {
+        m_gridRefused = true;
+        log::error("mm1 collision: the polygons would fill {} grid entries, more than {}: no collision",
+                   entries, kMaxGridEntries);
+        return;
+    }
     m_gridMinX = all.min.x;
     m_gridMinZ = all.min.z;
-    m_gridNx = static_cast<int>((all.max.x - all.min.x) / kGridCell) + 1;
-    m_gridNz = static_cast<int>((all.max.z - all.min.z) / kGridCell) + 1;
+    m_gridNx = nx;
+    m_gridNz = nz;
     m_grid.assign(static_cast<std::size_t>(m_gridNx) * static_cast<std::size_t>(m_gridNz), {});
     for (std::size_t r = 0; r < m_rooms.size(); ++r)
         for (std::size_t i = 0; i < m_rooms[r].polys.size(); ++i) {
-            const Aabb& b = m_rooms[r].polys[i].box;
-            const int x0 = std::clamp(static_cast<int>((b.min.x - m_gridMinX) / kGridCell), 0, m_gridNx - 1);
-            const int x1 = std::clamp(static_cast<int>((b.max.x - m_gridMinX) / kGridCell), 0, m_gridNx - 1);
-            const int z0 = std::clamp(static_cast<int>((b.min.z - m_gridMinZ) / kGridCell), 0, m_gridNz - 1);
-            const int z1 = std::clamp(static_cast<int>((b.max.z - m_gridMinZ) / kGridCell), 0, m_gridNz - 1);
+            const auto [x0, x1, z0, z1] = range(m_rooms[r].polys[i].box);
             for (int z = z0; z <= z1; ++z)
                 for (int x = x0; x <= x1; ++x)
                     m_grid[static_cast<std::size_t>(z) * static_cast<std::size_t>(m_gridNx) + static_cast<std::size_t>(x)]
@@ -966,10 +1061,14 @@ void Mm1Level::collectNear(const Vec3& centre, float radius, int limit, phys::Le
     thread_local std::vector<Candidate> hits;
     refs.clear();
     hits.clear();
-    const int x0 = std::clamp(static_cast<int>((centre.x - r.x - m_gridMinX) / kGridCell), 0, m_gridNx - 1);
-    const int x1 = std::clamp(static_cast<int>((centre.x + r.x - m_gridMinX) / kGridCell), 0, m_gridNx - 1);
-    const int z0 = std::clamp(static_cast<int>((centre.z - r.z - m_gridMinZ) / kGridCell), 0, m_gridNz - 1);
-    const int z1 = std::clamp(static_cast<int>((centre.z + r.z - m_gridMinZ) / kGridCell), 0, m_gridNz - 1);
+    // (A sphere that is not a number meets nothing.)
+    if (!(std::isfinite(centre.x) && std::isfinite(centre.y) && std::isfinite(centre.z) &&
+          std::isfinite(radius)))
+        return;
+    const int x0 = clampedCell((centre.x - r.x - m_gridMinX) / kGridCell, m_gridNx);
+    const int x1 = clampedCell((centre.x + r.x - m_gridMinX) / kGridCell, m_gridNx);
+    const int z0 = clampedCell((centre.z - r.z - m_gridMinZ) / kGridCell, m_gridNz);
+    const int z1 = clampedCell((centre.z + r.z - m_gridMinZ) / kGridCell, m_gridNz);
     for (int z = z0; z <= z1; ++z)
         for (int x = x0; x <= x1; ++x) {
             const auto& cell =
@@ -1021,6 +1120,10 @@ void Mm1Level::collectNear(const Vec3& centre, float radius, int limit, phys::Le
 }
 
 phys::PolygonSoup Mm1Level::buildSoup(const phys::MaterialTable& materials) const {
+    // (The soup grids its polygons as buildGrid does: none when the grid was
+    // refused; the polygons out of reach were dropped by buildGrid.)
+    if (m_gridRefused)
+        return {};
     phys::SoupGeometry g;
     g.materialNames = m_soupNames;
     for (const auto& room : m_rooms)

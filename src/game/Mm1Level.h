@@ -124,12 +124,18 @@ private:
         bool operator==(const PolyRef& o) const { return room == o.room && index == o.index; }
     };
     static constexpr float kGridCell = 16.0f;
+    // Builds the grid again after polygons were added or dropped. Polygons
+    // reaching beyond kMaxReach (Mm1Level.cpp) are dropped first; past
+    // kMaxGridEntries the grid is refused for good (m_gridRefused).
     void buildGrid();
+    // The grid column holding x, z; false outside the grid.
+    bool gridCellOf(float x, float z, std::size_t& index) const;
     // collect's work: at most `limit` polygons (0: all) into `out`, not cleared.
     void collectNear(const Vec3& centre, float radius, int limit, phys::LevelBound& out) const;
     float m_gridMinX = 0.0f, m_gridMinZ = 0.0f;
     int m_gridNx = 0, m_gridNz = 0;
     std::vector<std::vector<PolyRef>> m_grid;
+    bool m_gridRefused = false; // the polygons would fill the grid past kMaxGridEntries: no collision
 
     std::vector<Room> m_rooms; // by cell index
     std::vector<std::optional<float>> m_waterLevels; // by cell index (waterLevel)
