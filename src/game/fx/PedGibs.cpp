@@ -515,30 +515,48 @@ void PedGibs::explode(const asset::PedType& type, int variant, std::span<const M
         const Vec3 off = direction();
         return bones[std::min(i, bones.size() - 1)].m3 + off * 0.08f;
     };
+    // A bone of one lying on the ground, or on a slope, may be under it:
+    // each piece starts on this side of whatever lies between it and the
+    // body's middle, at least 0.4 m over its lowest bone and so above the
+    // road (the ground snap only looks down from a piece, so that a ceiling
+    // is never taken for a floor).
+    float lowest = middle.y;
+    for (const Mat34& b : bones)
+        lowest = std::min(lowest, b.m3.y);
+    const Vec3 inside{middle.x, std::max(middle.y, lowest + 0.4f), middle.z};
+    auto above = [&](const Vec3& at, float lift) {
+        Vec3 point, normal;
+        return probe(inside, at, point, normal) ? point + normal * lift : at;
+    };
+    auto spawn = [&](std::shared_ptr<const GibMesh> mesh, const Vec3& at, const Vec3& v, float bounce,
+                     float life) {
+        const float lift = mesh ? mesh->radius : 0.0f;
+        return addGib(std::move(mesh), above(at, lift), v, bounce, life);
+    };
     const Parts parts = cutUp(type, variant, bones);
     for (std::size_t p = 0; p < kGibParts; ++p) {
         if (!parts.meshes[p])
             continue;
         const Vec3 v = launch(parts.centers[p], 4.0f, 5.0f);
         const float life = range(16.0f, 24.0f);
-        if (Gib* gib = addGib(parts.meshes[p], parts.centers[p], v, 0.3f, life))
+        if (Gib* gib = spawn(parts.meshes[p], parts.centers[p], v, 0.3f, life))
             gib->drip = range(0.02f, 0.08f);
     }
     for (int i = 0; i < 14; ++i) {
         const Vec3 at = bonePoint();
         const Vec3 v = launch(at, 5.0f, 6.0f);
         const auto& mesh = m_meat[static_cast<std::size_t>(i) % m_meat.size()];
-        addGib(mesh, at, v, 0.2f, range(10.0f, 18.0f));
+        spawn(mesh, at, v, 0.2f, range(10.0f, 18.0f));
     }
     for (int i = 0; i < 3; ++i) {
         const Vec3 at = bonePoint();
         const Vec3 v = launch(at, 4.0f, 6.0f);
-        addGib(m_bone, at, v, 0.4f, range(12.0f, 18.0f));
+        spawn(m_bone, at, v, 0.4f, range(12.0f, 18.0f));
     }
     const Vec3 face = parts.meshes[0] ? parts.centers[0] : middle + Vec3{0, 0.6f, 0};
     for (int i = 0; i < 2; ++i) {
         const Vec3 v = launch(face, 3.0f, 7.0f);
-        addGib(m_eye, face, v, 0.7f, range(14.0f, 20.0f));
+        spawn(m_eye, face, v, 0.7f, range(14.0f, 20.0f));
     }
     for (int i = 0; i < 110; ++i) {
         const Vec3 at = bonePoint();
@@ -547,7 +565,7 @@ void PedGibs::explode(const asset::PedType& type, int variant, std::span<const M
         Vec3 v = carry * along;
         v += out * (range(1.0f, 6.0f) * force);
         v += Vec3{0, range(0.0f, 3.5f) * force, 0};
-        addDrop(at, v, range(0.015f, 0.05f));
+        addDrop(above(at, 0.01f), v, range(0.015f, 0.05f));
     }
     for (int i = 0; i < 8; ++i) {
         const Vec3 off = direction();
@@ -606,8 +624,12 @@ bool PedGibs::kick(Gib& gib, const GibCar& car) {
         return false;
     Vec3 v = gib.velocity - car.velocity;
     const float into = v.dot(out);
-    if (into >= 0.0f && !gib.resting)
-        return false; // already on its way out
+    // Left alone only if it is out within an update anyway: out at the back
+    // as the car goes on over it, or out of that side.
+    const Vec3 back = car.frame.transformDir({0, 0, 1});
+    const float behind = v.dot(back) * FixedTicker::kStep, beside = into * FixedTicker::kStep;
+    if (!gib.resting && (behind > hi.z - at.z || (into >= 0.0f && beside > side->depth)))
+        return false;
     const Vec3 to = gib.transform.m3 + out * side->depth;
     Vec3 point, normal;
     gib.transform.m3 = probe(gib.transform.m3, to + out * r, point, normal) ? point + normal * r : to;

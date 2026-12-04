@@ -485,14 +485,77 @@ TEST(AudioParityWorld, PedestrianVoicesFollowMm2) {
         int slotPriority() const override { return 50; }
         void slotLost() override {}
         bool take() { return acquireSlot(true); }
-    } loud;
+    };
+    Loud loud;
     loud.setManager(&one);
     ASSERT_TRUE(loud.take());
     EXPECT_FALSE(alone.audible(7));
     ASSERT_EQ(mixer.activeVoices(), 1); // the line goes on
     alone.silence(7);
     EXPECT_EQ(mixer.activeVoices(), 0);
+    loud.releaseSlot();
+
+    // Another pedestrian's line on that voice since is not this one's to stop.
+    PedestrianSoundInput other{8, "pedmodel_woman", {10, 0, 0}, false};
+    const auto scream = [&](PedestrianSoundInput& who) {
+        bool said = false;
+        for (int seed = 1; seed < 40 && !said; ++seed) {
+            FixedSeedSource fixed(seed);
+            who.avoiding = true;
+            alone.update({&who, 1}, listener, 20.0f, 0.02f);
+            who.avoiding = false;
+            alone.update({&who, 1}, listener, 20.0f, 0.02f);
+            said = alone.speaking(who.id);
+        }
+        return said;
+    };
+    ASSERT_TRUE(scream(other));
+    ASSERT_TRUE(loud.take());
+    ASSERT_EQ(mixer.activeVoices(), 1); // pedestrian 8's line goes on
+    alone.silence(7);
+    EXPECT_EQ(mixer.activeVoices(), 1);
+    alone.silence(8);
+    EXPECT_EQ(mixer.activeVoices(), 0);
+    loud.releaseSlot();
     alone.stop();
+    mixer.stopAll();
+
+    // Its own line on a voice it lost goes, whatever slot it holds now.
+    Object3DManager two(2);
+    PedestrianAudio pair;
+    pair.load(data.vfs, bank, mixer, &two);
+    const auto screamIn = [&](PedestrianAudio& audio, PedestrianSoundInput& who) {
+        bool said = false;
+        for (int seed = 1; seed < 40 && !said; ++seed) {
+            FixedSeedSource fixed(seed);
+            who.avoiding = true;
+            audio.update({&who, 1}, listener, 20.0f, 0.02f);
+            who.avoiding = false;
+            audio.update({&who, 1}, listener, 20.0f, 0.02f);
+            said = audio.speaking(who.id);
+        }
+        return said;
+    };
+    ASSERT_TRUE(screamIn(pair, woman)); // on slot 0
+    Loud filler, thief;
+    filler.setManager(&two);
+    thief.setManager(&two);
+    ASSERT_TRUE(filler.take()); // slot 1
+    ASSERT_TRUE(thief.take());  // slot 0, from the pedestrian
+    ASSERT_FALSE(pair.audible(7));
+    filler.releaseSlot();
+    // Asked again, it gets slot 1 (no new line: its voice there is quiet).
+    PedestrianSoundInput again = woman;
+    again.avoiding = true;
+    {
+        FixedSeedSource none(1000);
+        pair.update({&again, 1}, listener, 20.0f, 0.02f);
+    }
+    ASSERT_EQ(mixer.activeVoices(), 1);
+    pair.silence(7);
+    EXPECT_EQ(mixer.activeVoices(), 0);
+    thief.releaseSlot();
+    pair.stop();
     peds.stop();
 }
 

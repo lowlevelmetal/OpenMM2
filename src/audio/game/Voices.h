@@ -181,8 +181,15 @@ public:
     };
 
     void load(Mixer& mixer, SoundBank& bank, CreatureVoiceDef def);
-    void setOwner(Owner* owner) { m_owner = owner; }
+    void setOwner(Owner* owner) {
+        m_owner = owner;
+        if (owner)
+            m_lastOwner = owner;
+    }
     Owner* owner() const { return m_owner; }
+    // OpenMM2 (PedestrianAudio::silence): the last owner it had, kept when
+    // the owner lets it go (its lines may still be sounding). Only compared.
+    const Owner* lastOwner() const { return m_lastOwner; }
     // AudCreature::Update(speed): AudCreatureContainer::UpdateStatics updates
     // every creature every frame with the player's speed. Each block counts
     // the time the speed spends in and out of its range; a queued near-miss
@@ -234,6 +241,7 @@ private:
     float m_impactTime = 0;
     std::size_t m_impactLine = 0;
     Owner* m_owner = nullptr;
+    const Owner* m_lastOwner = nullptr;
     // AudCreatureAvoid / AudCreatureImpact start at attenuation 1, pan 0.
     float m_attenuation = 1.0f, m_pan = 0.0f, m_distance2 = 0.0f;
 };

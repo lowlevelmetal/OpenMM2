@@ -224,7 +224,8 @@ tests in `tests/game/test_ped_gibs.cpp`.
   run and dive as ever), so many still get away.
 * **Off the streets**: `ai::Pedestrians::remove` puts the pedestrian back at
   the head of the pool, as `aiMap::ClearPeds` does, so it is placed again on
-  the next road populated. Its scream is cut off (`PedestrianAudio::silence`).
+  the next road populated. Its scream is cut off (`PedestrianAudio::silence`),
+  also one still sounding after a louder sound took its slot.
   The car, the rules and the network feel nothing of it. In a network game
   each machine has its own pedestrians (as in MM2) and bursts its own. With
   the option off nothing differs; with it on, a pedestrian that is gone no
@@ -237,10 +238,12 @@ tests in `tests/game/test_ped_gibs.cpp`.
   They take 0.4-1.1 times the car's velocity (at most 26 m/s of it) with
   them, and more out and up the harder the hit; gravity 9.8 m/s², a bounce
   off whatever the world's static probe geometry has, then they lie down on
-  their long side, on their lowest corner. Two updates after the burst the
-  car starts kicking the ones it drives into out of its box, never down
-  and never through the city (one way: the car feels nothing); one it
-  overtakes on its way out behind is left to go. 10-24 s each, at most 400.
+  their long side, on their lowest corner. Each starts on the near side of
+  whatever lies between it and the body (one lying on a slope has bones
+  under the road). Two updates after the burst the car pushes those in its
+  box out of the nearest side that does not face down, never through the
+  city, unless they are out within an update anyway (one way: the car feels
+  nothing). 10-24 s each, at most 400.
 * **Blood**: 110 drops a burst, more from the flying parts; a drop that lands
   leaves a stain drawn out along its way, on the ground or a wall, 6 in 10
   times. A puddle spreads under the hit over a grid laid on the ground, and

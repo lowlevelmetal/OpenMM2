@@ -112,12 +112,16 @@ public:
         if (hasSlot())
             lose();
     }
-    // Also a line still sounding after the slot went to a nearer or louder
-    // sound (MM2 lets it end), unless another pedestrian has the voice now.
+    // Its voice, and any of its file's voices it had last and that nobody
+    // has now: a line still sounding after the slot went to a nearer or
+    // louder sound (MM2 lets it end).
     void silence() {
-        CreatureVoice* voice = m_creature ? m_creature : m_lastCreature;
-        if (voice && (voice == m_creature || !voice->owner()))
-            voice->stop();
+        if (m_set >= 0 && static_cast<std::size_t>(m_set) < m_audio.m_sets.size())
+            for (CreatureVoice& voice : m_audio.m_sets[static_cast<std::size_t>(m_set)].perSlot)
+                if (voice.owner() == this || (!voice.owner() && voice.lastOwner() == this))
+                    voice.stop();
+        if (m_creature)
+            m_creature->stop();
         stop();
     }
     bool holdsSlot() const { return hasSlot(); }
@@ -141,7 +145,6 @@ private:
             return;
         const int slot = manager() ? manager()->slotOf(this) : 0;
         m_creature = m_audio.creature(m_set, slot);
-        m_lastCreature = m_creature;
         if (m_creature)
             m_creature->setOwner(this);
     }
@@ -175,8 +178,6 @@ private:
     std::string m_type;
     int m_set = -1;                      // +0x64: the voice file, -1 none
     CreatureVoice* m_creature = nullptr; // +0x60
-    // OpenMM2 (silence): the voice it last had, kept when the slot goes.
-    CreatureVoice* m_lastCreature = nullptr;
     bool m_echo = false;                 // +0x71
     Audio3D m_3d;
     Vec3 m_position;

@@ -63,7 +63,7 @@ public:
     void impact(int id, float force);
     // OpenMM2 extra (the PED GIBS option): pedestrian `id` is gone: its voice
     // stops in mid-scream (also one still sounding after its slot went, if
-    // no other pedestrian has that voice now) and its slot goes.
+    // no other pedestrian has had that voice since) and its slot goes.
     void silence(int id);
     void stop();
 

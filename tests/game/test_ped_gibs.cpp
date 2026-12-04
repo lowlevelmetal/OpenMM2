@@ -510,31 +510,64 @@ TEST(PedGibs, AnUpsetCarNeverPushesPiecesIntoTheRoad) {
     }
 }
 
-// Two updates after the burst the car pushes what is still in it on ahead.
+// Two updates after the burst the car pushes what is still in it out, unless
+// it is out within an update anyway.
 TEST(PedGibs, PiecesDoNotLingerInTheCar) {
-    PedGibs gibs;
-    gibs.setProbe(flatGround);
-    const Vec3 v{0, 0, -25};
-    // The car's front bumper (z -2.5 in its frame) at the pedestrian.
-    float z = 2.4f;
-    gibs.explode(figure(), 0, standing({0, 0, 0}), v);
-    int inside = 0, frames = 0;
-    for (int i = 0; i < 40; ++i, z -= 25.0f * kFrame) {
-        GibCar car = carAt({0, 0, z + 25.0f * kFrame}, {0, 0, z}, v);
-        gibs.update(kFrame, {&car, 1});
-        if (i < 4)
-            continue;
-        ++frames;
-        for (const auto& g : gibs.gibs()) {
-            const Vec3 at = car.frame.untransform(g.transform.m3);
-            const float r = g.mesh->radius;
-            if (at.x > car.box.min.x + r && at.x < car.box.max.x - r && at.y > car.box.min.y + r &&
-                at.y < car.box.max.y - r && at.z > car.box.min.z + r && at.z < car.box.max.z - r)
-                ++inside;
+    for (const float speed : {10.0f, 25.0f, 45.0f}) {
+        PedGibs gibs;
+        gibs.setProbe(flatGround);
+        const Vec3 v{0, 0, -speed};
+        // The pedestrian half a metre inside the car's front (z -2.5 in its frame).
+        float z = 2.0f;
+        gibs.explode(figure(), 0, standing({0, 0, 0}), v);
+        int longest = 0;
+        std::vector<int> run(gibs.gibs().size());
+        for (int i = 0; i < 60; ++i, z -= speed * kFrame) {
+            GibCar car = carAt({0, 0, z + speed * kFrame}, {0, 0, z}, v);
+            gibs.update(kFrame, {&car, 1});
+            ASSERT_EQ(gibs.gibs().size(), run.size());
+            for (std::size_t k = 0; k < run.size(); ++k) {
+                const Vec3 at = car.frame.untransform(gibs.gibs()[k].transform.m3);
+                const bool inside = at.x > car.box.min.x && at.x < car.box.max.x && at.y > car.box.min.y &&
+                                    at.y < car.box.max.y && at.z > car.box.min.z && at.z < car.box.max.z;
+                run[k] = inside ? run[k] + 1 : 0;
+                longest = std::max(longest, run[k]);
+            }
         }
+        // The two updates of grace and one more.
+        EXPECT_LE(longest, 4) << speed << " m/s";
     }
-    // Hardly any piece-frames deep inside the body, of 30 pieces x 36 frames.
-    EXPECT_LT(inside, 30) << frames;
+}
+
+// One lying on the road, its bones a little under it (or on a slope): every
+// piece starts above the road, and none falls through it.
+TEST(PedGibs, PiecesBornUnderTheRoadComeUpOnIt) {
+    // The city's probe geometry is two-sided.
+    const auto road = [](const Vec3& from, const Vec3& to, Vec3& point, Vec3& normal) {
+        if ((from.y < 0.0f) == (to.y < 0.0f) || from.y == to.y)
+            return false;
+        point = lerp(from, to, from.y / (from.y - to.y));
+        point.y = 0.0f;
+        normal = {0, 1, 0};
+        return true;
+    };
+    PedGibs gibs;
+    gibs.setProbe(road);
+    std::vector<Mat34> lying;
+    for (int i = 0; i < 19; ++i)
+        lying.push_back(
+            Mat34::translation({0.1f * static_cast<float>(i % 5), 0.04f * static_cast<float>(i / 5) - 0.12f,
+                                0.12f * static_cast<float>(i)}));
+    for (int i = 0; i < 10; ++i)
+        gibs.explode(figure(), 0, lying, {0, 0, -6.0f - static_cast<float>(i) * 3.0f});
+    for (const auto& g : gibs.gibs())
+        EXPECT_GE(g.transform.m3.y, 0.0f);
+    for (const auto& d : gibs.drops())
+        EXPECT_GE(d.position.y, 0.0f);
+    run(gibs, 6.0f);
+    ASSERT_FALSE(gibs.gibs().empty());
+    for (const auto& g : gibs.gibs())
+        EXPECT_GT(g.transform.m3.y, 0.0f);
 }
 
 // The lumps, bones and eyes: closed, facing outwards.
