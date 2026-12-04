@@ -840,6 +840,7 @@ void Hud::drawMap(const Session& session, const PlayerState& player, std::span<c
     if (!m_mm1MapCity.empty()) {
         // MM1's map is 2D (drawMm1Map, in the overlay): keep the blips for it.
         m_mm1Blips.assign(blips.begin(), blips.end());
+        m_mm1MapShown = true;
         return;
     }
     const GpuModel* mapModel = m_models.get("hudmap_" + m_city);
@@ -1122,7 +1123,12 @@ void Hud::setMm1Map(const std::string& city, const std::array<float, 4>& extent)
 
 void Hud::drawMm1Map(render::Overlay2D& ov, ui::TextureCache& art, const Session& session,
                      const PlayerState& player) {
-    if (m_options.mapMode == MapMode::Off || m_mm1MapCity.empty())
+    // Only in frames whose scene pass drew the map (drawMap): not under the
+    // Escape popup, which hides MM2's map too and under which the cars'
+    // icons would stand still.
+    const bool shown = m_mm1MapShown;
+    m_mm1MapShown = false;
+    if (!shown || m_options.mapMode == MapMode::Off || m_mm1MapCity.empty())
         return;
     // mmHudMap::Cull: the city bitmap (the 640 one, as at 640 x 480 and up:
     // MMSTATE's high-resolution flag) through a window the size of the map's

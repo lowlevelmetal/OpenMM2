@@ -408,6 +408,10 @@ private:
     std::string m_mm1MapCity;           // setMm1Map
     std::array<float, 4> m_mm1Extent{}; // x min, z min, x max, z max
     std::vector<MapBlip> m_mm1Blips;    // drawMap's, for drawMm1Map
+    // drawMap ran since the last drawMm1Map: the map is shown this frame
+    // (RaceScreen calls drawMap only then: not under a popup but the chat
+    // line, mmPopup::ProcessEscape).
+    bool m_mm1MapShown = false;
 };
 
 } // namespace mm2::game::session
