@@ -164,11 +164,21 @@ private:
     GLuint compileProgram(const char* vs, const char* fs, std::string* error);
     void createSceneTargets();
     void destroySceneTargets();
-    // OpenMM2 post-processing chain (bloom): textures at fractions of the
-    // scene target, drawn with full-screen passes before the composite.
-    void createPostTargets();
-    void destroyPostTargets();
+    // OpenMM2 post-processing chain (bloom, ambient occlusion...): textures
+    // drawn with full-screen passes before the composite, each made when its
+    // effect first runs (none with every filter off, as in 0.5.0) and freed
+    // once unused for kIdleFrames.
     struct PostTarget;
+    bool ensurePostTarget(PostTarget& t, GLenum internalFormat, GLenum format, GLenum type,
+                          std::uint32_t width, std::uint32_t height, const char* name);
+    void destroyPostTarget(PostTarget& t);
+    bool ensureBloomTargets();
+    bool ensureDepthCopy();
+    void destroyPostTargets();
+    // The images of OpenMM2 options unused for kIdleFrames frames (turned
+    // off): the post targets, the shadow map, the probe.
+    void freeIdleTargets();
+    void destroyShadowMap();
     void beginPostPasses();
     // One full-screen pass into `dst` with `program`, textures on units 0
     // and 1 (tex1 0: tex0 again) and `size` bytes of DrawBlock constants.
@@ -230,7 +240,15 @@ private:
     struct PostTarget {
         GLuint tex = 0, fbo = 0;
         std::uint32_t width = 0, height = 0;
+        std::uint64_t used = 0; // m_frameCount when its effect last ran
+        bool failed = false;    // could not be made: not tried again until the scene targets are made again
     };
+    // Frames begun: the clock of the OpenMM2 options' images, freed once
+    // unused for kIdleFrames (about 20 s at 60 fps; not at once, so that
+    // toggling an option back and forth does not make them again).
+    std::uint64_t m_frameCount = 0;
+    static constexpr std::uint64_t kIdleFrames = 1200;
+    bool m_bloomFailed = false; // the bloom chain could not be made (ensureBloomTargets)
     std::array<PostTarget, detail::kBloomLevels> m_bloomDown;
     std::array<PostTarget, detail::kBloomLevels - 1> m_bloomUp;
     GLuint m_progBloom = 0, m_progDepthCopy = 0, m_progAo = 0, m_progAoBlur = 0;
@@ -254,9 +272,13 @@ private:
     const PostTarget* m_postCurrent = nullptr; // the last post image written this frame (null: the scene)
     GLuint m_progSsr = 0, m_progShafts = 0, m_progBlur = 0;
     GLuint m_depthTex = 0, m_depthFbo = 0;
+    bool m_depthCopyFailed = false;
+    std::uint64_t m_depthCopyUsed = 0;
     // Sun shadows (beginShadowPass): the shadow map, unit 2 of mesh draws.
     GLuint m_shadowTex = 0, m_shadowFbo = 0;
     std::uint32_t m_shadowSize = 0;
+    std::uint32_t m_shadowFailedSize = 0; // a size that could not be made (not tried every frame)
+    std::uint64_t m_shadowUsed = 0;       // m_frameCount of the last shadow pass
     bool m_shadowThisFrame = false; // the map holds this frame's shadows
     bool m_shadowKept = false;      // the last shadow pass kept earlier frames' shadows
     GLuint m_boundShadowTex = ~0u;
@@ -265,6 +287,7 @@ private:
     std::uint32_t m_probeId = 0;
     GLuint m_probeFbo = 0, m_probeDepthRb = 0;
     Extent2D m_probeExtent;
+    std::uint64_t m_probeUsed = 0; // m_frameCount of the last probe pass
     bool m_probeThisFrame = false; // the texture holds this frame's probe
     bool m_probeKept = false;      // the last probe pass kept earlier frames' colour
     void destroyProbe();
@@ -376,26 +399,26 @@ bool GlDevice::init(const DeviceCreateInfo& ci, std::string* error) {
         m_progOverlay = compileProgram(MM2_SHADER_GLSL(overlay_vert), MM2_SHADER_GLSL(overlay_frag), &perr);
     if (m_progOverlay)
         m_progComposite = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(composite_frag), &perr);
-    if (m_progComposite)
-        m_progBloom = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(bloom_frag), &perr);
-    if (m_progBloom)
-        m_progDepthCopy = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(depthcopy_frag), &perr);
-    if (m_progDepthCopy)
-        m_progAo = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(ao_frag), &perr);
-    if (m_progAo)
-        m_progAoBlur = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(aoblur_frag), &perr);
-    if (m_progAoBlur)
-        m_progSsr = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(ssr_frag), &perr);
-    if (m_progSsr)
-        m_progShafts = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(shafts_frag), &perr);
-    if (m_progShafts)
-        m_progBlur = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(motionblur_frag), &perr);
-    if (m_progBlur)
-        m_progTaa = compileProgram(MM2_SHADER_GLSL(composite_vert), MM2_SHADER_GLSL(taa_frag), &perr);
-    if (!m_progTaa) {
+    if (!m_progComposite) {
         *error = "shader compilation failed: " + perr;
         return false;
     }
+    // OpenMM2 post-processing: a driver that rejects one of these turns
+    // that effect off (runAo and runBloom check), the game runs.
+    auto optional = [&](GLuint& out, const char* fs, const char* name) {
+        std::string err;
+        out = compileProgram(MM2_SHADER_GLSL(composite_vert), fs, &err);
+        if (!out)
+            log::warn("gl: the {} shader failed to compile; that effect is off: {}", name, err);
+    };
+    optional(m_progBloom, MM2_SHADER_GLSL(bloom_frag), "bloom");
+    optional(m_progDepthCopy, MM2_SHADER_GLSL(depthcopy_frag), "depth copy");
+    optional(m_progAo, MM2_SHADER_GLSL(ao_frag), "ambient occlusion");
+    optional(m_progAoBlur, MM2_SHADER_GLSL(aoblur_frag), "ambient occlusion blur");
+    optional(m_progSsr, MM2_SHADER_GLSL(ssr_frag), "wet roads");
+    optional(m_progShafts, MM2_SHADER_GLSL(shafts_frag), "sun shafts");
+    optional(m_progBlur, MM2_SHADER_GLSL(motionblur_frag), "motion blur");
+    optional(m_progTaa, MM2_SHADER_GLSL(taa_frag), "TAA");
 
     // One VAO per vertex format, plus an empty one for attribute-less draws.
     gl.GenVertexArrays(1, &m_vaoMesh);
@@ -664,8 +687,7 @@ BufferSlice GlDevice::uploadTransient(BufferKind kind, std::span<const std::byte
 
 // --- Targets -------------------------------------------------------------------
 
-void GlDevice::destroySceneTargets() {
-    destroyPostTargets();
+void GlDevice::destroyShadowMap() {
     if (m_shadowFbo)
         gl.DeleteFramebuffers(1, &m_shadowFbo);
     if (m_shadowTex)
@@ -674,6 +696,12 @@ void GlDevice::destroySceneTargets() {
     m_shadowSize = 0;
     m_shadowThisFrame = false;
     m_boundShadowTex = ~0u;
+}
+
+void GlDevice::destroySceneTargets() {
+    destroyPostTargets();
+    destroyShadowMap();
+    m_shadowFailedSize = 0;
     if (m_sceneFbo)
         gl.DeleteFramebuffers(1, &m_sceneFbo);
     if (m_resolveFbo)
@@ -728,80 +756,112 @@ void GlDevice::createSceneTargets() {
     }
     gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
     log::debug("gl: scene target {}x{} ({}x MSAA), output {}x{}", w, h, m_samples, m_output.width, m_output.height);
-    createPostTargets();
 }
 
-void GlDevice::createPostTargets() {
-    auto make = [&](PostTarget& t, GLenum internalFormat, GLenum format, GLenum type, std::uint32_t w,
-                    std::uint32_t h) {
-        t.width = w;
-        t.height = h;
-        gl.GenTextures(1, &t.tex);
-        gl.ActiveTexture(GL_TEXTURE0);
-        gl.BindTexture(GL_TEXTURE_2D, t.tex);
-        m_boundTex[0] = ~0u;
-        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-        gl.TexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internalFormat), static_cast<GLsizei>(w),
-                      static_cast<GLsizei>(h), 0, format, type, nullptr);
-        gl.GenFramebuffers(1, &t.fbo);
-        gl.BindFramebuffer(GL_FRAMEBUFFER, t.fbo);
-        gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.tex, 0);
-        if (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-            log::error("gl: post framebuffer incomplete");
-    };
-    std::uint32_t w = m_sceneExtent.width, h = m_sceneExtent.height;
+bool GlDevice::ensurePostTarget(PostTarget& t, GLenum internalFormat, GLenum format, GLenum type,
+                                std::uint32_t width, std::uint32_t height, const char* name) {
+    t.used = m_frameCount;
+    if (t.fbo)
+        return true;
+    if (t.failed)
+        return false;
+    t.width = width;
+    t.height = height;
+    gl.GenTextures(1, &t.tex);
+    gl.ActiveTexture(GL_TEXTURE0);
+    gl.BindTexture(GL_TEXTURE_2D, t.tex);
+    m_boundTex[0] = ~0u;
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    gl.TexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internalFormat), static_cast<GLsizei>(width),
+                  static_cast<GLsizei>(height), 0, format, type, nullptr);
+    gl.GenFramebuffers(1, &t.fbo);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.tex, 0);
+    const bool complete = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (complete)
+        return true;
+    destroyPostTarget(t);
+    t.failed = true;
+    log::warn("gl: could not make the {} image ({}x{}); its effect is off", name, width, height);
+    return false;
+}
+
+void GlDevice::destroyPostTarget(PostTarget& t) {
+    if (t.fbo)
+        gl.DeleteFramebuffers(1, &t.fbo);
+    if (t.tex)
+        gl.DeleteTextures(1, &t.tex);
+    t = {};
+}
+
+bool GlDevice::ensureBloomTargets() {
+    if (m_bloomFailed)
+        return false;
     // The bloom chain in half floats, so its faint glows do not band.
-    for (int i = 0; i < detail::kBloomLevels; ++i) {
+    std::uint32_t w = m_sceneExtent.width, h = m_sceneExtent.height;
+    bool ok = true;
+    for (int i = 0; i < detail::kBloomLevels && ok; ++i) {
         w = std::max(1u, w / 2);
         h = std::max(1u, h / 2);
-        make(m_bloomDown[static_cast<std::size_t>(i)], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
-        if (i + 1 < detail::kBloomLevels)
-            make(m_bloomUp[static_cast<std::size_t>(i)], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
+        const auto level = static_cast<std::size_t>(i);
+        ok = ensurePostTarget(m_bloomDown[level], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, "bloom down");
+        if (ok && i + 1 < detail::kBloomLevels)
+            ok = ensurePostTarget(m_bloomUp[level], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, "bloom up");
     }
-    // Ambient occlusion: the scene depth blitted to a texture, distances,
-    // occlusion and distance, the shaded scene.
-    const std::uint32_t sw = m_sceneExtent.width, sh = m_sceneExtent.height;
-    make(m_aoDepth, GL_R32F, GL_RED, GL_FLOAT, sw, sh);
-    make(m_aoRaw, GL_RG16F, GL_RG, GL_FLOAT, sw, sh);
-    make(m_aoScene, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, sw, sh);
-    make(m_ssrScene, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, sw, sh);
-    make(m_shaftScene, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, sw, sh);
-    make(m_blurScene, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, sw, sh);
-    make(m_taa[0], GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, m_output.width, m_output.height);
-    make(m_taa[1], GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, m_output.width, m_output.height);
-    m_taaValid = false;
+    if (ok)
+        return true;
+    for (auto& t : m_bloomDown)
+        destroyPostTarget(t);
+    for (auto& t : m_bloomUp)
+        destroyPostTarget(t);
+    m_bloomFailed = true;
+    return false;
+}
+
+bool GlDevice::ensureDepthCopy() {
+    // The scene depth (multisampled or not) is blitted into this texture.
+    m_depthCopyUsed = m_frameCount;
+    if (m_depthFbo)
+        return true;
+    if (m_depthCopyFailed)
+        return false;
+    const auto sw = static_cast<GLsizei>(m_sceneExtent.width),
+               sh = static_cast<GLsizei>(m_sceneExtent.height);
     gl.GenTextures(1, &m_depthTex);
     gl.ActiveTexture(GL_TEXTURE0);
     gl.BindTexture(GL_TEXTURE_2D, m_depthTex);
     m_boundTex[0] = ~0u;
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32F, static_cast<GLsizei>(sw), static_cast<GLsizei>(sh), 0,
-                  GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32F, sw, sh, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
     gl.GenFramebuffers(1, &m_depthFbo);
     gl.BindFramebuffer(GL_FRAMEBUFFER, m_depthFbo);
     gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_depthTex, 0);
     gl.DrawBuffer(GL_NONE);
     gl.ReadBuffer(GL_NONE);
-    if (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-        log::error("gl: depth copy framebuffer incomplete");
+    const bool complete = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
-    m_bloomThisFrame = false;
+    if (complete)
+        return true;
+    gl.DeleteFramebuffers(1, &m_depthFbo);
+    gl.DeleteTextures(1, &m_depthTex);
+    m_depthFbo = m_depthTex = 0;
+    m_depthCopyFailed = true;
+    log::warn(
+        "gl: could not make the depth copy ({}x{}); ambient occlusion, wet roads, sun shafts, motion blur "
+        "and TAA are off",
+        sw, sh);
+    return false;
 }
 
 void GlDevice::destroyPostTargets() {
-    auto destroy = [&](PostTarget& t) {
-        if (t.fbo)
-            gl.DeleteFramebuffers(1, &t.fbo);
-        if (t.tex)
-            gl.DeleteTextures(1, &t.tex);
-        t = {};
-    };
     for (auto& t : m_bloomDown)
-        destroy(t);
+        destroyPostTarget(t);
     for (auto& t : m_bloomUp)
-        destroy(t);
-    for (PostTarget* t : {&m_aoDepth, &m_aoRaw, &m_aoScene, &m_ssrScene, &m_shaftScene, &m_blurScene, &m_taa[0], &m_taa[1]})
-        destroy(*t);
+        destroyPostTarget(t);
+    for (PostTarget* t :
+         {&m_aoDepth, &m_aoRaw, &m_aoScene, &m_ssrScene, &m_shaftScene, &m_blurScene, &m_taa[0], &m_taa[1]})
+        destroyPostTarget(*t);
     m_taaValid = false;
     m_postCurrent = nullptr;
     if (m_depthFbo)
@@ -809,7 +869,36 @@ void GlDevice::destroyPostTargets() {
     if (m_depthTex)
         gl.DeleteTextures(1, &m_depthTex);
     m_depthFbo = m_depthTex = 0;
+    m_depthCopyFailed = false;
     m_bloomThisFrame = false;
+    m_bloomFailed = false;
+}
+
+void GlDevice::freeIdleTargets() {
+    auto idle = [&](std::uint64_t used) { return m_frameCount - used > kIdleFrames; };
+    for (auto& t : m_bloomDown)
+        if (t.fbo && idle(t.used))
+            destroyPostTarget(t);
+    for (auto& t : m_bloomUp)
+        if (t.fbo && idle(t.used))
+            destroyPostTarget(t);
+    for (PostTarget* t : {&m_aoDepth, &m_aoRaw, &m_aoScene, &m_ssrScene, &m_shaftScene, &m_blurScene})
+        if (t->fbo && idle(t->used))
+            destroyPostTarget(*t);
+    if (m_taa[0].fbo && idle(m_taa[0].used)) {
+        destroyPostTarget(m_taa[0]);
+        destroyPostTarget(m_taa[1]);
+        m_taaValid = false;
+    }
+    if (m_depthFbo && idle(m_depthCopyUsed)) {
+        gl.DeleteFramebuffers(1, &m_depthFbo);
+        gl.DeleteTextures(1, &m_depthTex);
+        m_depthFbo = m_depthTex = 0;
+    }
+    if (m_shadowFbo && idle(m_shadowUsed))
+        destroyShadowMap();
+    if (m_probeFbo && idle(m_probeUsed))
+        destroyProbe();
 }
 
 void GlDevice::beginPostPasses() {
@@ -876,10 +965,35 @@ void GlDevice::runAo() {
             d.m_prevTime = d.postProcess().time;
         }
     } keep{*this};
-    if (!m_sceneRendered || !(ao || wet || sun || moving || taa) || !sceneProjection() || !m_depthFbo) {
+    if (!m_sceneRendered || !(ao || wet || sun || moving || taa) || !sceneProjection() || !m_progDepthCopy ||
+        !ensureDepthCopy()) {
         m_taaValid = false;
         return;
     }
+    // The images each effect draws into, made on first use.
+    const std::uint32_t sw = m_sceneExtent.width, sh = m_sceneExtent.height;
+    if (!ensurePostTarget(m_aoDepth, GL_R32F, GL_RED, GL_FLOAT, sw, sh, "ao distance")) {
+        m_taaValid = false;
+        return;
+    }
+    auto ready = [&](bool on, GLuint program, PostTarget& t, const char* name) {
+        return on && program && ensurePostTarget(t, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, sw, sh, name);
+    };
+    const bool aoOn = ao && m_progAo &&
+                      ensurePostTarget(m_aoRaw, GL_RG16F, GL_RG, GL_FLOAT, sw, sh, "ao occlusion") &&
+                      ready(true, m_progAoBlur, m_aoScene, "ao scene");
+    const bool wetOn = ready(wet, m_progSsr, m_ssrScene, "wet scene");
+    const bool sunOn = ready(sun, m_progShafts, m_shaftScene, "shafts scene");
+    const bool movingOn = ready(moving, m_progBlur, m_blurScene, "blurred scene");
+    const bool taaOn = taa && m_progTaa &&
+                       ensurePostTarget(m_taa[0], GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, m_output.width,
+                                        m_output.height, "taa 0") &&
+                       ensurePostTarget(m_taa[1], GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, m_output.width,
+                                        m_output.height, "taa 1");
+    if (!taaOn)
+        m_taaValid = false;
+    if (!(aoOn || wetOn || sunOn || movingOn || taaOn))
+        return;
     // The scene depth (multisampled or not) into a plain depth texture.
     const auto w = static_cast<GLint>(m_sceneExtent.width), h = static_cast<GLint>(m_sceneExtent.height);
     gl.Disable(GL_SCISSOR_TEST);
@@ -893,41 +1007,46 @@ void GlDevice::runAo() {
     const Mat44& proj = *sceneProjection();
     const auto copy = detail::depthCopyConstants(proj);
     drawPostPass(m_aoDepth, m_progDepthCopy, m_depthTex, point, 0, 0, &copy, sizeof(copy));
-    if (ao) {
+    // The distances are point sampled from here on: a bilinear blend across
+    // a silhouette is a distance nothing has.
+    if (aoOn) {
         const auto aoc = detail::aoConstants(proj, post, m_aoDepth.width, m_aoDepth.height);
-        drawPostPass(m_aoRaw, m_progAo, m_aoDepth.tex, linear, 0, 0, &aoc, sizeof(aoc));
+        drawPostPass(m_aoRaw, m_progAo, m_aoDepth.tex, point, 0, 0, &aoc, sizeof(aoc));
         const auto blur = detail::aoBlurConstants(post, m_aoRaw.width, m_aoRaw.height);
         drawPostPass(m_aoScene, m_progAoBlur, m_aoRaw.tex, linear, m_sceneTex, linear, &blur, sizeof(blur));
         m_postCurrent = &m_aoScene;
     }
-    if (wet) {
+    if (wetOn) {
         const auto sc = detail::ssrConstants(proj, *sceneCamera(), post, sceneSky());
-        drawPostPass(m_ssrScene, m_progSsr, postSourceTex(), linear, m_aoDepth.tex, linear, &sc, sizeof(sc));
+        drawPostPass(m_ssrScene, m_progSsr, postSourceTex(), linear, m_aoDepth.tex, point, &sc, sizeof(sc));
         m_postCurrent = &m_ssrScene;
     }
-    if (sun) {
+    if (sunOn) {
         const auto sc = detail::shaftsConstants(proj, *sceneCamera(), sceneSun()->direction, sceneSun()->color, post);
         if (sc.a[2] > 0.0f && sc.a[3] > 0.0f) {
-            drawPostPass(m_shaftScene, m_progShafts, postSourceTex(), linear, m_aoDepth.tex, linear, &sc, sizeof(sc));
+            drawPostPass(m_shaftScene, m_progShafts, postSourceTex(), linear, m_aoDepth.tex, point, &sc,
+                         sizeof(sc));
             m_postCurrent = &m_shaftScene;
         }
     }
-    if (moving) {
+    if (movingOn) {
         const auto mc = detail::motionBlurConstants(proj, *sceneCamera(), *m_prevProjection, *m_prevCamera, post,
                                                     post.time - m_prevTime, sceneFocus());
         if (mc.params[3] > 0.0f) {
-            drawPostPass(m_blurScene, m_progBlur, postSourceTex(), linear, m_aoDepth.tex, linear, &mc, sizeof(mc));
+            drawPostPass(m_blurScene, m_progBlur, postSourceTex(), linear, m_aoDepth.tex, point, &mc,
+                         sizeof(mc));
             m_postCurrent = &m_blurScene;
         }
     }
-    if (taa && m_taa[0].fbo) {
+    if (taaOn) {
         PostTarget& out = m_taa[m_taaIndex];
         const PostTarget& history = m_taa[m_taaIndex ^ 1u];
         const bool reset = !m_taaValid || !m_prevCamera || !m_prevProjection;
         const auto tc = detail::taaConstants(proj, *sceneCamera(), m_prevProjection ? *m_prevProjection : proj,
                                              m_prevCamera ? *m_prevCamera : *sceneCamera(), taaJitter(), reset, true,
                                              sceneFocus(), stillRect(), m_sceneExtent);
-        drawPostPass(out, m_progTaa, postSourceTex(), linear, m_aoDepth.tex, linear, &tc, sizeof(tc), history.tex);
+        drawPostPass(out, m_progTaa, postSourceTex(), linear, m_aoDepth.tex, point, &tc, sizeof(tc),
+                     history.tex);
         m_postCurrent = &out;
         m_taaIndex ^= 1u;
         m_taaValid = true;
@@ -938,7 +1057,7 @@ void GlDevice::runAo() {
 void GlDevice::runBloom() {
     const PostProcess& post = postProcess();
     m_bloomThisFrame = false;
-    if (!m_sceneRendered || post.bloom <= 0.0f || !m_bloomUp[0].fbo)
+    if (!m_sceneRendered || post.bloom <= 0.0f || !m_progBloom || !ensureBloomTargets())
         return;
     beginPostPasses();
     const GLuint linear = sampler({Filter::Bilinear, AddressMode::Clamp, AddressMode::Clamp});
@@ -957,7 +1076,10 @@ void GlDevice::runBloom() {
     };
     // Down: the bright pass from the scene, then halving. Up: each level's
     // down image mixed with the blurred next smaller level.
-    pass(m_bloomDown[0], postSourceTex(), m_sceneExtent.width, m_sceneExtent.height, nullptr, 0.0f);
+    // (The source's own size: the TAA image is the window's, not the scene's.)
+    const std::uint32_t srcW = m_postCurrent ? m_postCurrent->width : m_sceneExtent.width;
+    const std::uint32_t srcH = m_postCurrent ? m_postCurrent->height : m_sceneExtent.height;
+    pass(m_bloomDown[0], postSourceTex(), srcW, srcH, nullptr, 0.0f);
     for (std::size_t i = 1; i < m_bloomDown.size(); ++i)
         pass(m_bloomDown[i], m_bloomDown[i - 1].tex, m_bloomDown[i - 1].width, m_bloomDown[i - 1].height, nullptr,
              1.0f);
@@ -983,6 +1105,8 @@ bool GlDevice::beginFrame() {
         createSceneTargets();
         m_resizePending = false;
     }
+    ++m_frameCount;
+    freeIdleTargets();
     resetRing(m_vertexRing);
     resetRing(m_indexRing);
     resetRing(m_uniformRing);
@@ -1035,12 +1159,20 @@ void GlDevice::endScene() {
 bool GlDevice::beginShadowPass(std::uint32_t size, bool keep) {
     if (!m_inFrame || m_pass != Pass::None || size == 0)
         return false;
+    m_shadowUsed = m_frameCount;
     m_shadowKept = keep && m_shadowSize == size && m_shadowFbo;
     if (m_shadowSize != size || !m_shadowFbo) {
-        if (m_shadowFbo)
-            gl.DeleteFramebuffers(1, &m_shadowFbo);
-        if (m_shadowTex)
-            gl.DeleteTextures(1, &m_shadowTex);
+        // A size this GL cannot make is not tried again every frame (until
+        // the scene targets are made again).
+        if (size == m_shadowFailedSize)
+            return false;
+        destroyShadowMap();
+        if (size > m_info.maxTextureSize) {
+            m_shadowFailedSize = size;
+            log::warn("gl: a {}x{} shadow map is larger than this GL allows ({})", size, size,
+                      m_info.maxTextureSize);
+            return false;
+        }
         gl.GenTextures(1, &m_shadowTex);
         gl.ActiveTexture(GL_TEXTURE0);
         gl.BindTexture(GL_TEXTURE_2D, m_shadowTex);
@@ -1054,8 +1186,12 @@ bool GlDevice::beginShadowPass(std::uint32_t size, bool keep) {
         gl.DrawBuffer(GL_NONE);
         gl.ReadBuffer(GL_NONE);
         if (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-            log::error("gl: shadow framebuffer incomplete");
+            // Freed: an incomplete map must not be bound later as if it held
+            // shadows (it reads as all shade).
+            log::error("gl: shadow framebuffer incomplete ({}x{})", size, size);
             gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+            destroyShadowMap();
+            m_shadowFailedSize = size;
             return false;
         }
         m_shadowSize = size;
@@ -1104,6 +1240,7 @@ void GlDevice::destroyProbe() {
 bool GlDevice::beginProbePass(std::uint32_t width, std::uint32_t height, bool keep) {
     if (!m_inFrame || m_pass != Pass::None || width == 0 || height == 0)
         return false;
+    m_probeUsed = m_frameCount;
     m_probeKept = keep && m_probeExtent.width == width && m_probeExtent.height == height && m_probeFbo;
     if (m_probeExtent.width != width || m_probeExtent.height != height || !m_probeFbo) {
         destroyProbe();
