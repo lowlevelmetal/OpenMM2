@@ -912,43 +912,97 @@ TEST(GameAudioRetail, OpponentAmbientAndCityEmitters) {
     EXPECT_TRUE(amb.audible("tubevoices"));
 }
 
-// OpenMM2 Enhanced: MM1's tune/<car>.mmplayercaraudio.
+// OpenMM2 Enhanced: MM1's tune/<car>.mmplayercaraudio layout. A synthetic block (invented names and values in
+// the files' format) with an empty high-rpm wave, a number with a leading dot, bracketed keys and tabs.
 TEST(Mm1CarAudio, PlayerTuneAndEngineFormula) {
-    const char* text = R"(mmPlayerCarAudio :01f9b158 {
-    m_pcHornWaveName "Mustanghorn"
-    m_bFlags 0
-    m_fHornVolume .95
-    m_EngineAudio EngineAudio :01f9b1a4 {
-            m_pcHighRpmWave ""
-            m_pcLowRpmWave "Enginesedan1"
-            m_pcClutchWave "Reverse"
-            m_fMinVolume[kHiRpmIndex] 0.0
-            m_fMaxVolume[kHiRpmIndex] 0.0
-            m_fVolumeMultiplier[kHiRpmIndex] 0.000
-            m_fMinVolume[kLowRpmIndex] 0.89
-            m_fMaxVolume[kLowRpmIndex] 0.89
-            m_fVolumeMultiplier[kLowRpmIndex] 0.000181818
-            m_fMinPitch[kHiRpmIndex] 0.0
-            m_fMaxPitch[kHiRpmIndex] 0
-            m_fPitchMultiplier[kHiRpmIndex] 0.0
-            m_fMinPitch[kLowRpmIndex] 0.25
-            m_fMaxPitch[kLowRpmIndex] 1.20
-            m_fPitchMultiplier[kLowRpmIndex] 0.000181818
-            m_fClutchVolume 0.93
-        }
-})";
+    const char* text = "mmPlayerCarAudio :00000000 {\n"
+                       "\tm_pcHornWaveName \"TestHornA\"\n"
+                       "\tm_bFlags 2\n"
+                       "\tm_fHornVolume .5\n"
+                       "\tm_EngineAudio EngineAudio :00000000 {\n"
+                       "\t\tm_pcHighRpmWave \"\"\n"
+                       "\t\tm_pcLowRpmWave \"TestEngineB\"\n"
+                       "\t\tm_pcClutchWave \"TestClutchC\"\n"
+                       "\t\tm_fMinVolume[kHiRpmIndex] 0\n"
+                       "\t\tm_fMaxVolume[kHiRpmIndex] 0\n"
+                       "\t\tm_fVolumeMultiplier[kHiRpmIndex] 0\n"
+                       "\t\tm_fMinVolume[kLowRpmIndex] 0.6\n"
+                       "\t\tm_fMaxVolume[kLowRpmIndex] 0.7\n"
+                       "\t\tm_fVolumeMultiplier[kLowRpmIndex] 0.0001\n"
+                       "\t\tm_fMinPitch[kHiRpmIndex] 0\n"
+                       "\t\tm_fMaxPitch[kHiRpmIndex] 0\n"
+                       "\t\tm_fPitchMultiplier[kHiRpmIndex] 0\n"
+                       "\t\tm_fMinPitch[kLowRpmIndex] 0.3\n"
+                       "\t\tm_fMaxPitch[kLowRpmIndex] 1.1\n"
+                       "\t\tm_fPitchMultiplier[kLowRpmIndex] 0.0002\n"
+                       "\t\tm_fClutchVolume 0.75\n"
+                       "\t}\n"
+                       "}\n";
     auto def = parseMm1PlayerCarAudio(text);
     ASSERT_TRUE(def.has_value());
-    EXPECT_EQ(def->horn, "mm1:mustanghorn");
-    EXPECT_NEAR(def->hornVolume, 0.95f, 1e-5f);
-    EXPECT_EQ(def->clutch, "mm1:reverse");
-    EXPECT_NEAR(def->clutchVolume, 0.93f, 1e-5f);
+    EXPECT_EQ(def->horn, "mm1:testhorna");
+    EXPECT_NEAR(def->hornVolume, 0.5f, 1e-6f);
+    EXPECT_EQ(def->flags, 2u);
+    EXPECT_EQ(def->clutch, "mm1:testclutchc");
+    EXPECT_NEAR(def->clutchVolume, 0.75f, 1e-6f);
     ASSERT_EQ(def->engine.size(), 1u); // the empty high-rpm wave has no sample
     const auto& e = def->engine[0];
-    EXPECT_EQ(e.wave, "mm1:enginesedan1");
-    // Constant volume 0.89, pitch rpm / 5500 within 0.25..1.2.
-    EXPECT_NEAR(EngineSound::evaluate(e, 1000.0f).volume, 0.89f, 1e-5f);
-    EXPECT_NEAR(EngineSound::evaluate(e, 1000.0f).pitch, 0.25f, 1e-5f);
-    EXPECT_NEAR(EngineSound::evaluate(e, 3300.0f).pitch, 0.6f, 1e-3f);
-    EXPECT_NEAR(EngineSound::evaluate(e, 9000.0f).pitch, 1.2f, 1e-5f);
+    EXPECT_EQ(e.wave, "mm1:testengineb");
+    EXPECT_TRUE(e.mm1Low);
+    // The low sample's volume runs on 0 - rpm, so it stays at its minimum; the pitch is rpm x 0.0002 within
+    // 0.3..1.1.
+    EXPECT_NEAR(EngineSound::evaluate(e, 1000.0f).volume, 0.6f, 1e-6f);
+    EXPECT_NEAR(EngineSound::evaluate(e, 1000.0f).pitch, 0.3f, 1e-6f);
+    EXPECT_NEAR(EngineSound::evaluate(e, 3000.0f).pitch, 0.6f, 1e-5f);
+    EXPECT_NEAR(EngineSound::evaluate(e, 9000.0f).pitch, 1.1f, 1e-6f);
+}
+
+// MM1's tune/<car>.mmopponentcaraudio layout (synthetic), and fields that are not numbers. MiniParser reads
+// a numeric prefix (atof, atoi), so a negative flags field wraps, "nan" and "inf" read as 0, "1e3x" as 1000.
+TEST(Mm1CarAudio, OpponentTuneAndMalformedNumbers) {
+    const char* text = "mmOpponentCarAudio :00000000 {\n"
+                       "\tm_fHornVolume 0.4\n"
+                       "\tm_bFlags -1\n"
+                       "\tm_EngineAudio EngineAudioOpponent :00000000 {\n"
+                       "\t\tm_pcEngineWave \"TestEngineD\"\n"
+                       "\t\tm_fMinVolume 0.2\n"
+                       "\t\tm_fMaxVolume 0.9\n"
+                       "\t\tm_fVolumeMultiplier 0.0003\n"
+                       "\t\tm_fMinPitch 0.5\n"
+                       "\t\tm_fMaxPitch 1.5\n"
+                       "\t\tm_fPitchMultiplier 0.0004\n"
+                       "\t}\n"
+                       "}\n";
+    auto def = parseMm1OpponentCarAudio(text);
+    ASSERT_TRUE(def.has_value());
+    EXPECT_NEAR(def->hornVolume, 0.4f, 1e-6f);
+    EXPECT_EQ(def->flags, 0xFFFFFFFFu);
+    ASSERT_EQ(def->engine.size(), 1u);
+    const auto& e = def->engine[0];
+    EXPECT_EQ(e.wave, "mm1:testengined");
+    EXPECT_FALSE(e.mm1Low);
+    EXPECT_NEAR(EngineSound::evaluate(e, 1000.0f).volume, 0.3f, 1e-6f);
+    EXPECT_NEAR(EngineSound::evaluate(e, 9000.0f).volume, 0.9f, 1e-6f);
+    EXPECT_NEAR(EngineSound::evaluate(e, 1000.0f).pitch, 0.5f, 1e-6f);
+    EXPECT_NEAR(EngineSound::evaluate(e, 2000.0f).pitch, 0.8f, 1e-6f);
+
+    const char* odd = "mmOpponentCarAudio :00000000 {\n"
+                      "\tm_fHornVolume nan\n"
+                      "\tm_bFlags inf\n"
+                      "\tm_EngineAudio EngineAudioOpponent :00000000 {\n"
+                      "\t\tm_pcEngineWave \"TestEngineD\"\n"
+                      "\t\tm_fMaxVolume 1e3x\n"
+                      "\t}\n"
+                      "}\n";
+    def = parseMm1OpponentCarAudio(odd);
+    ASSERT_TRUE(def.has_value());
+    EXPECT_EQ(def->hornVolume, 0.0f);
+    EXPECT_EQ(def->flags, 0u);
+    ASSERT_EQ(def->engine.size(), 1u);
+    EXPECT_EQ(def->engine[0].maxVolume, 1000.0f);
+    EXPECT_EQ(def->engine[0].minVolume, 0.0f); // missing
+
+    std::string error;
+    EXPECT_FALSE(parseMm1OpponentCarAudio("mmOpponentCarAudio :00000000 {\n}\n", &error));
+    EXPECT_FALSE(error.empty());
 }

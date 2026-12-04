@@ -576,16 +576,13 @@ struct Mm1Tune {
                 return v;
         return {};
     }
+    // MiniParser::FloatVal / IntVal read a field's token with atof / atoi
+    // (Open1560 data7/miniparser.cpp): a numeric prefix, 0 for none.
     float num(const std::string& key, float def = 0.0f) const {
         const std::string v = str(key);
-        if (v.empty())
-            return def;
-        try {
-            return std::stof(v);
-        } catch (...) {
-            return def;
-        }
+        return v.empty() ? def : crtAtof(v);
     }
+    unsigned flags(const std::string& key) const { return static_cast<unsigned>(crtAtoi(str(key))); }
 };
 
 Mm1Tune readMm1Tune(std::string_view text) {
@@ -632,7 +629,7 @@ std::optional<CarAudioDef> parseMm1PlayerCarAudio(std::string_view text, std::st
     d.mm1 = true;
     d.horn = mm1Wave(t.str("m_pcHornWaveName"));
     d.hornVolume = t.num("m_fHornVolume");
-    d.flags = static_cast<unsigned>(t.num("m_bFlags"));
+    d.flags = t.flags("m_bFlags");
     d.clutch = mm1Wave(t.str("m_pcClutchWave"));
     d.clutchVolume = t.num("m_fClutchVolume");
     // mmEngineAudio::UpdateRPM: the "hi" parameters drive the sample at +0x78,
@@ -667,7 +664,7 @@ std::optional<CarAudioDef> parseMm1OpponentCarAudio(std::string_view text, std::
     CarAudioDef d;
     d.mm1 = true;
     d.hornVolume = t.num("m_fHornVolume");
-    d.flags = static_cast<unsigned>(t.num("m_bFlags"));
+    d.flags = t.flags("m_bFlags");
     EngineSampleDef e;
     e.wave = mm1Wave(t.str("m_pcEngineWave"));
     e.mm1 = true;
