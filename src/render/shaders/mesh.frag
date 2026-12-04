@@ -70,18 +70,25 @@ vec3 gDx, gDy;
 
 layout(location = 0) out vec4 oColor;
 
-// A hash of a lattice point, 0..1 (pcg3d: integer, so it stays random far
-// from the origin, where a sine hash runs out of float precision).
+// A hash of a lattice point, 0..1, in integers so it stays random far from
+// the origin, where a sine hash runs out of float precision. It is the pcg3d
+// hash of Mark Jarzynski and Marc Olano, "Hash Functions for GPU Rendering",
+// Journal of Computer Graphics Techniques 9(3), 2020, written here from its
+// description: a step of the 32-bit linear congruential generator of
+// Numerical Recipes (1664525, 1013904223) in each lane, a round of mixing
+// in which each lane in turn adds the product of the other two, each lane's
+// high half folded into its low half, and a second round, of which only the
+// first lane (its top 24 bits) is used.
+uvec3 pcgMixLanes(uvec3 v) {
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    return v;
+}
 float latticeHash(vec3 p) {
-    uvec3 v = uvec3(ivec3(floor(p))) * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
+    uvec3 v = pcgMixLanes(uvec3(ivec3(floor(p))) * 1664525u + 1013904223u);
     v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return float(v.x >> 8u) * (1.0 / 16777216.0);
+    return float((v.x + v.y * v.z) >> 8u) * (1.0 / 16777216.0);
 }
 // Smooth value noise, 0..1.
 float valueNoise(vec3 p) {

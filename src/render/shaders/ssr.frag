@@ -65,15 +65,21 @@ vec3 worldPos(vec3 v) {
 
 // An integer hash of a lattice point (a sine hash runs out of float
 // precision at the city's coordinates, thousands of metres out, and the
-// puddles and ripples there turned blocky).
+// puddles and ripples there turned blocky). It is the pcg2d hash of Mark
+// Jarzynski and Marc Olano, "Hash Functions for GPU Rendering", Journal of
+// Computer Graphics Techniques 9(3), 2020, written here from its
+// description: a step of the 32-bit linear congruential generator of
+// Numerical Recipes (1664525, 1013904223) in each lane, then two rounds in
+// which each lane in turn adds the other times the multiplier and has its
+// high half folded into its low half; the second lane's top 24 bits are
+// used.
 float hash(vec2 p) {
     uvec2 v = uvec2(ivec2(floor(p))) * 1664525u + 1013904223u;
-    v.x += v.y * 1664525u;
-    v.y += v.x * 1664525u;
-    v ^= v >> 16u;
-    v.x += v.y * 1664525u;
-    v.y += v.x * 1664525u;
-    v ^= v >> 16u;
+    for (int i = 0; i < 2; ++i) {
+        v.x += v.y * 1664525u;
+        v.y += v.x * 1664525u;
+        v ^= v >> 16u;
+    }
     return float(v.y >> 8u) * (1.0 / 16777216.0);
 }
 float noise(vec2 p) {
