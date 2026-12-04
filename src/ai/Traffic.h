@@ -278,11 +278,18 @@ public:
     void populateAll();
     // OpenMM2: the menu density changed during a race. Every ambient car
     // leaves the roads, the intersections and the stop sign lists (the
-    // external vehicles stay listed) and goes back to the pool, which is
-    // built again (init) when the change makes or takes away the cars
-    // (density 0); the next populate() or step() places them round the
-    // players. The light sets, the random stream and the always-stop flags
-    // are left as they are.
+    // external vehicles stay listed) and goes back to the pool; the next
+    // populate() or step() places them round the players. The light sets
+    // are left as they are. Between two non-zero densities the pool keeps
+    // its cars (types and paint), draws nothing and leaves the always-stop
+    // flags alone; a change to 0 only drops the cars. A change from 0 builds
+    // the pool again (init), which, as aiMap::Init does, draws every slot's
+    // and every car's setup from the stream as it stands (not set back: in
+    // a race MM2's shared one, which the pedestrians draw from too) and
+    // clears every always-stop flag. The racers set those of the
+    // intersections ahead of them again from the next frame
+    // (aiMap::StopRoadTraffic); the hold an opponent puts on its first
+    // waypoint, only when it starts, is not put back.
     void setDensity(float density);
     float density() const { return m_settings.density; }
     int poolFree() const;
