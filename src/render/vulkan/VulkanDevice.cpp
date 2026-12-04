@@ -2851,8 +2851,13 @@ bool VulkanDevice::ensureShadowMap(std::uint32_t size) {
     vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vi.format = m_depthFormat;
     vi.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
-    if (vkCreateImageView(m_device, &vi, nullptr, &m_shadowTex.view) != VK_SUCCESS)
+    // Each failure frees what was made: the next call starts again from
+    // nothing (m_shadowFramebuffer is still null) instead of leaking it.
+    if (vkCreateImageView(m_device, &vi, nullptr, &m_shadowTex.view) != VK_SUCCESS) {
+        m_shadowTex.view = VK_NULL_HANDLE;
+        destroyShadowMap();
         return false;
+    }
     VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
     fi.renderPass = m_shadowPass;
     fi.attachmentCount = 1;
@@ -2860,8 +2865,11 @@ bool VulkanDevice::ensureShadowMap(std::uint32_t size) {
     fi.width = size;
     fi.height = size;
     fi.layers = 1;
-    if (vkCreateFramebuffer(m_device, &fi, nullptr, &m_shadowFramebuffer) != VK_SUCCESS)
+    if (vkCreateFramebuffer(m_device, &fi, nullptr, &m_shadowFramebuffer) != VK_SUCCESS) {
+        m_shadowFramebuffer = VK_NULL_HANDLE;
+        destroyShadowMap();
         return false;
+    }
     VkDescriptorSetAllocateInfo si{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     si.descriptorPool = m_postSetPool;
     si.descriptorSetCount = 1;
