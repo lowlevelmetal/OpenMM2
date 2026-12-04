@@ -6,6 +6,7 @@
 #include "render/Types.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <optional>
@@ -108,11 +109,32 @@ struct alignas(16) GpuBloomConstants {
 };
 static_assert(sizeof(GpuBloomConstants) <= sizeof(GpuDrawConstants));
 
-// The other post passes' constants (depthcopy, ao, aoblur .frag).
+// The other post passes' constants (depthcopy, ao, aoblur, shafts .frag).
 struct alignas(16) GpuPassConstants {
     float a[4];
     float b[4];
+    float still[4]; // ao, aoblur, shafts: stillUv (none: zero)
 };
+
+// A rectangle of the scene target drawn with another camera
+// (Device::stillRect: the mirror) in the post passes' uv, rows top first
+// (Vulkan) or bottom first (OpenGL, `bottomUp`): x0, y0, x1, y1, with
+// x1 <= x0 when there is none. The filters that rebuild the scene from its
+// depth with the main camera's projection leave it alone.
+using StillUv = std::array<float, 4>;
+inline StillUv stillUv(const std::optional<Rect>& still, Extent2D scene, bool bottomUp) {
+    StillUv r{};
+    if (!still || !scene.width || !scene.height)
+        return r;
+    const float w = static_cast<float>(scene.width), h = static_cast<float>(scene.height);
+    const float y0 = static_cast<float>(still->y) / h;
+    const float y1 = static_cast<float>(still->y + static_cast<std::int32_t>(still->height)) / h;
+    r[0] = static_cast<float>(still->x) / w;
+    r[2] = static_cast<float>(still->x + static_cast<std::int32_t>(still->width)) / w;
+    r[1] = bottomUp ? 1.0f - y1 : y0;
+    r[3] = bottomUp ? 1.0f - y0 : y1;
+    return r;
+}
 static_assert(sizeof(GpuPassConstants) <= sizeof(GpuDrawConstants));
 
 // Ambient occlusion's passes for a scene target of w x h drawn with `proj`
@@ -120,14 +142,19 @@ static_assert(sizeof(GpuPassConstants) <= sizeof(GpuDrawConstants));
 // plane where d = 1.
 inline float projectionFar(const Mat44& proj) { return proj.m[3][2] / (1.0f + proj.m[2][2]); }
 inline GpuPassConstants depthCopyConstants(const Mat44& proj) {
-    return {{proj.m[2][2], proj.m[3][2], projectionFar(proj), 0.0f}, {}};
+    return {{proj.m[2][2], proj.m[3][2], projectionFar(proj), 0.0f}, {}, {}};
 }
-inline GpuPassConstants aoConstants(const Mat44& proj, const PostProcess& p, std::uint32_t w, std::uint32_t h) {
+inline GpuPassConstants aoConstants(const Mat44& proj, const PostProcess& p, std::uint32_t w, std::uint32_t h,
+                                    const StillUv& still = {}) {
     return {{proj.m[0][0], proj.m[1][1], p.aoRadius, 0.0f},
-            {1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h), projectionFar(proj), p.aoFade}};
+            {1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h), projectionFar(proj), p.aoFade},
+            {still[0], still[1], still[2], still[3]}};
 }
-inline GpuPassConstants aoBlurConstants(const PostProcess& p, std::uint32_t w, std::uint32_t h) {
-    return {{p.ao, 0.0f, 1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h)}, {}};
+inline GpuPassConstants aoBlurConstants(const PostProcess& p, std::uint32_t w, std::uint32_t h,
+                                        const StillUv& still = {}) {
+    return {{p.ao, 0.0f, 1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h)},
+            {},
+            {still[0], still[1], still[2], still[3]}};
 }
 
 // Wet roads' reflections (ssr.frag).
@@ -137,12 +164,15 @@ struct alignas(16) GpuSsrConstants {
     float cam[3][4]; // the camera's axis i (xyz) and position component i (w)
     float sky[4];    // the sky near the horizon (rgb), 1 when known (w)
     float heat[4];   // OpenMM2 heat shimmer: strength, unused
+    float still[4];  // stillUv
 };
-static_assert(sizeof(GpuSsrConstants) <= sizeof(GpuDrawConstants));
+static_assert(sizeof(GpuSsrConstants) <= 128); // the push constant range (GpuTaaConstants')
 
 inline GpuSsrConstants ssrConstants(const Mat44& proj, const Mat34& camera, const PostProcess& p,
-                                    const std::optional<Vec3>& sky = std::nullopt) {
+                                    const std::optional<Vec3>& sky = std::nullopt,
+                                    const StillUv& still = {}) {
     GpuSsrConstants c{};
+    std::copy(still.begin(), still.end(), c.still);
     if (sky) {
         c.sky[0] = sky->x;
         c.sky[1] = sky->y;
@@ -173,10 +203,11 @@ inline GpuSsrConstants ssrConstants(const Mat44& proj, const Mat34& camera, cons
 // direction towards it in view space; its weight fades as it leaves the
 // screen and is 0 behind the camera.
 inline GpuPassConstants shaftsConstants(const Mat44& proj, const Mat34& camera, const Vec3& lightDirection,
-                                        const Vec3& color, const PostProcess& p) {
+                                        const Vec3& color, const PostProcess& p, const StillUv& still = {}) {
     const Vec3 toSun = lightDirection * -1.0f;
     const Vec3 v{toSun.dot(camera.m0), toSun.dot(camera.m1), toSun.dot(camera.m2)};
     GpuPassConstants c{};
+    std::copy(still.begin(), still.end(), c.still);
     c.b[0] = color.x;
     c.b[1] = color.y;
     c.b[2] = color.z;
@@ -199,8 +230,9 @@ struct alignas(16) GpuMotionBlurConstants {
     float params[4]; // proj[0][0], proj[1][1], far, exposure scale
     float limits[4]; // longest blur (uv), sharp within (m), fully blurred from (m), unused
     float focus[4];  // what the camera follows, in this frame's view space; sharp within w (m), 0: none
+    float still[4];  // stillUv
 };
-static_assert(sizeof(GpuMotionBlurConstants) <= sizeof(GpuDrawConstants));
+static_assert(sizeof(GpuMotionBlurConstants) <= 128); // the push constant range (GpuTaaConstants')
 
 // OpenMM2 temporal anti-aliasing (taa.frag): the reprojection, the
 // jitter, the followed car and the rectangle without history. 128 bytes:
@@ -221,10 +253,13 @@ inline float smoothstep01(float x) {
     return x * x * (3.0f - 2.0f * x);
 }
 
-inline GpuMotionBlurConstants motionBlurConstants(const Mat44& proj, const Mat34& camera, const Mat44& prevProj,
-                                                  const Mat34& prevCamera, const PostProcess& p, float frameTime,
-                                                  const std::optional<Vec3>& focus = std::nullopt) {
+inline GpuMotionBlurConstants motionBlurConstants(const Mat44& proj, const Mat34& camera,
+                                                  const Mat44& prevProj, const Mat34& prevCamera,
+                                                  const PostProcess& p, float frameTime,
+                                                  const std::optional<Vec3>& focus = std::nullopt,
+                                                  const StillUv& still = {}) {
     GpuMotionBlurConstants c{};
+    std::copy(still.begin(), still.end(), c.still);
     const Mat44 toPrevious = Mat44::fromMat34(camera) * Mat44::fromMat34(prevCamera.fastInverse()) * prevProj;
     std::memcpy(c.toPrevious, toPrevious.m, sizeof(c.toPrevious)); // as storeMatrix (below)
     c.params[0] = proj.m[0][0];
@@ -291,14 +326,8 @@ inline GpuTaaConstants taaConstants(const Mat44& proj, const Mat34& camera, cons
         c.focus[2] = v.z;
         c.focus[3] = 3.2f; // the car and what is just around it (inferred: a car's half length and more)
     }
-    if (still && scene.width && scene.height) {
-        const float w = static_cast<float>(scene.width), h = static_cast<float>(scene.height);
-        const float y0 = static_cast<float>(still->y) / h, y1 = static_cast<float>(still->y + static_cast<std::int32_t>(still->height)) / h;
-        c.still[0] = static_cast<float>(still->x) / w;
-        c.still[2] = static_cast<float>(still->x + static_cast<std::int32_t>(still->width)) / w;
-        c.still[1] = bottomUp ? 1.0f - y1 : y0;
-        c.still[3] = bottomUp ? 1.0f - y0 : y1;
-    }
+    const StillUv r = stillUv(still, scene, bottomUp);
+    std::copy(r.begin(), r.end(), c.still);
     return c;
 }
 

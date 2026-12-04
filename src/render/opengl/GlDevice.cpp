@@ -1006,23 +1006,26 @@ void GlDevice::runAo() {
     const GLuint linear = sampler({Filter::Bilinear, AddressMode::Clamp, AddressMode::Clamp});
     const Mat44& proj = *sceneProjection();
     const auto copy = detail::depthCopyConstants(proj);
+    // The mirror (drawn with its own camera): left alone by the filters.
+    const detail::StillUv still = detail::stillUv(stillRect(), m_sceneExtent, true);
     drawPostPass(m_aoDepth, m_progDepthCopy, m_depthTex, point, 0, 0, &copy, sizeof(copy));
     // The distances are point sampled from here on: a bilinear blend across
     // a silhouette is a distance nothing has.
     if (aoOn) {
-        const auto aoc = detail::aoConstants(proj, post, m_aoDepth.width, m_aoDepth.height);
+        const auto aoc = detail::aoConstants(proj, post, m_aoDepth.width, m_aoDepth.height, still);
         drawPostPass(m_aoRaw, m_progAo, m_aoDepth.tex, point, 0, 0, &aoc, sizeof(aoc));
-        const auto blur = detail::aoBlurConstants(post, m_aoRaw.width, m_aoRaw.height);
+        const auto blur = detail::aoBlurConstants(post, m_aoRaw.width, m_aoRaw.height, still);
         drawPostPass(m_aoScene, m_progAoBlur, m_aoRaw.tex, linear, m_sceneTex, linear, &blur, sizeof(blur));
         m_postCurrent = &m_aoScene;
     }
     if (wetOn) {
-        const auto sc = detail::ssrConstants(proj, *sceneCamera(), post, sceneSky());
+        const auto sc = detail::ssrConstants(proj, *sceneCamera(), post, sceneSky(), still);
         drawPostPass(m_ssrScene, m_progSsr, postSourceTex(), linear, m_aoDepth.tex, point, &sc, sizeof(sc));
         m_postCurrent = &m_ssrScene;
     }
     if (sunOn) {
-        const auto sc = detail::shaftsConstants(proj, *sceneCamera(), sceneSun()->direction, sceneSun()->color, post);
+        const auto sc = detail::shaftsConstants(proj, *sceneCamera(), sceneSun()->direction,
+                                                sceneSun()->color, post, still);
         if (sc.a[2] > 0.0f && sc.a[3] > 0.0f) {
             drawPostPass(m_shaftScene, m_progShafts, postSourceTex(), linear, m_aoDepth.tex, point, &sc,
                          sizeof(sc));
@@ -1030,8 +1033,8 @@ void GlDevice::runAo() {
         }
     }
     if (movingOn) {
-        const auto mc = detail::motionBlurConstants(proj, *sceneCamera(), *m_prevProjection, *m_prevCamera, post,
-                                                    post.time - m_prevTime, sceneFocus());
+        const auto mc = detail::motionBlurConstants(proj, *sceneCamera(), *m_prevProjection, *m_prevCamera,
+                                                    post, post.time - m_prevTime, sceneFocus(), still);
         if (mc.params[3] > 0.0f) {
             drawPostPass(m_blurScene, m_progBlur, postSourceTex(), linear, m_aoDepth.tex, point, &mc,
                          sizeof(mc));

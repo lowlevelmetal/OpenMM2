@@ -12,11 +12,19 @@ TEXTURE0 uTexture0; // distances (r)
 DRAW_BLOCK {
     vec4 params; // proj[0][0], proj[1][1], radius (m), unused
     vec4 extra;  // 1 / width, 1 / height, far, fade distance (m)
+    vec4 still;  // inStill
 } ao;
 
 layout(location = 0) out vec4 oColor;
 
 vec2 texelSize() { return ao.extra.xy; }
+
+// The rectangle drawn with another camera (the mirror: Device::stillRect),
+// in uv; none when x1 <= x0. Left as it is, and no neighbour of the rest.
+bool inStill(vec2 uv) {
+    vec4 r = ao.still;
+    return r.z > r.x && uv.x >= r.x && uv.x < r.z && uv.y >= r.y && uv.y < r.w;
+}
 
 float distanceAt(vec2 uv) { return textureLod(uTexture0, uv, 0.0).r; }
 
@@ -37,7 +45,7 @@ void main() {
     vec2 uv = gl_FragCoord.xy * texelSize();
     float t = distanceAt(uv);
     float far = ao.extra.z;
-    if (t >= far * 0.999 || t > ao.extra.w) { // the sky, or too far to matter
+    if (t >= far * 0.999 || t > ao.extra.w || inStill(uv)) { // the sky, too far to matter, the mirror
         oColor = vec4(1.0, t, 0.0, 1.0);
         return;
     }
@@ -76,7 +84,7 @@ void main() {
         vec3 k = (tr * (cos(phi) * rr) + br * (sin(phi) * rr) + n * z) * (radius * scale);
         vec3 q = p + k;
         vec2 quv = project(q);
-        if (quv.x < 0.0 || quv.x > 1.0 || quv.y < 0.0 || quv.y > 1.0)
+        if (quv.x < 0.0 || quv.x > 1.0 || quv.y < 0.0 || quv.y > 1.0 || inStill(quv))
             continue;
         float sceneZ = -distanceAt(quv);
         float range = smoothstep(0.0, 1.0, radius / max(abs(p.z - sceneZ), 1e-4));

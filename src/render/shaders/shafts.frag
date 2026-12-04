@@ -12,6 +12,7 @@ TEXTURE1 uTexture1; // distances (r)
 DRAW_BLOCK {
     vec4 sun;   // the sun's screen position (ndc x, y), on-screen weight (0..1), strength
     vec4 color; // the key light's colour (rgb), far plane
+    vec4 still; // inStill
 } shafts;
 
 layout(location = 0) out vec4 oColor;
@@ -24,8 +25,15 @@ float uvY(float y) {
 #endif
 }
 
+// The rectangle drawn with another camera (the mirror: Device::stillRect),
+// in uv; none when x1 <= x0. Left as it is, and no neighbour of the rest.
+bool inStill(vec2 uv) {
+    vec4 r = shafts.still;
+    return r.z > r.x && uv.x >= r.x && uv.x < r.z && uv.y >= r.y && uv.y < r.w;
+}
+
 float sky(vec2 uv) {
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || inStill(uv))
         return 0.0;
     return textureLod(uTexture1, uv, 0.0).r >= shafts.color.w * 0.999 ? 1.0 : 0.0;
 }
@@ -36,7 +44,7 @@ void main() {
     vec4 base = textureLod(uTexture0, uv, 0.0);
     oColor = base;
     float weight = shafts.sun.z * shafts.sun.w;
-    if (weight <= 0.0)
+    if (weight <= 0.0 || inStill(uv))
         return;
     vec2 sunUv = vec2(shafts.sun.x * 0.5 + 0.5, uvY(shafts.sun.y));
     vec2 aspect = vec2(size.x / size.y, 1.0);

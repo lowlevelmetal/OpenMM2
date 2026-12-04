@@ -17,6 +17,7 @@ DRAW_BLOCK {
     vec4 params;     // proj[0][0], proj[1][1], far, exposure scale (strength x (1/60 s) / frame time)
     vec4 limits;     // longest blur (uv), sharp within (m), fully blurred from (m), unused
     vec4 focus;      // the followed car in view space; sharp within w (m), fully blurred from 2w; w 0: none
+    vec4 still;      // inStill
 } blur;
 
 layout(location = 0) out vec4 oColor;
@@ -28,6 +29,13 @@ float ndcY(vec2 uv) {
     return 2.0 * uv.y - 1.0;
 #endif
 }
+// The rectangle drawn with another camera (the mirror: Device::stillRect),
+// in uv; none when x1 <= x0. Left as it is, and no neighbour of the rest.
+bool inStill(vec2 uv) {
+    vec4 r = blur.still;
+    return r.z > r.x && uv.x >= r.x && uv.x < r.z && uv.y >= r.y && uv.y < r.w;
+}
+
 // The view-space point at `uv`, `t` metres away.
 vec3 viewPos(vec2 uv, float t) {
     return vec3((uv.x * 2.0 - 1.0) * t / blur.params.x, ndcY(uv) * t / blur.params.y, -t);
@@ -56,7 +64,7 @@ void main() {
     oColor = base;
     float t = min(textureLod(uTexture1, uv, 0.0).r, blur.params.z);
     float near = blurAmount(uv, t);
-    if (near <= 0.0 || blur.params.w <= 0.0)
+    if (near <= 0.0 || blur.params.w <= 0.0 || inStill(uv))
         return;
     vec3 p = viewPos(uv, t);
     vec4 prev = blur.toPrevious * vec4(p, 1.0);
@@ -79,7 +87,7 @@ void main() {
         vec2 q = clamp(uv + velocity * f, vec2(0.0), vec2(1.0));
         // Do not smear the sharp foreground (the car, its shadow) over its
         // background.
-        float w = blurAmount(q, min(textureLod(uTexture1, q, 0.0).r, blur.params.z));
+        float w = inStill(q) ? 0.0 : blurAmount(q, min(textureLod(uTexture1, q, 0.0).r, blur.params.z));
         sum += textureLod(uTexture0, q, 0.0).rgb * w;
         weight += w;
     }

@@ -146,3 +146,24 @@ TEST(MotionBlur, FocusInViewSpace) {
     EXPECT_GT(c.focus[3], 0.0f);
     EXPECT_FLOAT_EQ(detail::motionBlurConstants(proj, camera, proj, camera, p, 1.0f / 60.0f).focus[3], 0.0f);
 }
+
+// The mirror's rectangle in the post passes' uv, rows top first (Vulkan) or
+// bottom first (OpenGL); none without one.
+TEST(PostPasses, StillRectInUv) {
+    const Rect mirror{160, 0, 320, 60};
+    const Extent2D scene{640, 480};
+    const auto top = detail::stillUv(mirror, scene, false);
+    EXPECT_FLOAT_EQ(top[0], 0.25f);
+    EXPECT_FLOAT_EQ(top[1], 0.0f);
+    EXPECT_FLOAT_EQ(top[2], 0.75f);
+    EXPECT_FLOAT_EQ(top[3], 0.125f);
+    const auto bottom = detail::stillUv(mirror, scene, true);
+    EXPECT_FLOAT_EQ(bottom[1], 0.875f);
+    EXPECT_FLOAT_EQ(bottom[3], 1.0f);
+    const auto none = detail::stillUv(std::nullopt, scene, false);
+    EXPECT_FALSE(none[2] > none[0]);
+    EXPECT_FLOAT_EQ(detail::motionBlurConstants(Mat44{}, Mat34{}, Mat44{}, Mat34{}, PostProcess{}, 0.0f,
+                                                std::nullopt, top)
+                        .still[2],
+                    0.75f);
+}

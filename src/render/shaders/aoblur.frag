@@ -8,13 +8,26 @@ TEXTURE1 uTexture1; // the scene
 
 DRAW_BLOCK {
     vec4 params; // strength (0..1), unused, 1 / width, 1 / height
+    vec4 unused;
+    vec4 still;  // inStill
 } blur;
 
 layout(location = 0) out vec4 oColor;
 
+// The rectangle drawn with another camera (the mirror: Device::stillRect),
+// in uv; none when x1 <= x0. Left as it is, and no neighbour of the rest.
+bool inStill(vec2 uv) {
+    vec4 r = blur.still;
+    return r.z > r.x && uv.x >= r.x && uv.x < r.z && uv.y >= r.y && uv.y < r.w;
+}
+
 void main() {
     vec2 px = blur.params.zw;
     vec2 uv = gl_FragCoord.xy * px;
+    if (inStill(uv)) {
+        oColor = textureLod(uTexture1, uv, 0.0);
+        return;
+    }
     float t0 = textureLod(uTexture0, uv, 0.0).g;
     float sum = 0.0, weight = 0.0;
     for (int y = -2; y < 2; ++y) {

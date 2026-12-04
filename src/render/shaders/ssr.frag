@@ -21,12 +21,20 @@ DRAW_BLOCK {
     vec4 cam2;   // z axis, position z
     vec4 sky;    // the sky near the horizon (rgb); w 1 when known
     vec4 heat;   // OpenMM2 heat shimmer: strength (0: none), unused
+    vec4 still;  // inStill
 } ssr;
 
 layout(location = 0) out vec4 oColor;
 
 vec2 texelSize() { return 1.0 / vec2(textureSize(uTexture1, 0)); }
 float distanceAt(vec2 uv) { return textureLod(uTexture1, uv, 0.0).r; }
+
+// The rectangle drawn with another camera (the mirror: Device::stillRect),
+// in uv; none when x1 <= x0. Left as it is, and no neighbour of the rest.
+bool inStill(vec2 uv) {
+    vec4 r = ssr.still;
+    return r.z > r.x && uv.x >= r.x && uv.x < r.z && uv.y >= r.y && uv.y < r.w;
+}
 
 // True view space (x right, y up, looking down -z) from the image's uv,
 // whichever way the backend stores rows.
@@ -110,7 +118,7 @@ void main() {
     float wet = ssr.params.z;
     bool heat = wet <= 0.0 && ssr.heat.x > 0.0; // never both: a wet road is not hot
     float t = distanceAt(uv);
-    if ((wet <= 0.0 && !heat) || t >= ssr.up.w * 0.999 || t > (heat ? 600.0 : 250.0))
+    if ((wet <= 0.0 && !heat) || t >= ssr.up.w * 0.999 || t > (heat ? 600.0 : 250.0) || inStill(uv))
         return;
     vec3 p = viewPos(uv, t);
 
@@ -162,8 +170,8 @@ void main() {
     for (int i = 0; i < 96; ++i) {
         vec3 next = q + rd * stepLen;
         vec2 s = project(next);
-        if (next.z > -0.05 || s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0)
-            break;
+        if (next.z > -0.05 || s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0 || inStill(s))
+            break; // (into the mirror: as out of the picture)
         lastUv = s;
         float sceneT = distanceAt(s);
         float behind = -next.z - sceneT;

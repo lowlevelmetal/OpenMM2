@@ -2126,29 +2126,32 @@ void VulkanDevice::runAo(VkCommandBuffer cmd) {
         return;
     const Mat44& proj = *sceneProjection();
     const auto copy = detail::depthCopyConstants(proj);
+    // The mirror (drawn with its own camera): left alone by the filters.
+    const detail::StillUv still = detail::stillUv(stillRect(), m_sceneExtent, false);
     drawPostPass(cmd, m_aoDepth, m_depthCopyPipeline, m_sceneDepthSet, VK_NULL_HANDLE, &copy, sizeof(copy));
     if (aoOn) {
-        const auto aoc = detail::aoConstants(proj, post, m_aoDepth.tex.width, m_aoDepth.tex.height);
+        const auto aoc = detail::aoConstants(proj, post, m_aoDepth.tex.width, m_aoDepth.tex.height, still);
         drawPostPass(cmd, m_aoRaw, m_aoPipeline, m_aoDepth.set, VK_NULL_HANDLE, &aoc, sizeof(aoc));
-        const auto blur = detail::aoBlurConstants(post, m_aoRaw.tex.width, m_aoRaw.tex.height);
+        const auto blur = detail::aoBlurConstants(post, m_aoRaw.tex.width, m_aoRaw.tex.height, still);
         drawPostPass(cmd, m_aoScene, m_aoBlurPipeline, m_aoRaw.set, m_sceneSetLinear, &blur, sizeof(blur));
         m_postCurrent = &m_aoScene;
     }
     if (wetOn) {
-        const auto sc = detail::ssrConstants(proj, *sceneCamera(), post, sceneSky());
+        const auto sc = detail::ssrConstants(proj, *sceneCamera(), post, sceneSky(), still);
         drawPostPass(cmd, m_ssrScene, m_ssrPipeline, postSourceSet(), m_aoDepth.set, &sc, sizeof(sc));
         m_postCurrent = &m_ssrScene;
     }
     if (sunOn) {
-        const auto sc = detail::shaftsConstants(proj, *sceneCamera(), sceneSun()->direction, sceneSun()->color, post);
+        const auto sc = detail::shaftsConstants(proj, *sceneCamera(), sceneSun()->direction,
+                                                sceneSun()->color, post, still);
         if (sc.a[2] > 0.0f && sc.a[3] > 0.0f) {
             drawPostPass(cmd, m_shaftScene, m_shaftsPipeline, postSourceSet(), m_aoDepth.set, &sc, sizeof(sc));
             m_postCurrent = &m_shaftScene;
         }
     }
     if (movingOn) {
-        const auto mc = detail::motionBlurConstants(proj, *sceneCamera(), *m_prevProjection, *m_prevCamera, post,
-                                                    post.time - m_prevTime, sceneFocus());
+        const auto mc = detail::motionBlurConstants(proj, *sceneCamera(), *m_prevProjection, *m_prevCamera,
+                                                    post, post.time - m_prevTime, sceneFocus(), still);
         if (mc.params[3] > 0.0f) {
             drawPostPass(cmd, m_blurScene, m_blurPipeline, postSourceSet(), m_aoDepth.set, &mc, sizeof(mc));
             m_postCurrent = &m_blurScene;
