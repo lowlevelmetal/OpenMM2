@@ -45,6 +45,11 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.5.0" date="2026-12-03" type="development">
+      <description>
+        <p>A joke option, off by default: with PED GIBS on (Options, Graphics), pedestrians the player's car hits burst into pieces and blood.</p>
+      </description>
+    </release>
     <release version="0.4.3" date="2026-10-14" type="development">
       <description>
         <p>The music and city ambience play through the reverb the original game's DirectMusic synthesizer added, and in mono when the stereo option is set to mono.</p>
