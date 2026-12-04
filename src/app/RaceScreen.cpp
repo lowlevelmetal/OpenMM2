@@ -2800,7 +2800,6 @@ private:
         const float playerSpeed = m_player->sim().speed();
         audio::game::CreatureVoice::advanceClock(dt);
         audio::game::CreatureVoice::advanceClock(dt);
-        m_ambientAudioMade = 0;
         std::vector<char> seen;
         // (A shared-traffic client hears the cars the host sends.)
         const auto& ambient = netTrafficClient(ctx) ? m_netCars : m_ai->cars();
@@ -2868,8 +2867,9 @@ private:
     // The audio of ambient car `c`, loaded on first use: the engine and horn
     // of its type (else the defaults) and its driver's voice
     // (aiAmbientVehicleAudio::Init).
-    static constexpr int kAmbientAudioPerFrame = 6;
-    int m_ambientAudioMade = 0; // this frame's (ambientAudio)
+    // Every car gets its audio the frame it first needs it, as in MM2: the
+    // waves come from the bank that preloadTrafficAudio filled while the race
+    // loaded, so a frame that sets up many is not held up reading files.
     AmbientAudio* ambientAudio(Context& ctx, const ai::AmbientCar& c) {
         if (c.id < 0 || !c.data)
             return nullptr;
@@ -2877,12 +2877,6 @@ private:
         if (id >= m_ambientAudio.size())
             m_ambientAudio.resize(id + 1);
         if (!m_ambientAudio[id]) {
-            // OpenMM2 hitch fix: at most a few a frame (the traffic once set up
-            // over a hundred at a time, some 8 ms); the rest wait their turn,
-            // silent a frame or two.
-            if (m_ambientAudioMade >= kAmbientAudioPerFrame)
-                return nullptr;
-            ++m_ambientAudioMade;
             auto a = std::make_unique<AmbientAudio>();
             if (!a->car.load(ctx.game->vfs, *m_bank, *ctx.mixer, c.data->model, &m_audioSlots))
                 return nullptr;
