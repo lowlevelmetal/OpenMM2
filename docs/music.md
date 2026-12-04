@@ -337,7 +337,7 @@ Two more fixes live in `MusicMotif.c`:
 ## Midtown Madness 1's music (Chicago)
 
 MM1 played its music from the disc's CD audio tracks (AudManager::PlayCDTrack on CDMan, the Windows MCI CD
-player). OpenMM2 Enhanced reads them straight from the MM1 source that is mounted for Chicago (`audio::Mm1CdMusic`,
+player). OpenMM2 reads them straight from the MM1 source that is mounted for Chicago (`audio::Mm1CdMusic`,
 nothing is copied out of it), in either of two forms:
 
 * A cue sheet (`.cue`): its `BINARY` (or big-endian `MOTOROLA`) files and `AUDIO` tracks in raw 2352-byte sectors,

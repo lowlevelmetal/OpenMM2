@@ -245,7 +245,7 @@ a time. Ported from MM2 `Aud3DObject` and `Aud3DObjectManager`:
 |---|---|
 | While the game is paused (the popup menu in single player, the full-screen map) every wave sound stops, on the first two paused updates (both in the first paused frame, `AudManager::Update` running twice a frame): engines, skids, sirens, ambience, rain, voices and the announcer's line. Loops start again from the beginning once the game runs on, as their owners find them stopped; one-shots are cut. The music (DirectMusic) plays on; the popup switches it to its pause segment (`mmPopup::PlayPauseMusic`) | MM2 (`AudManager::Update`, `AudManagerBase::UpdatePaused` with its counter limit of 1, `StopAllSounds`); `audio/game/AudioManager.h`, the race's hook at the start of its frame |
 
-## Midtown Madness 1's sounds (Chicago, OpenMM2 Enhanced)
+## Midtown Madness 1's sounds (Chicago, OpenMM2)
 
 In an MM1 city the race plays MM1's own sounds where MM1 had them. The sources are Open1560's
 `code/midtown/game.asm` and its C++. The samples come from MM1's `AUDIO.AR`, mounted under `mm1/` and indexed
