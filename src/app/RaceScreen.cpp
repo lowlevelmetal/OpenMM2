@@ -2724,7 +2724,7 @@ private:
             ++c.controlFrames;
         }
         // Development aid: OPENMM2_DEBUG_AI logs the AI cars once a second.
-        if (std::getenv("OPENMM2_DEBUG_AI") && std::floor(m_time * 4.0f) != std::floor((m_time - dt) * 4.0f)) {
+        if (std::getenv("OPENMM2_DEBUG_AI") && std::floor(m_time) != std::floor(m_time - dt)) {
             const Vec3 p = m_player->sim().modelMatrix().m3;
             log::info("ai: t {:.0f} player ({:.0f},{:.0f}) {:.0f} mph", m_time, p.x, p.z, m_player->sim().speedMph());
             for (const auto& o : m_opponents) {
