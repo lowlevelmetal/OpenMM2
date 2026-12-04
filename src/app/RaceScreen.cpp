@@ -750,13 +750,14 @@ public:
                 for (const Vec3& b : m_lampBulbs)
                     lights.push_back(game::lampLight(b, m_camera.position(), kLampReach));
             }
-            if (const char* dbg = std::getenv("OPENMM2_DEBUG_LIGHTS"); dbg && dbg[0] == '2') {
+            static const char* const dbgLights = std::getenv("OPENMM2_DEBUG_LIGHTS"); // read once
+            if (dbgLights && dbgLights[0] == '2') {
                 Vec3 f = m_camera.transform.m2 * -1.0f;
                 f.y = 0.0f;
                 lights.insert(lights.begin(), game::lampLight(m_camera.position() + f.normalized() * 12.0f + Vec3{0, 4, 0}));
             }
             game::selectSceneLights(lights, m_camera.position(), m_camera.transform.m2 * -1.0f, frame);
-            if (std::getenv("OPENMM2_DEBUG_LIGHTS") && std::floor(m_time) != std::floor(m_time - m_frameDt)) {
+            if (dbgLights && std::floor(m_time) != std::floor(m_time - m_frameDt)) {
                 log::info("lights: {} cars, {} lamps, {} used; camera ({:.1f},{:.1f},{:.1f})", m_carLights.size(),
                           m_lampBulbs.size(), frame.sceneLightCount, m_camera.position().x, m_camera.position().y,
                           m_camera.position().z);
@@ -1737,7 +1738,8 @@ public:
         drawOverlayContent(ctx);
         // Development aid: OPENMM2_DEBUG_PROBE shows the live reflections'
         // atlas at the top left (upright on Vulkan; OpenGL's rows run up).
-        if (m_probe && std::getenv("OPENMM2_DEBUG_PROBE")) {
+        static const bool dbgProbe = std::getenv("OPENMM2_DEBUG_PROBE") != nullptr;
+        if (m_probe && dbgProbe) {
             auto& ov = *ctx.overlay;
             ov.begin(ctx.display.uiScale);
             const bool gl = ctx.device().backend() == render::Backend::OpenGL;
@@ -8564,11 +8566,13 @@ private:
         m_camera.transform.m3 = m_position;
     }
 
-    // OpenMM2: the enhancements panel (F2). Every row of app/Tweaks.h's kTweaks, grouped by section: a
-    // checkbox for an on/off tweak, radio buttons for a three-level one (a combo past three), sliders for the
-    // fine-tuning values, a reset per section, the frame time as a graph. A change is written to the
-    // settings' [Tweaks] section and applied at once (rows the renderers read each frame; the others at the
-    // next race). Applies a display change between frames and saves it (the Options page does the same).
+    // OpenMM2: the enhancements panel (F2). Every row of app/Tweaks.h's kTweaks, grouped by section in
+    // categories: a row of buttons for each choice, sliders for the fine-tuning values, a reset per
+    // category. A change is written to the settings' [Tweaks] section and applied at once (rows the
+    // renderers read each frame; the others at the next race). OPENMM2_DEBUG_ENHANCE opens it at the start
+    // and OPENMM2_DEBUG_ENHANCE_TAB=<0-6> picks the category (development aids, for pictures of it).
+
+    // Applies a display change between frames and saves it (the Options page does the same).
     void changeDisplay(Context& ctx, const std::function<void(render::DisplaySettings&)>& change) {
         render::DisplaySettings next = ctx.display;
         change(next);
@@ -9032,9 +9036,8 @@ private:
         ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4{0.55f, 0.85f, 1.0f, 1.0f});
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.15f, 0.20f, 0.29f, 1.0f});
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{0.22f, 0.44f, 0.68f, 0.90f});
-        ImGui::PushStyleColor(ImGuiCol_PlotLines, accent);
         ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4{0.20f, 0.30f, 0.44f, 0.80f});
-        constexpr int kColors = 15;
+        constexpr int kColors = 14;
         constexpr int kVars = 7;
 
         // No keyboard or gamepad navigation: the arrows, Space and the pad's buttons drive the car while the
@@ -9306,9 +9309,12 @@ private:
     bool m_showDebug = std::getenv("OPENMM2_DEBUG_HUD") != nullptr;
     bool m_showEnhance = std::getenv("OPENMM2_DEBUG_ENHANCE") != nullptr; // the enhancements panel (F2)
     bool m_settingsDirty = false; // a panel change not yet saved (drawEnhancementsUi)
-    int m_enhTab = std::getenv("OPENMM2_DEBUG_ENHANCE_TAB")
-                       ? std::atoi(std::getenv("OPENMM2_DEBUG_ENHANCE_TAB"))
-                       : 0;    // the panel's category (the variable: a development aid)
+    // The panel's category (the variable: a development aid), kept in the list.
+    int m_enhTab = [] {
+        const char* v = std::getenv("OPENMM2_DEBUG_ENHANCE_TAB");
+        const long long tab = v ? str::parseInt(v).value_or(0) : 0;
+        return static_cast<int>(std::clamp<long long>(tab, 0, kCatCount - 1));
+    }();
     std::string m_rowHelp;     // the help of the panel's row under the pointer
     float m_panelScale = 1.0f; // the panel's size against a 1080-line screen
     // The player's controls: the [Controls] options and the chosen
