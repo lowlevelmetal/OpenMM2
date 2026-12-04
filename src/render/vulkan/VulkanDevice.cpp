@@ -440,6 +440,7 @@ private:
         std::uint32_t id = 0;
         VkImageView view = VK_NULL_HANDLE;
         VkSampler sampler = VK_NULL_HANDLE;
+        SamplerDesc desc{}; // to find `sampler` again when the samplers are rebuilt (applySettings)
     };
     std::vector<RayTexture> m_rayTextures;
     std::unordered_map<std::uint64_t, std::uint32_t> m_rayTextureSlots; // texture id << 32 | sampler key
@@ -1941,6 +1942,13 @@ void VulkanDevice::applySettings(const DisplaySettings& settings) {
         for (auto& [k, smp] : m_samplers)
             vkDestroySampler(m_device, smp, nullptr);
         m_samplers.clear();
+        // The ray scene's texture table names samplers too: every slot is
+        // written again, with the new ones.
+        for (RayTexture& rt : m_rayTextures)
+            rt.sampler = sampler(rt.desc);
+        m_rayTexturesWritten = {};
+        for (auto& d : m_rayTexturesDirty)
+            d.clear();
         createSceneTargets();
     }
     if (msaa) {
@@ -3534,7 +3542,8 @@ std::uint32_t VulkanDevice::rayTextureSlot(const TextureBinding& binding) {
         return it->second;
     if (m_rayTextures.empty()) {
         const VkTex* white = m_textures.get(m_white.id);
-        m_rayTextures.push_back({m_white.id, white ? white->view : VK_NULL_HANDLE, sampler(SamplerDesc{})});
+        m_rayTextures.push_back(
+            {m_white.id, white ? white->view : VK_NULL_HANDLE, sampler(SamplerDesc{}), SamplerDesc{}});
     }
     while (!m_rayFreedSlots.empty() && m_rayFreedSlots.front().freeAt <= m_rayFrames) {
         m_rayFreeSlots.push_back(m_rayFreedSlots.front().slot);
@@ -3544,7 +3553,7 @@ std::uint32_t VulkanDevice::rayTextureSlot(const TextureBinding& binding) {
     if (!m_rayFreeSlots.empty()) {
         slot = m_rayFreeSlots.back();
         m_rayFreeSlots.pop_back();
-        m_rayTextures[slot] = {binding.texture.id, t->view, sampler(binding.sampler)};
+        m_rayTextures[slot] = {binding.texture.id, t->view, sampler(binding.sampler), binding.sampler};
         for (auto& d : m_rayTexturesDirty)
             d.push_back(slot);
     } else {
@@ -3553,7 +3562,7 @@ std::uint32_t VulkanDevice::rayTextureSlot(const TextureBinding& binding) {
             // texture for a moment rather than white from now on).
             slot = m_rayFreedSlots.front().slot;
             m_rayFreedSlots.pop_front();
-            m_rayTextures[slot] = {binding.texture.id, t->view, sampler(binding.sampler)};
+            m_rayTextures[slot] = {binding.texture.id, t->view, sampler(binding.sampler), binding.sampler};
             for (auto& d : m_rayTexturesDirty)
                 d.push_back(slot);
             m_rayTextureSlots.emplace(key, slot);
@@ -3567,7 +3576,7 @@ std::uint32_t VulkanDevice::rayTextureSlot(const TextureBinding& binding) {
             return 0;
         }
         slot = static_cast<std::uint32_t>(m_rayTextures.size());
-        m_rayTextures.push_back({binding.texture.id, t->view, sampler(binding.sampler)});
+        m_rayTextures.push_back({binding.texture.id, t->view, sampler(binding.sampler), binding.sampler});
     }
     m_rayTextureSlots.emplace(key, slot);
     return slot;
