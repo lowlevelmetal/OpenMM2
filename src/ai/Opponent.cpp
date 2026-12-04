@@ -3,16 +3,16 @@
 // what is inferred.
 // Also: aiRouteRacer::Disabled (update, below y -200).
 #include "ai/Opponent.h"
-#include "core/Log.h"
 
 #include "ai/MapView.h"
 #include "ai/Traffic.h"
 #include "core/Libm.h"
+#include "core/Log.h"
 #include "phys/vehicle/CarSim.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <cmath>
+#include <cstdlib>
 
 namespace mm2::ai {
 namespace {
@@ -102,9 +102,8 @@ std::unique_ptr<Opponent> Opponent::create(const MapView& map, phys::CarSim& car
         return nullptr;
     OpponentSettings s = OpponentSettings::fromData(params, laps);
     s.world = world;
-    auto opp = std::make_unique<Opponent>(car, std::move(*course), s, selfId, &map, std::move(route), racerIndex,
-                                          vehicle);
-    return opp;
+    return std::make_unique<Opponent>(car, std::move(*course), s, selfId, &map, std::move(route), racerIndex,
+                                      vehicle);
 }
 
 RouteRegistration Opponent::routeFromPath(const MapView& map, std::span<const city::OpponentPoint> path,
@@ -155,6 +154,9 @@ RouteRegistration Opponent::routeFromPath(const MapView& map, std::span<const ci
             startNode = behind;
         }
     }
+    // An MM1 city's AI map (city::AiMap::mm1, converted from MM1's .bai): its
+    // race rows are MM1's (below).
+    const bool mm1Map = map.net().source() && map.net().source()->mm1;
     for (std::size_t i = 1; i + 1 < path.size(); ++i) {
         const Vec3& p = path[i].position;
         int node = -1;
@@ -164,12 +166,11 @@ RouteRegistration Opponent::routeFromPath(const MapView& map, std::span<const ci
                 break;
             }
         }
-        if (node < 0) {
-            // OpenMM2 (MM2 stops the game here: its rows all lie in an
-            // intersection's room): a row on a road (MM1's lines, OpenMM2
-            // Enhanced, are points along roads) takes the end of its road
-            // nearer the next row, the way the line goes; the nearest
-            // intersection could lie behind and turn the car back.
+        if (node < 0 && mm1Map) {
+            // OpenMM2 Enhanced, MM1's cities only: MM1's lines are points
+            // along roads, so a row on a road takes the end of its road nearer
+            // the next row, the way the line goes; the nearest intersection
+            // could lie behind and turn the car back (inferred).
             const RoadSpot spot = locateOnRoads(map.net(), p);
             const Vec3& next = path[i + 1].position;
             if (spot.path >= 0 && spot.intersection < 0 && spot.distance < 30.0f) {
@@ -188,9 +189,9 @@ RouteRegistration Opponent::routeFromPath(const MapView& map, std::span<const ci
                 }
                 node = best;
             }
-            if (node < 0)
-                node = nearestIntersection(map.net(), p);
         }
+        if (node < 0)
+            node = nearestIntersection(map.net(), p); // OpenMM2: MM2 stops the game here
         r.wayPoints.push_back(node);
     }
     // The start leg, unless the first waypoint already is where the grid leads out.

@@ -388,6 +388,29 @@ TEST(ParityAiPlanner, OppRowsBecomeWaypointIntersections) {
     EXPECT_EQ(ai::Opponent::routeFromPath(view, rows, 0).laps, 1);
 }
 
+// A row whose room has no intersection (MM2 stops with "Point %d is not in a
+// cross road"): OpenMM2 takes the nearest intersection, which in an MM1 city
+// (whose lines are points along roads) gives way to the end of the row's road
+// nearer the next row.
+TEST(ParityAiPlanner, OppRowOnARoadTakesTheNearestIntersectionOutsideMm1) {
+    std::vector<city::OpponentPoint> rows(4);
+    // Grid; on road 0, 60 m from corner 0 and 140 m from corner 1; corner 2;
+    // destination.
+    const Vec3 at[] = {{2, 0, -30}, {1, 0, -60}, {199, 0, -199}, {2, 0, -45}};
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        rows[i].position = at[i];
+    city::AiMap map = plannerBlock();
+    {
+        const ai::RoadNetwork net = ai::RoadNetwork::build(map, {});
+        const ai::MapView view(net);
+        EXPECT_EQ(ai::Opponent::routeFromPath(view, rows, 1).wayPoints, (std::vector<int>{0, 2}));
+    }
+    map.mm1 = true;
+    const ai::RoadNetwork net = ai::RoadNetwork::build(map, {});
+    const ai::MapView view(net);
+    EXPECT_EQ(ai::Opponent::routeFromPath(view, rows, 1).wayPoints, (std::vector<int>{1, 2}));
+}
+
 // aiVehiclePhysics::Shortcut / SolveShortcutTargetPoint: off the roads the
 // car aims at the next waypoint intersection's centre (1 m up); inside it
 // the window is rebuilt from the waypoints after it and the car drives on
