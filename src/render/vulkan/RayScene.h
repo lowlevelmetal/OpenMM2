@@ -156,6 +156,7 @@ private:
         VkAccelerationStructureKHR as = VK_NULL_HANDLE;
         VkDeviceAddress address = 0;
         VkDeviceSize size = 0;
+        bool queued = false; // a build is pending (persistent: not built yet, queued again when it failed)
     };
     // A bottom level structure to build: created (sized) when the builds
     // are recorded, so that draws of one mesh in a row can join it first.

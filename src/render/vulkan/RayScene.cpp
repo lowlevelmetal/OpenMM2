@@ -224,6 +224,7 @@ void RayScene::queueBottom(const RayGeometry& g, Accel& target, bool dynamic) {
     p.geometry = g;
     p.target = &target;
     p.dynamic = dynamic;
+    target.queued = true;
     m_pending.push_back(p);
 }
 
@@ -266,6 +267,11 @@ void RayScene::recordBottoms(VkCommandBuffer cmd) {
         return;
     Slab& scratch = m_slots[m_slot].scratch; // the slot's: its last builds are done
     if (!ensureSlab(scratch, total + m_scratchAlign, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)) {
+        // Out of memory: no structure may stay created but unbuilt, as the
+        // top level would name it. Dropped, their instances are inactive;
+        // the persistent ones are queued again when next drawn.
+        for (Pending& p : m_pending)
+            dropAccel(*p.target);
         m_pending.clear();
         return;
     }
@@ -376,6 +382,8 @@ void RayScene::add(const RayGeometry& g, const RayKey* key, const float world[4]
             m_byBuffer[key->vertexBuffer].push_back(*key);
             if (key->indexBuffer && key->indexBuffer != key->vertexBuffer)
                 m_byBuffer[key->indexBuffer].push_back(*key);
+        } else if (!it->second.as && !it->second.queued) {
+            queueBottom(g, it->second, false); // its last build failed (recordBottoms)
         }
         inst.accel = &it->second;
     } else {
