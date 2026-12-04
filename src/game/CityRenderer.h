@@ -221,6 +221,7 @@ private:
 
     void drawSky(const Camera& camera, const Environment& env);
 
+    int listVisibleRooms(const Camera& camera, const Frustum& frustum, const DetailSettings& detail);
     void gatherStreets(const Room& room, int lod, const Vec3& eye, bool nearGrass, bool cameraCulls);
     void drawRoomStreets(const Room& room, int lod, const Vec3& eye, bool cameraCulls);
     std::size_t roomCap(const DetailSettings& detail) const;
@@ -261,6 +262,7 @@ private:
     std::vector<InstanceDraw> m_instances;
     std::vector<std::uint8_t> m_roomMarks;
     std::vector<int> m_drawnRooms; // this frame's cityLevel::Draw room list
+    std::vector<float> m_drawnDistances; // and each one's distance (listVisibleRooms)
     RoomVisibility m_visibility;
     const GpuModel* m_sky = nullptr;
     float m_skyAngle = 0.0f;

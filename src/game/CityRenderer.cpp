@@ -735,51 +735,18 @@ void CityRenderer::draw(const Camera& camera, const Frustum& frustum, const Envi
     }
 
     const Vec3 eye = camera.position();
-    // cityLevel::Draw: the camera's room (cityLevel::FindRoomId from the
-    // last one), or the last one found while the camera is outside every
-    // room.
-    if (const int found = m_locator.find(eye, m_lastRoom); found > 0)
-        m_lastRoom = found;
-    const int room = m_lastRoom;
-    m_stats.cameraRoom = room;
-
-    std::ranges::fill(m_roomMarks, 0);
-    if (detail.usePvs && room > 0 && m_city.pvs && m_city.pvs->hasData(static_cast<std::size_t>(room))) {
-        m_roomMarks[static_cast<std::size_t>(room)] = 1;
-        for (auto r : m_city.pvs->visibleFrom(static_cast<std::size_t>(room)))
-            if (r < m_roomMarks.size())
-                m_roomMarks[r] = 1;
-    } else {
-        // No PVS (or never inside the city, an OpenMM2 debug case): every
-        // room whose sphere is in view (MM2 floods out from the camera's
-        // room through the neighbours instead).
-        std::fill(m_roomMarks.begin() + 1, m_roomMarks.end(), std::uint8_t{1});
-    }
-    // cityLevel::Draw lists the camera's room and the rooms whose spheres
-    // are in view, in room order and at most kCityMaxDrawnRooms of them,
-    // each with its sphere's depth minus its radius (the camera's room minus
-    // its radius). cityLevel::DrawRooms draws their street geometry in one
-    // batch at the level of detail that distance picks (opaque textures,
+    m_stats.cameraRoom = listVisibleRooms(camera, frustum, detail);
+    // cityLevel::DrawRooms draws the listed rooms' street geometry in one
+    // batch at the level of detail their distance picks (opaque textures,
     // then those with alpha), then (cityLevel_drawStatics) the static
     // instances room by room from the last room in the list to the first.
     for (auto& bucket : m_buckets)
         bucket.clear();
     for (auto& near : m_grassNear)
         near.clear();
-    m_drawnRooms.clear();
-    m_visibility.begin(&m_locator, m_rooms.size(), detail.objects.noDraw);
-    for (std::size_t r = 1; r < m_rooms.size() && m_drawnRooms.size() < roomCap(detail); ++r) {
-        if (!m_roomMarks[r] || (detail.roomParts > 1 && static_cast<int>(r % detail.roomParts) != detail.roomPart))
-            continue;
-        const Room& rm = m_rooms[r];
-        float distance = -rm.radius;
-        if (static_cast<int>(r) != room) {
-            if (!frustum.intersectsSphere(rm.centre, rm.radius))
-                continue;
-            distance = viewDepth(camera.transform, rm.centre) - rm.radius;
-        }
-        m_drawnRooms.push_back(static_cast<int>(r));
-        m_visibility.list(static_cast<int>(r), distance);
+    for (std::size_t k = 0; k < m_drawnRooms.size(); ++k) {
+        const Room& rm = m_rooms[static_cast<std::size_t>(m_drawnRooms[k])];
+        const float distance = m_drawnDistances[k];
         const bool nearGrass = detail.grassDistance > 0.0f && distance < detail.grassDistance;
         if (detail.streetsByRoom)
             drawRoomStreets(rm, detail.fullDetail || detail.streetsFull ? 3 : city::sdlRoomLod(distance), eye,
@@ -810,9 +777,14 @@ std::size_t CityRenderer::roomCap(const DetailSettings& detail) const {
     return detail.cameraCulls ? kCityMaxDrawnRooms : m_rooms.size();
 }
 
-void CityRenderer::listRooms(const Camera& camera, const Frustum& frustum, const DetailSettings& detail) {
-    if (m_mm1)
-        return; // OpenMM2 Enhanced: MM1's rooms are not listed yet
+// cityLevel::Draw's room list: the camera's room (cityLevel::FindRoomId
+// from the last one, or the last one found while the camera is outside
+// every room) and the rooms its CPVS row marks whose spheres are in view, in
+// room order and at most roomCap of them, each with its sphere's depth minus
+// its radius (the camera's room: minus its radius), into m_drawnRooms,
+// m_drawnDistances and m_visibility. Returns the camera's room.
+int CityRenderer::listVisibleRooms(const Camera& camera, const Frustum& frustum,
+                                   const DetailSettings& detail) {
     const Vec3 eye = camera.position();
     if (const int found = m_locator.find(eye, m_lastRoom); found > 0)
         m_lastRoom = found;
@@ -824,12 +796,17 @@ void CityRenderer::listRooms(const Camera& camera, const Frustum& frustum, const
             if (r < m_roomMarks.size())
                 m_roomMarks[r] = 1;
     } else {
+        // No PVS (or never inside the city, an OpenMM2 debug case): every
+        // room whose sphere is in view (MM2 floods out from the camera's
+        // room through the neighbours instead).
         std::fill(m_roomMarks.begin() + 1, m_roomMarks.end(), std::uint8_t{1});
     }
     m_drawnRooms.clear();
+    m_drawnDistances.clear();
     m_visibility.begin(&m_locator, m_rooms.size(), detail.objects.noDraw);
     for (std::size_t r = 1; r < m_rooms.size() && m_drawnRooms.size() < roomCap(detail); ++r) {
-        if (!m_roomMarks[r])
+        if (!m_roomMarks[r] ||
+            (detail.roomParts > 1 && static_cast<int>(r % detail.roomParts) != detail.roomPart))
             continue;
         const Room& rm = m_rooms[r];
         float distance = -rm.radius;
@@ -839,8 +816,16 @@ void CityRenderer::listRooms(const Camera& camera, const Frustum& frustum, const
             distance = viewDepth(camera.transform, rm.centre) - rm.radius;
         }
         m_drawnRooms.push_back(static_cast<int>(r));
+        m_drawnDistances.push_back(distance);
         m_visibility.list(static_cast<int>(r), distance);
     }
+    return room;
+}
+
+void CityRenderer::listRooms(const Camera& camera, const Frustum& frustum, const DetailSettings& detail) {
+    if (m_mm1)
+        return; // OpenMM2 Enhanced: MM1's rooms are not listed yet
+    listVisibleRooms(camera, frustum, detail);
 }
 
 } // namespace mm2::game
