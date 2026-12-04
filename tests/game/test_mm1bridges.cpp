@@ -222,8 +222,15 @@ TEST(Mm1Bridges, SetCyclesAndTriggers) {
         b.update(0.1f, std::nullopt);
     EXPECT_EQ(b.sets()[0].state, 2);
     EXPECT_EQ(b.sets()[0].switchOn, 0);
-    // The gate posts are props.
-    EXPECT_EQ(b.gateBases().size(), 4u);
+    // The gate posts are props, framed as their gates (mmUnhitBangerInstance::
+    // Init): X toward the axis point, Z = (-x.z, 0, x.x).
+    const auto bases = b.gateBases();
+    ASSERT_EQ(bases.size(), 4u);
+    EXPECT_FLOAT_EQ(bases[0].transform.m0.x, 1.0f);
+    EXPECT_FLOAT_EQ(bases[0].transform.m2.z, 1.0f);
+    EXPECT_FLOAT_EQ(bases[1].transform.m0.x, -1.0f);
+    EXPECT_FLOAT_EQ(bases[1].transform.m2.z, -1.0f);
+    EXPECT_FLOAT_EQ(bases[1].transform.m3.x, 84.0f);
     b.reset();
     EXPECT_EQ(b.sets()[0].state, 3);
 }

@@ -137,15 +137,12 @@ Mm1Bridges::Mm1Bridges(const city::Mm1City& city, const vfs::Vfs& vfs, const ban
             }
             if (p.kind == Part::Kind::Gate) {
                 // mmAnimDOF::Init: the gate's post, an unhit banger at the
-                // gate's points.
+                // gate's points. mmUnhitBangerInstance::Init's frame is the
+                // hinge's: X toward the axis point on the ground, Y up,
+                // Z = (-x.z, 0, x.x).
                 bangers::PlacedProp base;
                 base.model = "tpcrossbase";
-                Vec3 ahead{sp.axisPoint.x - sp.position.x, 0.0f, sp.axisPoint.z - sp.position.z};
-                ahead = ahead.mag2() > 0.0f ? ahead.normalized() : Vec3{0, 0, -1};
-                base.transform.m2 = ahead * -1.0f;
-                base.transform.m1 = {0.0f, 1.0f, 0.0f};
-                base.transform.m0 = base.transform.m1.cross(base.transform.m2);
-                base.transform.m3 = sp.position;
+                base.transform = sp.matrix();
                 m_gateBases.push_back(std::move(base));
             }
             set.parts.push_back(std::move(p));

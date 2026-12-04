@@ -309,7 +309,8 @@ two crossing gates, the other leaf, two gates.
   (the gates' hinge, 0.92 m up; the leaves have none). Meshes are modelled
   about the pivot. A `tpdrawbridge*` part turns about X, anything else (the
   `tpcrossgate*` gates) about Z, and a gate also places a `tpcrossbase` post
-  (an unhit banger at p0 facing p1).
+  (an unhit banger at p0 in the gate's frame, X toward p1:
+  `mmUnhitBangerInstance::Init`).
 - **Part motion** (`mmAnimDOF::Update`, `SetSwitch`, `SetState`): state 0 off,
   1 turning on, 2 on, 3 turning off. A turning part waits its delay, then
   moves its progress t by Delta per second, clamped to 0..1, ending on or
