@@ -216,3 +216,69 @@ TEST(AresArchive, RetailArchivesListCompletely) {
          {"mm1/city/chicago.cells", "mm1/city/chicago.ptl", "mm1/mtl/global.tsh", "mm1/tune/lighting.csv"})
         EXPECT_TRUE(test::mm1Data()->exists(path)) << path;
 }
+
+namespace {
+
+// An archive of `files` empty root files, each named by the name table's
+// string at offset 1 with name number `number`, or, with `dir`, of the
+// directory `dir` holding one such file.
+std::vector<std::byte> namedArchive(std::string_view table, std::uint32_t number, std::uint32_t files = 1,
+                                    std::string_view dir = {}) {
+    std::string names(1, '\0');
+    names += table;
+    const auto dirOffset = static_cast<std::uint32_t>(names.size());
+    if (!dir.empty()) {
+        names += dir;
+        names += '\0';
+    }
+    const std::uint32_t nodes = dir.empty() ? files : 2;
+    std::vector<std::byte> d;
+    putStr(d, "ARES");
+    put32(d, nodes);
+    put32(d, dir.empty() ? files : 1);
+    put32(d, static_cast<std::uint32_t>(names.size()));
+    if (!dir.empty())
+        node(d, 1, 1, 0, true, 0, dirOffset);
+    for (std::uint32_t i = 0; i < (dir.empty() ? files : 1); ++i)
+        node(d, 0, 0, 0, false, number, 1);
+    putStr(d, names);
+    return d;
+}
+
+} // namespace
+
+// Names and paths are bounded as MM1's buffers bound them (255 characters of
+// a name, 127 of a path): a name table without the NUL that ends a name is
+// not read to its end for every node, and a small archive cannot make the
+// reader keep gigabytes of paths.
+TEST(AresArchive, RejectsNamesAndPathsBeyondMm1sBuffers) {
+    std::string err;
+    auto open = [&](const std::vector<std::byte>& d) {
+        return vfs::AresArchive::open(std::make_shared<MemoryFile>(d), "bounds.ar", &err);
+    };
+    // A 127-character path, the longest MM1 can open, and one of 128.
+    const std::string dir(100, 'D');
+    auto ok = open(namedArchive(std::string(26, 'F') + '\0', 0, 1, dir));
+    ASSERT_TRUE(ok) << err;
+    ASSERT_EQ(ok->entries().size(), 1u);
+    EXPECT_EQ(ok->entries()[0].name, dir + '/' + std::string(26, 'F'));
+    EXPECT_FALSE(open(namedArchive(std::string(27, 'F') + '\0', 0, 1, dir)));
+    EXPECT_NE(err.find("longer than 127"), std::string::npos) << err;
+
+    // A name of 255 characters passes as a name (and is then too long a path
+    // for a root file); one of 256, one with no NUL before the table ends and
+    // one whose '\1's expand past 255 (four digits each for name number 8191)
+    // refuse the archive.
+    EXPECT_FALSE(open(namedArchive(std::string(255, 'N') + '\0', 0)));
+    EXPECT_NE(err.find("longer than 127"), std::string::npos) << err;
+    for (const std::string& table :
+         {std::string(256, 'N') + '\0', std::string(40, 'N'), std::string(64, '\1') + '\0'}) {
+        EXPECT_FALSE(open(namedArchive(table, 8191))) << table.size();
+        EXPECT_NE(err.find("more than 255 characters"), std::string::npos) << err;
+    }
+
+    // 80,000 files under one 120-character name: each passes, but their
+    // paths would take over 16 MiB (as stored and lowercased).
+    EXPECT_FALSE(open(namedArchive(std::string(120, 'P') + '\0', 0, 80000)));
+    EXPECT_NE(err.find("more than 16 MiB"), std::string::npos) << err;
+}

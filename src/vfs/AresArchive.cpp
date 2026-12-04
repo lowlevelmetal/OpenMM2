@@ -6,6 +6,7 @@
 #include <array>
 #include <cstring>
 #include <format>
+#include <optional>
 
 namespace mm2::vfs {
 namespace {
@@ -17,6 +18,18 @@ constexpr std::uint32_t kMaxNameTable = 16u << 20;
 // Directory nesting in the retail archives is shallow; this bounds the
 // recursion of a corrupt archive that chains directories inside each other.
 constexpr int kMaxDepth = 32;
+// VirtualFileSystem::ExpandName writes into 256-byte buffers (FileInfo::Path,
+// CStringBuffer<256>) and Lookup normalises the path it is asked for into 128
+// bytes, so MM1 can use at most 255 characters of a name and 127 of a path.
+// A name (or extension) with no NUL within kMaxName bytes or expanding past
+// it, a path past kMaxPath, and paths past kMaxPathBytes in all are taken for
+// corruption and refuse the archive: they bound the work per node (a name
+// table without a NUL would otherwise be read in full for every node) and the
+// memory the paths take (each kept twice, as stored and lowercased). The
+// retail CORE.AR's longest path has 45 characters, its 13,872 paths 0.35 MiB.
+constexpr std::size_t kMaxName = 255;
+constexpr std::size_t kMaxPath = 127;
+constexpr std::size_t kMaxPathBytes = 16u << 20;
 
 void setError(std::string* error, std::string msg) {
     if (error)
@@ -39,23 +52,36 @@ struct Node {
 
 // VirtualFileSystem::ExpandName: a '\1' in the stored name stands for the
 // node's name number in decimal (so "TEX\1" names TEX0..TEX8191 with one
-// string), and a nonzero extension offset appends "." and that string.
-std::string expandName(const Node& n, std::string_view names) {
-    std::string out;
-    auto cstr = [&](std::uint32_t off) {
-        const std::string_view rest = names.substr(off);
-        return rest.substr(0, rest.find('\0'));
+// string), and a nonzero extension offset appends "." and that string. Null
+// when a string has no NUL within kMaxName bytes of its offset or the name
+// comes out longer than kMaxName (the offsets are checked by the caller).
+std::optional<std::string> expandName(const Node& n, std::string_view names) {
+    auto cstr = [&](std::uint32_t off) -> std::optional<std::string_view> {
+        const std::string_view rest = names.substr(off, kMaxName + 1);
+        const auto end = rest.find('\0');
+        if (end == std::string_view::npos)
+            return std::nullopt;
+        return rest.substr(0, end);
     };
-    for (char c : cstr(n.nameOffset())) {
+    const auto name = cstr(n.nameOffset());
+    if (!name)
+        return std::nullopt;
+    std::string out;
+    for (char c : *name) {
         if (c == '\1')
             out += std::to_string(n.nameNumber());
         else
             out += c;
     }
     if (n.extOffset() != 0) {
+        const auto ext = cstr(n.extOffset());
+        if (!ext)
+            return std::nullopt;
         out += '.';
-        out += cstr(n.extOffset());
+        out += *ext;
     }
+    if (out.size() > kMaxName)
+        return std::nullopt;
     return out;
 }
 
@@ -121,10 +147,15 @@ bool AresArchive::load(std::string* error) {
             setError(error, std::format("node {} has an out-of-range name", i));
             return false;
         }
+        const auto name = expandName(n, names);
+        if (!name) {
+            setError(error, std::format("node {} has a name of more than {} characters", i, kMaxName));
+            return false;
+        }
         const bool bad = n.isDirectory() ? std::uint64_t{n.offset()} + n.size() > nodeCount
                                          : std::uint64_t{n.offset()} + n.size() > fileSize;
         if (bad) {
-            setError(error, std::format("invalid node {} '{}'", i, expandName(n, names)));
+            setError(error, std::format("invalid node {} '{}'", i, *name));
             return false;
         }
     }
@@ -137,6 +168,7 @@ bool AresArchive::load(std::string* error) {
     // contain themselves, which would make the walk revisit (exponentially
     // many) paths, so the archive is rejected and the walk stays linear.
     std::vector<bool> visited(nodeCount, false);
+    std::size_t pathBytes = 0;
     auto walk = [&](auto&& self, std::uint32_t first, std::uint32_t count, const std::string& prefix,
                     int depth) -> void {
         if (depth > kMaxDepth) {
@@ -152,13 +184,25 @@ bool AresArchive::load(std::string* error) {
             }
             visited[i] = true;
             const Node& n = nodes[i];
-            std::string path = prefix + expandName(n, names);
+            // (Every name passed the checks above.)
+            std::string path = prefix + expandName(n, names).value_or(std::string());
+            if (path.size() > kMaxPath) {
+                setError(error, std::format("ARES node {}'s path is longer than {} characters", i, kMaxPath));
+                ok = false;
+                return;
+            }
             if (n.isDirectory()) {
                 self(self, n.offset(), n.size(), path + '/', depth + 1);
                 continue;
             }
-            const std::string key = str::normalizeVirtualPath(path);
-            if (m_index.try_emplace(key, m_entries.size()).second)
+            std::string key = str::normalizeVirtualPath(path);
+            pathBytes += path.size() + key.size();
+            if (pathBytes > kMaxPathBytes) {
+                setError(error, std::format("ARES paths take more than {} MiB", kMaxPathBytes >> 20));
+                ok = false;
+                return;
+            }
+            if (m_index.try_emplace(std::move(key), m_entries.size()).second)
                 m_entries.push_back(Entry{std::move(path), n.offset(), n.size()});
         }
     };
