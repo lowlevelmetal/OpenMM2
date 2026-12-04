@@ -162,7 +162,7 @@ CityLevel::CityLevel(const city::CityData& city, const vfs::Vfs& vfs,
     if (city.mm1) {
         // OpenMM2 Enhanced: an MM1 city's collision is its cells' bounds.
         m_mm1 = std::make_unique<Mm1Level>(*city.mm1, vfs, managerIndex);
-        if (city.mm1Ai && !std::getenv("OPENMM2_NO_EDGE_GUARD"))
+        if (city.mm1Ai)
             m_mm1->guardElevatedEdges(*city.mm1Ai);
         m_soup = m_mm1->buildSoup(m_materials);
         m_soup.finalize();
@@ -570,7 +570,7 @@ int CityLevel::roomInfoFlags(int room) const {
 
 void CityLevel::collectProbe(int room, const Vec3& centre, float radius, phys::LevelBound& out) const {
     if (m_mm1) {
-        collect(&room, 1, centre, radius, out);
+        m_mm1->collectProbe(centre, radius, out);
         return;
     }
     // sdlPage16::CollideSegment's collection for lvlSDL::CollideProbe:

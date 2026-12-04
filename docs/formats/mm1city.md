@@ -205,13 +205,53 @@ draw. For example, cell 999's bound skips one sidewalk quad (x −77..−67, z
 which only cell 40's A2 mesh draws. A car fell through the first; the
 second was walled off. OpenMM2 makes every upward, non-water triangle of
 a cell's H, A, H2 and A2 meshes into ground when it has no ground under
-its middle but ground at its own height (±0.3 m) under a corner. That
-filled 563 triangles; roofs, with no ground beside them, stay open.
+its middle but solid (not water) ground at its own height (±0.3 m) under
+a corner, whose material it takes. That fills 391 triangles in Chicago;
+roofs, with no ground beside them, stay open.
 
 Where the footprints find no cell (such a filled hole), the room is the
 cell of the ground under the position, so a car there keeps simulating.
 All of this is inferred; whether MM1's own collision covers these spots
 is unknown.
+
+### Generated and adjusted collision (OpenMM2, inferred)
+
+Besides the footprint walls and hole fills above, `game::Mm1Level` changes
+MM1's bounds at load in these ways, none of them from MM1's code. Each was
+added for a spot in Chicago where a car fell through, was stopped by
+nothing or by something invisible; the load log counts most of them.
+
+- Polygons of zero area are dropped; near-vertical normals (0.05 < y < 0.5)
+  are flattened to walls.
+- The bounds' long walls (40 m or more along, 1.5-10 m tall) are raised by
+  3 m, except under a deck or on a drawbridge's hinge line; the river
+  channel's tall walls are capped 9 m above their foot.
+- A footprint edge stays open where solid ground lies up to 4.6 m below
+  just beyond it (a sunken plaza), or where a road deck passes up to 35 m
+  above it (the river bridges).
+- A sunken plaza's retaining walls (30 m or more long, from 3 m or more
+  below up to 0.6-4.5 m) are cut down to 0.35 m.
+- Footprint triangles at street level with no ground under them but ground
+  against two edges get a ground triangle of that ground's material.
+- A downward-facing polygon with a floor within 0.3 m below it (a lid, as
+  in the river channel's cells) is dropped.
+- A position in no footprint takes the room of the ground under it or
+  within 1.5 m round it.
+- Chicago only: the triangle missing from cell 636's lawn by the castle is
+  filled.
+- The freeway wall facades (`freewaywall*`) get two-sided walls 5.3 m tall,
+  and every 2 m of a `t_rail01` balustrade with no wall within 1.5 m gets a
+  1.4 m one.
+- `guardElevatedEdges`: the outer edges of elevated roads (3 m or more up)
+  with a drop beyond and no wall within 1.5 m get a 3 m wall.
+- `collect` offers a wall 1 m or more thick seen from behind turned round,
+  so a ramp wall facing away from the road still holds the car; past 256
+  polygons it keeps those whose planes lie nearest the sphere's centre.
+  Probes (`collectProbe`) take every polygon near them.
+
+The renderer's own adjustments (`game::Mm1CityRenderer`: roofs left
+floating are hidden, and which LOD stands in for a missing one) are
+documented with it.
 
 ### Room flags
 

@@ -1,3 +1,5 @@
+// The cells' bounds and Chicago's special ones follow asRenderWeb::LoadRoomBounds
+// (renderweb.cpp, Open1560's game.asm; GPL-3.0).
 #include "game/Mm1Level.h"
 
 #include "asset/Bms.h"
@@ -8,11 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
-#include <cstdlib>
-#include <cstdio>
 #include <format>
-#include <print>
 
 namespace mm2::game {
 namespace {
@@ -212,14 +210,20 @@ Mm1Level::Mm1Level(const city::Mm1City& city, const vfs::Vfs& vfs,
                         const Vec3 mid = (v[0] + v[1] + v[2]) * (1.0f / 3.0f);
                         if (groundNear(mid, kFillTolerance, kFillTolerance))
                             continue;
+                        // The neighbour whose material the fill takes: solid ground, not the
+                        // river's or the lake's plane (the fill is never water itself).
+                        auto solidNear = [&](const Vec3& p) -> const Poly* {
+                            const Poly* ground = groundPolyNear(p, kFillTolerance, kFillTolerance);
+                            return ground && !ground->water ? ground : nullptr;
+                        };
                         const Poly* next = nullptr;
                         for (const Vec3& c : v)
                             if (!next)
-                                next = groundPolyNear(c + (mid - c) * 0.05f, kFillTolerance, kFillTolerance);
+                                next = solidNear(c + (mid - c) * 0.05f);
                         if (!next) {
                             for (const Vec3& c : v)
                                 if (!next)
-                                    next = groundPolyNear(c, kFillTolerance, kFillTolerance);
+                                    next = solidNear(c);
                         }
                         if (!next)
                             continue;
@@ -447,16 +451,11 @@ Mm1Level::Mm1Level(const city::Mm1City& city, const vfs::Vfs& vfs,
                     if (fpNear) {
                     } else if (beyond || deckAbove) {
                         ++opened;
-                        if (deckAbove && std::getenv("OPENMM2_DEBUG_DECK_OPEN"))
-                            log::info("deck open: edge piece ({:.0f},{:.1f},{:.0f}) cell {}", pm.x, pm.y, pm.z, f.cell);
+                        if (deckAbove)
+                            log::trace("mm1 collision: cell {} edge ({:.0f},{:.1f},{:.0f}) under a deck",
+                                       f.cell, pm.x, pm.y, pm.z);
                     } else {
                         blocked = true;
-                    }
-                    if (static const char* dbg = std::getenv("OPENMM2_DEBUG_WALLS_NEAR"); dbg) {
-                        float nx = 0, nz = 0, nr = 8;
-                        if (std::sscanf(dbg, "%f,%f,%f", &nx, &nz, &nr) >= 2 && std::hypot(pm.x - nx, pm.z - nz) < nr)
-                            log::info("wall edge piece ({:.1f},{:.1f},{:.1f}) cell {} out ({:.2f},{:.2f}): footprint beyond {} ground beyond {} -> {}",
-                                      pm.x, pm.y, pm.z, f.cell, out.x, out.z, fpNear, beyond, blocked ? "WALL" : "open");
                     }
                 }
                 if (blocked && runStart < 0)
@@ -517,7 +516,8 @@ Mm1Level::Mm1Level(const city::Mm1City& city, const vfs::Vfs& vfs,
             if (std::fabs(centre.y) > 1.0f || std::fabs(cross.y) * 0.5f > 4000.0f || std::fabs(cross.y) < 1e-3f)
                 continue;
             float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
-            for (const Vec3& v : f.v) {
+            for (int i = 0; i < f.count; ++i) { // the triangle's corners, not the unused fourth
+                const Vec3& v = f.v[static_cast<std::size_t>(i)];
                 x0 = std::min(x0, v.x);
                 x1 = std::max(x1, v.x);
                 z0 = std::min(z0, v.z);
@@ -564,8 +564,8 @@ Mm1Level::Mm1Level(const city::Mm1City& city, const vfs::Vfs& vfs,
             for (int i = 0; i < 3; ++i)
                 poly.box.expand(poly.v[static_cast<std::size_t>(i)]);
             add.emplace_back(f.cell, poly);
-            if (std::getenv("OPENMM2_DEBUG_FOOTPRINT_HOLES"))
-                std::println(stderr, "footprint hole filled: cell {} at {:.1f} {:.1f} {:.1f}", f.cell, centre.x, centre.y, centre.z);
+            log::debug("mm1 collision: footprint hole filled in cell {} at ({:.1f}, {:.1f}, {:.1f})", f.cell,
+                       centre.x, centre.y, centre.z);
         }
         for (auto& [room, poly] : add) {
             poly.room = room;
@@ -619,10 +619,10 @@ Mm1Level::Mm1Level(const city::Mm1City& city, const vfs::Vfs& vfs,
             log::info("mm1 collision: {} lids over floors dropped", lids);
         }
     }
-    // OpenMM2: the castle's lawn. Cell 636's bound leaves a triangle of its grass out, between the castle's wall
-    // corner (193.6, -1007) and the lawn's far corner (202.6, -1027.2): a car fell through there. Filled with the
-    // neighbouring ground's material when nothing is under its middle.
-    {
+    // OpenMM2: the castle's lawn. Chicago's cell 636's bound leaves a triangle of its grass out, between the
+    // castle's wall corner (193.6, -1007) and the lawn's far corner (202.6, -1027.2): a car fell through
+    // there. Filled with the neighbouring ground's material when nothing is under its middle.
+    if (str::iequals(city.name, "chicago")) {
         const std::array<Vec3, 3> tri{Vec3{193.61f, 0.15f, -1007.04f}, Vec3{202.59f, 0.15f, -1007.04f},
                                       Vec3{202.59f, 0.15f, -1027.15f}};
         const Vec3 mid = (tri[0] + tri[1] + tri[2]) * (1.0f / 3.0f);
@@ -648,38 +648,6 @@ Mm1Level::Mm1Level(const city::Mm1City& city, const vfs::Vfs& vfs,
     }
     // The drawbridges' leaves and gates move (game::world::Mm1Bridges, an
     // instance source of the level), so none of their polygons are here.
-    // Development aid: OPENMM2_DEBUG_POLYS_NEAR="x,z,radius" lists the steep polygons (walls) within that distance.
-    if (std::getenv("OPENMM2_DEBUG_TALL_WALLS")) {
-        std::map<int, int> perRoom;
-        for (std::size_t r = 0; r < m_rooms.size(); ++r)
-            for (const auto& poly : m_rooms[r].polys)
-                if (std::abs(poly.normal.y) < 0.3f && poly.thickness >= 50.0f && poly.box.min.y <= -5.0f && poly.box.max.y >= 40.0f)
-                    ++perRoom[static_cast<int>(r)];
-        int total = 0;
-        for (const auto& [r, n] : perRoom)
-            total += n;
-        log::info("mm1 collision: {} tall low walls in {} rooms", total, perRoom.size());
-    }
-    if (const char* dbg = std::getenv("OPENMM2_DEBUG_FLOORS_NEAR"); dbg) {
-        float nx = 0, nz = 0;
-        if (std::sscanf(dbg, "%f,%f", &nx, &nz) == 2)
-            for (std::size_t r = 0; r < m_rooms.size(); ++r)
-                for (const auto& poly : m_rooms[r].polys)
-                    if (poly.normal.y > 0.7f && poly.box.min.x <= nx && nx <= poly.box.max.x && poly.box.min.z <= nz && nz <= poly.box.max.z)
-                        log::info("mm1 floor polygon: room {} y {:.2f}..{:.2f} box ({:.0f},{:.0f})..({:.0f},{:.0f}) material {}", r, poly.box.min.y,
-                                  poly.box.max.y, poly.box.min.x, poly.box.min.z, poly.box.max.x, poly.box.max.z, poly.material);
-    }
-    if (const char* dbg = std::getenv("OPENMM2_DEBUG_POLYS_NEAR"); dbg) {
-        float nx = 0, nz = 0, nr = 8;
-        if (std::sscanf(dbg, "%f,%f,%f", &nx, &nz, &nr) >= 2)
-            for (std::size_t r = 0; r < m_rooms.size(); ++r)
-                for (const auto& poly : m_rooms[r].polys)
-                    if (std::abs(poly.normal.y) < 0.7f && poly.box.min.x - nr <= nx && nx <= poly.box.max.x + nr &&
-                        poly.box.min.z - nr <= nz && nz <= poly.box.max.z + nr)
-                        log::info("mm1 steep polygon: room {} normal ({:.2f},{:.2f},{:.2f}) box ({:.1f},{:.1f},{:.1f})..({:.1f},{:.1f},{:.1f}) thickness {:.1f}",
-                                  r, poly.normal.x, poly.normal.y, poly.normal.z, poly.box.min.x, poly.box.min.y, poly.box.min.z,
-                                  poly.box.max.x, poly.box.max.y, poly.box.max.z, poly.thickness);
-    }
     // OpenMM2: the freeway walls (the FREEWAYWALL02/04 facades beside Chicago's highways) are drawn but MM1's bounds
     // do not hold them, and the footprint-edge walls above stay open wherever another footprint (the big grass
     // cell) lies just beyond the edge: a car left the elevated highway onto the lawn behind the wall. Each one
@@ -712,16 +680,6 @@ Mm1Level::Mm1Level(const city::Mm1City& city, const vfs::Vfs& vfs,
             ++facadeWalls;
         }
         log::info("mm1 collision: {} freeway wall facades given walls", facadeWalls);
-    }
-    if (std::getenv("OPENMM2_DEBUG_FACADE_NAMES")) {
-        std::map<std::string, std::pair<int, float>> names;
-        for (const auto& f : city.facades) {
-            auto& e = names[str::lower(f.name)];
-            ++e.first;
-            e.second += std::hypot(f.end.x - f.start.x, f.end.z - f.start.z);
-        }
-        for (const auto& [n, e] : names)
-            log::info("facade name {}: {} x, {:.0f} m", n, e.first, e.second);
     }
     // OpenMM2: the balustrades (the T_RAIL01 facades along Chicago's quays, parks and bridges) are drawn, and MM1's
     // bounds hold a low wall (1.3 m) along most of them but not all: a car drove through the gaps. Each 2 m piece of
@@ -987,13 +945,31 @@ void Mm1Level::collect(const int* /*rooms*/, int /*count*/, const Vec3& centre, 
     out.clear();
     if (m_grid.empty())
         return;
+    collectNear(centre, radius, kMaxPolygons, out);
+}
+
+void Mm1Level::collectProbe(const Vec3& centre, float radius, phys::LevelBound& out) const {
+    out.clear();
+    if (!m_grid.empty())
+        collectNear(centre, radius, 0, out);
+}
+
+void Mm1Level::collectNear(const Vec3& centre, float radius, int limit, phys::LevelBound& out) const {
     const Vec3 r{radius, radius, radius};
-    // The polygons of every grid cell the sphere's box touches, each once.
+    // The polygons of every grid cell the sphere's box touches, each once
+    // (scratch buffers kept per thread, as the PSDL path's).
+    struct Candidate {
+        PolyRef ref;
+        float dist; // from the sphere's centre to the polygon's plane
+    };
+    thread_local std::vector<PolyRef> refs;
+    thread_local std::vector<Candidate> hits;
+    refs.clear();
+    hits.clear();
     const int x0 = std::clamp(static_cast<int>((centre.x - r.x - m_gridMinX) / kGridCell), 0, m_gridNx - 1);
     const int x1 = std::clamp(static_cast<int>((centre.x + r.x - m_gridMinX) / kGridCell), 0, m_gridNx - 1);
     const int z0 = std::clamp(static_cast<int>((centre.z - r.z - m_gridMinZ) / kGridCell), 0, m_gridNz - 1);
     const int z1 = std::clamp(static_cast<int>((centre.z + r.z - m_gridMinZ) / kGridCell), 0, m_gridNz - 1);
-    std::vector<PolyRef> refs;
     for (int z = z0; z <= z1; ++z)
         for (int x = x0; x <= x1; ++x) {
             const auto& cell =
@@ -1002,7 +978,6 @@ void Mm1Level::collect(const int* /*rooms*/, int /*count*/, const Vec3& centre, 
         }
     std::sort(refs.begin(), refs.end());
     refs.erase(std::unique(refs.begin(), refs.end()), refs.end());
-    int total = 0;
     for (const PolyRef& ref : refs) {
         const Poly& p = m_rooms[ref.room].polys[ref.index];
         if (p.water)
@@ -1014,7 +989,25 @@ void Mm1Level::collect(const int* /*rooms*/, int /*count*/, const Vec3& centre, 
         const float dist = (centre - p.v[0]).dot(p.normal);
         if (std::fabs(dist) > radius)
             continue;
-        if (dist < 0.0f && std::fabs(p.normal.y) < 0.7f && p.thickness >= 1.0f) {
+        hits.push_back({ref, dist});
+    }
+    // OpenMM2: past the limit, the polygons whose planes lie nearest the
+    // centre, then back in (cell, index) order (inferred; MM2's 256-polygon
+    // buffer takes its rooms' polygons in order, which here would depend on
+    // cell numbering rather than on what is near).
+    if (limit > 0 && hits.size() > static_cast<std::size_t>(limit)) {
+        std::nth_element(hits.begin(), hits.begin() + limit, hits.end(),
+                         [](const Candidate& a, const Candidate& b) {
+                             return std::fabs(a.dist) < std::fabs(b.dist) ||
+                                    (std::fabs(a.dist) == std::fabs(b.dist) && a.ref < b.ref);
+                         });
+        hits.resize(static_cast<std::size_t>(limit));
+        std::sort(hits.begin(), hits.end(),
+                  [](const Candidate& a, const Candidate& b) { return a.ref < b.ref; });
+    }
+    for (const Candidate& h : hits) {
+        const Poly& p = m_rooms[h.ref.room].polys[h.ref.index];
+        if (h.dist < 0.0f && std::fabs(p.normal.y) < 0.7f && p.thickness >= 1.0f) {
             // OpenMM2: a wall seen from its back (MM1's ramp walls, e.g. Chicago's off ramp on the
             // right of the road, face away from the road) still holds the car in: offered with its
             // normal turned towards the car and its corners turned round to stay counter-clockwise.
@@ -1024,8 +1017,6 @@ void Mm1Level::collect(const int* /*rooms*/, int /*count*/, const Vec3& centre, 
         } else {
             out.addPolygon(p.v.data(), p.count, p.normal, p.material);
         }
-        if (++total >= kMaxPolygons)
-            break;
     }
 }
 

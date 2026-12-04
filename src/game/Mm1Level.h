@@ -1,16 +1,20 @@
 #pragma once
 
-// OpenMM2 Enhanced (not in MM2): a Midtown Madness 1 city (Chicago) as the
+// OpenMM2 (not in MM2): a Midtown Madness 1 city (Chicago) as the
 // collision manager sees it. CityLevel hands its phys::Level queries to this
 // when the city is MM1's. Rooms are MM1's cells:
 //
 //   * findRoom: the cell whose footprint in bnd/<city>_hitid.bnd (one
 //     polygon set per cell, asRenderWeb::LoadHitId) holds the point, the
-//     nearest below it where footprints overlap (bridges, lower levels).
+//     highest at most 1 m above it where footprints overlap (bridges, lower
+//     levels; city::Mm1CellLocator).
 //   * neighbors / touchedNeighbors: the cells across the city's portals.
-//   * collect: the cell's own bound, bnd/<city>city/bound<N>.bnd
-//     (asRenderWeb::LoadRoomBounds; Chicago's construction site and Wrigley
-//     Field cells use dl60_bnd and dl24_bnd).
+//   * collect: every polygon near the sphere, whatever cell it belongs to,
+//     from a 16 m grid over all the cells' bounds (bnd/<city>city/bound<N>.bnd,
+//     asRenderWeb::LoadRoomBounds after Open1560's game.asm; Chicago's
+//     construction site and Wrigley Field cells use dl60_bnd and dl24_bnd),
+//     plus the walls and fills generated at load (mm1city.md, "Generated
+//     collision"). `rooms` is not used: MM1's polygons cross cell borders.
 //
 // MM1's physics materials (mtl/physics.db, 1-based in the polygons) map to
 // MM2's by name: grass, dirt, water, cobblestone, else MM2's default.
@@ -48,7 +52,12 @@ public:
     int guardElevatedEdges(const city::Mm1AiMap& map);
     int neighbors(int* out, int max, int room) const;
     int touchedNeighbors(int* out, int max, int room, const Vec3& centre, float radius) const;
+    // At most 256 polygons (lvlSDL::CollidePolyToLevel's buffer); past that
+    // the ones whose planes lie nearest the centre.
     void collect(const int* rooms, int count, const Vec3& centre, float radius, phys::LevelBound& out) const;
+    // A probe's collection (lvlSDL::CollideProbe batches until its room is
+    // done): every polygon near the sphere, without the cap.
+    void collectProbe(const Vec3& centre, float radius, phys::LevelBound& out) const;
     // Every cell's polygons, for the wheels' probe geometry.
     phys::PolygonSoup buildSoup(const phys::MaterialTable& materials) const;
 
@@ -116,6 +125,8 @@ private:
     };
     static constexpr float kGridCell = 16.0f;
     void buildGrid();
+    // collect's work: at most `limit` polygons (0: all) into `out`, not cleared.
+    void collectNear(const Vec3& centre, float radius, int limit, phys::LevelBound& out) const;
     float m_gridMinX = 0.0f, m_gridMinZ = 0.0f;
     int m_gridNx = 0, m_gridNz = 0;
     std::vector<std::vector<PolyRef>> m_grid;
