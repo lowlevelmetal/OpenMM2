@@ -18,6 +18,12 @@
       Midtown Madness 2: point OpenMM2 at the disc, a disc image (ISO/BIN/CUE)
       or an existing installation the first time it starts.
     </p>
+    <p>
+      Optional extras, all off by default, add graphics effects (ray traced
+      on Vulkan GPUs that support it), a photo mode, gamepad control of the
+      menus and Midtown Madness 1's Chicago, read from your own Midtown
+      Madness 1 disc.
+    </p>
   </description>
   <launchable type="desktop-id">io.github.lowlevelmetal.OpenMM2.desktop</launchable>
   <provides>
