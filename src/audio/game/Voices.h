@@ -182,6 +182,7 @@ public:
 
     void load(Mixer& mixer, SoundBank& bank, CreatureVoiceDef def);
     void setOwner(Owner* owner) { m_owner = owner; }
+    Owner* owner() const { return m_owner; }
     // AudCreature::Update(speed): AudCreatureContainer::UpdateStatics updates
     // every creature every frame with the player's speed. Each block counts
     // the time the speed spends in and out of its range; a queued near-miss

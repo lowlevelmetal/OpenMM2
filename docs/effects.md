@@ -218,8 +218,8 @@ tests in `tests/game/test_ped_gibs.cpp`.
 * **Hit**: once a frame, after the physics: a bone of the pedestrian's posed
   skeleton in the collision box (`vehCarSim`'s bound) of the player's car or
   its trailer, or on the box's way there since the last frame. The box is
-  12 cm wider and reaches 0.5 m lower, so that one lying on the ground after
-  a dive is run over. Below 2.5 m/s nothing happens. A reset or a jump of
+  12 cm larger on every side and reaches 0.62 m below the bound, so that one
+  lying on the ground after a dive is run over. Below 2.5 m/s nothing happens. A reset or a jump of
   15 m is not swept. The pedestrians' own behaviour is untouched (they brace,
   run and dive as ever), so many still get away.
 * **Off the streets**: `ai::Pedestrians::remove` puts the pedestrian back at
@@ -237,8 +237,10 @@ tests in `tests/game/test_ped_gibs.cpp`.
   They take 0.4-1.1 times the car's velocity (at most 26 m/s of it) with
   them, and more out and up the harder the hit; gravity 9.8 m/s², a bounce
   off whatever the world's static probe geometry has, then they lie down on
-  their long side. The car kicks the ones it drives into (one way: the car
-  feels nothing). 10-24 s each, at most 400.
+  their long side, on their lowest corner. Two updates after the burst the
+  car starts kicking the ones it drives into out of its box, never down
+  and never through the city (one way: the car feels nothing); one it
+  overtakes on its way out behind is left to go. 10-24 s each, at most 400.
 * **Blood**: 110 drops a burst, more from the flying parts; a drop that lands
   leaves a stain drawn out along its way, on the ground or a wall, 6 in 10
   times. A puddle spreads under the hit over a grid laid on the ground, and

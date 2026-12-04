@@ -94,7 +94,7 @@ private:
     };
     CarModel* carModel(const std::string& name);
     const asset::PedType* pedType(const std::string& name);
-    // `transform`: where the pedestrian is drawn. Poses it in m_bones first.
+    // `transform`: where the pedestrian is drawn; m_bones must hold its pose (posePed).
     void drawPed(const ai::Pedestrian& ped, const Mat34& transform, const asset::PedType& type,
                  const Camera& camera);
     void drawSkeleton(const ai::Pedestrian& ped, const Mat34& transform, const asset::PedType& type,

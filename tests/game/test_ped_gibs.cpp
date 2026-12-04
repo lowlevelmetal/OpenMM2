@@ -436,6 +436,107 @@ TEST(PedGibs, DrawnBetweenItsLastTwoUpdates) {
     }
 }
 
+// A road under a deck (the city's probe geometry is two-sided): what flies
+// up bounces off the deck's underside and comes down on the road again.
+TEST(PedGibs, PiecesNeverGoUpThroughACeiling) {
+    for (const float deck : {2.5f, 3.0f, 4.0f}) {
+        PedGibs gibs;
+        gibs.setProbe([deck](const Vec3& from, const Vec3& to, Vec3& point, Vec3& normal) {
+            // The nearer of the road (y 0) and the deck's underside.
+            float best = 2.0f;
+            for (const float y : {0.0f, deck}) {
+                if ((from.y - y) * (to.y - y) > 0.0f || from.y == to.y)
+                    continue;
+                const float t = (from.y - y) / (from.y - to.y);
+                if (t >= 0.0f && t <= 1.0f && t < best) {
+                    best = t;
+                    point = lerp(from, to, t);
+                    point.y = y;
+                    normal = {0, y == 0.0f ? 1.0f : -1.0f, 0};
+                }
+            }
+            return best <= 1.0f;
+        });
+        for (int i = 0; i < 20; ++i)
+            gibs.explode(figure(), 0, standing({static_cast<float>(i) * 3.0f, 0, 0}),
+                         {0, 0, -15.0f - static_cast<float>(i) * 2.0f});
+        for (int i = 0; i < 6 * 60; ++i) {
+            gibs.update(kFrame, {});
+            for (const auto& g : gibs.gibs())
+                ASSERT_LT(g.transform.m3.y, deck) << "deck " << deck;
+        }
+    }
+}
+
+// Lying down, a piece rests on its lowest corner, whatever its radius says.
+TEST(PedGibs, PiecesLieOnTheGround) {
+    PedGibs gibs;
+    gibs.setProbe(flatGround);
+    gibs.explode(figure(), 0, standing({0, 0, 0}), {0, 0, -10});
+    run(gibs, 8.0f);
+    ASSERT_FALSE(gibs.gibs().empty());
+    for (const auto& g : gibs.gibs()) {
+        ASSERT_TRUE(g.resting);
+        float low = 1.0e30f;
+        for (const auto& v : g.mesh->vertices)
+            low = std::min(low, g.transform.transform(v.position).y);
+        EXPECT_NEAR(low, 0.0f, 1.0e-3f);
+    }
+}
+
+// A car on its roof (or its side) pushes what it slides over out sideways or
+// up, never into the road.
+TEST(PedGibs, AnUpsetCarNeverPushesPiecesIntoTheRoad) {
+    for (const float roll : {kPi, kHalfPi, 0.14f}) {
+        PedGibs gibs;
+        gibs.setProbe(flatGround);
+        gibs.explode(figure(), 0, standing({0, 0, 0}), {0, 0, -3});
+        run(gibs, 8.0f);
+        float z = 6.0f;
+        for (int i = 0; i < 120; ++i, z -= 5.0f * kFrame) {
+            // The box's top (in its own frame) on the road.
+            GibCar car;
+            car.frame = Mat34::rotationZ(roll);
+            car.frame.m3 = Vec3{0, 0, z} - car.frame.transformDir({0, 0.75f, 0});
+            car.from = car.frame;
+            car.from.m3.z += 5.0f * kFrame;
+            car.box = Aabb{{-1.0f, -0.75f, -2.5f}, {1.0f, 0.75f, 2.5f}};
+            car.velocity = {0, 0, -5};
+            gibs.update(kFrame, {&car, 1});
+        }
+        run(gibs, 3.0f);
+        for (const auto& g : gibs.gibs())
+            EXPECT_GT(g.transform.m3.y, -0.05f) << "roll " << roll;
+    }
+}
+
+// Two updates after the burst the car pushes what is still in it on ahead.
+TEST(PedGibs, PiecesDoNotLingerInTheCar) {
+    PedGibs gibs;
+    gibs.setProbe(flatGround);
+    const Vec3 v{0, 0, -25};
+    // The car's front bumper (z -2.5 in its frame) at the pedestrian.
+    float z = 2.4f;
+    gibs.explode(figure(), 0, standing({0, 0, 0}), v);
+    int inside = 0, frames = 0;
+    for (int i = 0; i < 40; ++i, z -= 25.0f * kFrame) {
+        GibCar car = carAt({0, 0, z + 25.0f * kFrame}, {0, 0, z}, v);
+        gibs.update(kFrame, {&car, 1});
+        if (i < 4)
+            continue;
+        ++frames;
+        for (const auto& g : gibs.gibs()) {
+            const Vec3 at = car.frame.untransform(g.transform.m3);
+            const float r = g.mesh->radius;
+            if (at.x > car.box.min.x + r && at.x < car.box.max.x - r && at.y > car.box.min.y + r &&
+                at.y < car.box.max.y - r && at.z > car.box.min.z + r && at.z < car.box.max.z - r)
+                ++inside;
+        }
+    }
+    // Hardly any piece-frames deep inside the body, of 30 pieces x 36 frames.
+    EXPECT_LT(inside, 30) << frames;
+}
+
 // The lumps, bones and eyes: closed, facing outwards.
 TEST(PedGibs, ThePiecesFaceOutwards) {
     PedGibs gibs;
@@ -456,20 +557,27 @@ TEST(PedGibs, ThePiecesFaceOutwards) {
     }
 }
 
-TEST(PedGibs, PicturesAreClearAtTheRim) {
+TEST(PedGibs, PicturesAreClearAtTheRimOnEveryLevel) {
     for (int p = 0; p < static_cast<int>(GibPicture::Count); ++p) {
-        const render::Image image = makeGibPicture(static_cast<GibPicture>(p));
-        ASSERT_EQ(image.pixels.size(), static_cast<std::size_t>(image.width) * image.height * 4);
-        auto alpha = [&](std::uint32_t x, std::uint32_t y) {
-            return image.pixels[(static_cast<std::size_t>(y) * image.width + x) * 4 + 3];
-        };
-        for (std::uint32_t i = 0; i < image.width; ++i) {
-            EXPECT_EQ(alpha(i, 0), 0);
-            EXPECT_EQ(alpha(0, i), 0);
-            EXPECT_EQ(alpha(i, image.height - 1), 0);
-            EXPECT_EQ(alpha(image.width - 1, i), 0);
+        const auto levels = makeGibPictureLevels(static_cast<GibPicture>(p));
+        ASSERT_FALSE(levels.empty());
+        EXPECT_EQ(levels.front().pixels, makeGibPicture(static_cast<GibPicture>(p)).pixels);
+        for (std::size_t l = 0; l < levels.size(); ++l) {
+            const render::Image& image = levels[l];
+            ASSERT_EQ(image.width, levels.front().width >> l);
+            ASSERT_GE(image.width, 8u);
+            ASSERT_EQ(image.pixels.size(), static_cast<std::size_t>(image.width) * image.height * 4);
+            auto alpha = [&](std::uint32_t x, std::uint32_t y) {
+                return image.pixels[(static_cast<std::size_t>(y) * image.width + x) * 4 + 3];
+            };
+            for (std::uint32_t i = 0; i < image.width; ++i) {
+                EXPECT_EQ(alpha(i, 0), 0);
+                EXPECT_EQ(alpha(0, i), 0);
+                EXPECT_EQ(alpha(i, image.height - 1), 0);
+                EXPECT_EQ(alpha(image.width - 1, i), 0);
+            }
+            EXPECT_GT(alpha(image.width / 2, image.height / 2), 100) << p << " level " << l;
         }
-        EXPECT_GT(alpha(image.width / 2, image.height / 2), 200);
     }
 }
 

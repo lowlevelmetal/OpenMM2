@@ -43,8 +43,8 @@ struct GibCar {
 inline constexpr float kGibSpeed = 2.5f;
 
 // Whether `car` hit a pedestrian whose skeleton stands at `bones` (world):
-// a bone was inside the box (a hand's breadth wider, and down to the ground
-// under it) at some time since the last look.
+// a bone was inside the box (12 cm larger on every side, and 0.62 m below
+// it) at some time since the last look.
 bool hitsPedestrian(const GibCar& car, std::span<const Mat34> bones);
 
 // A GibCar per frame for one body: keeps where its frame stood. A body that
@@ -89,7 +89,7 @@ struct GibMesh {
     };
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices; // triangles, counter-clockwise from outside
-    float radius = 0.1f;                // half its smallest side: how high it lies
+    float radius = 0.1f;                // half its smallest side: about how high it flies off the ground
     float reach = 0.1f;                 // its farthest vertex
     Vec3 axis{0, 1, 0};                 // along its longest side
 };

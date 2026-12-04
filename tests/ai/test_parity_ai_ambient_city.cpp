@@ -147,9 +147,6 @@ float closestApproach(const city::AiMap& map, const std::vector<ai::PedObstacle>
 
 } // namespace
 
-// aiPath::AddBangersToObsMap lists a prop on the sidewalk section beside it;
-// Wander's DetectBangerCollision finds it on the way to the target point and
-// AvoidBanger steps round it at its radius + 1 m.
 // OpenMM2's PED GIBS option: a pedestrian taken off the streets is gone from
 // the list at once, its road's others walk on, and it is dealt out again with
 // the pool. It draws nothing from the random stream.
@@ -209,6 +206,9 @@ TEST(OpenMM2AmbientCity, ARemovedPedestrianGoesBackToThePool) {
     EXPECT_EQ(peds.activeCount(), 12u);
 }
 
+// aiPath::AddBangersToObsMap lists a prop on the sidewalk section beside it;
+// Wander's DetectBangerCollision finds it on the way to the target point and
+// AvoidBanger steps round it at its radius + 1 m.
 TEST(ParityAmbientCity, PedestriansStepRoundProps) {
     city::AiMap map = threeRoads(2, 2); // only road 0 is open to pedestrians
     map.paths[0].rooms = {1};

@@ -18,6 +18,9 @@ namespace mm2::game::fx {
 // white, the shape in the alpha.
 enum class GibPicture : std::uint8_t { Splat, Pool, Drop, Mist, Count };
 render::Image makeGibPicture(GibPicture picture);
+// Its mip levels as the texture has them: each with a clear rim, none
+// smaller than 8 x 8.
+std::vector<render::Image> makeGibPictureLevels(GibPicture picture);
 
 // Draws a PedGibs, lit and fogged like the cars and pedestrians. Call inside
 // a scene pass after Device::setFrameConstants(), in this order among the

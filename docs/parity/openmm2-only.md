@@ -137,7 +137,7 @@ runs and draws as it did. These rows are not counted in the summary above.
 | `RaceScreen::updateGibs`, `clearGibs` | | openmm2 | After the physics and the cameras, before the sounds. The only change to the game is `Pedestrians::remove`. |
 | `Pedestrians::remove` | `aiMap::ClearPeds` (how a pedestrian goes back to the pool) | openmm2 | For one pedestrian. The shared stream is not drawn from, but a pedestrian in the pool draws nothing in its updates, so the stream runs on differently: on the machine that runs the traffic (single player, or a shared-traffic host) only, where that is also who decides the traffic. |
 | `PedestrianAudio::silence` | | openmm2 | Its container's slot, and the voice on it. |
-| `AiRenderer::posePed` | `pedAnimationInstance::Draw` | verified | `drawPed`'s posing, moved into a function of its own (same calls, same order) so that the hits see the pose that is drawn. |
+| `AiRenderer::posePed` | `pedAnimationInstance::Draw` | verified | `drawPed`'s posing, moved into a function of its own (same calls, same order) so that the hits see the pose that is drawn; rendering-fx.md lists the pair. |
 | `Settings::pedestrianGibs`, the PED GIBS row of `GraphicsPage` | | openmm2 | `[Game] PedestrianGibs`; DEFAULTS turns it off. |
 
 ## Shared traffic of a network cruise

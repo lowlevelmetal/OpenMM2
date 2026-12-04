@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace mm2::game::fx {
@@ -24,8 +25,9 @@ constexpr float kUnderCar = 0.5f;
 constexpr float kMaxSweep = 15.0f;
 // The most of the car's speed the pieces take with them (m/s).
 constexpr float kMaxCarry = 26.0f;
-// A piece just born is left alone by the car that is still around it (s).
-constexpr float kKickGrace = 0.2f;
+// A piece just born is left alone by the car round it for two updates (s), so
+// that the burst spreads before the car pushes what is in front of it on.
+constexpr float kKickGrace = 2.0f / 60.0f;
 // Pieces shrink away over their last second, stains fade over their last six.
 constexpr float kShrinkTime = 1.0f;
 constexpr float kFadeTime = 6.0f;
@@ -569,8 +571,9 @@ void PedGibs::explode(const asset::PedType& type, int variant, std::span<const M
     }
 }
 
-// The car drives into the piece: out at the box's nearest side (never down),
-// and off with the car.
+// The car drives into the piece: out at the box's nearest side that does not
+// face down in the world (a car on its roof or side would push it into the
+// road), never through the city, and off with the car.
 bool PedGibs::kick(Gib& gib, const GibCar& car) {
     if (!car.box.valid())
         return false;
@@ -584,18 +587,30 @@ bool PedGibs::kick(Gib& gib, const GibCar& car) {
         float depth;
         Vec3 out;
     };
-    const std::array<Side, 5> sides{{{at.x - lo.x, {-1, 0, 0}},
+    const std::array<Side, 6> sides{{{at.x - lo.x, {-1, 0, 0}},
                                      {hi.x - at.x, {1, 0, 0}},
                                      {at.z - lo.z, {0, 0, -1}},
                                      {hi.z - at.z, {0, 0, 1}},
-                                     {hi.y - at.y, {0, 1, 0}}}};
-    const Side& side = *std::ranges::min_element(sides, {}, &Side::depth);
-    const Vec3 out = car.frame.transformDir(side.out);
+                                     {hi.y - at.y, {0, 1, 0}},
+                                     {at.y - lo.y, {0, -1, 0}}}};
+    const Side* side = nullptr;
+    Vec3 out;
+    for (const Side& s : sides) {
+        const Vec3 o = car.frame.transformDir(s.out);
+        if (o.y > -0.5f && (!side || s.depth < side->depth)) {
+            side = &s;
+            out = o;
+        }
+    }
+    if (!side)
+        return false;
     Vec3 v = gib.velocity - car.velocity;
     const float into = v.dot(out);
     if (into >= 0.0f && !gib.resting)
         return false; // already on its way out
-    gib.transform.m3 += out * side.depth;
+    const Vec3 to = gib.transform.m3 + out * side->depth;
+    Vec3 point, normal;
+    gib.transform.m3 = probe(gib.transform.m3, to + out * r, point, normal) ? point + normal * r : to;
     if (into < 0.0f)
         v -= out * (into * 1.35f);
     gib.velocity = car.velocity + v * 0.9f;
@@ -634,6 +649,13 @@ void PedGibs::stepGib(Gib& gib, float dt, std::span<const GibCar> cars) {
         }
         if (normal.y > 0.5f && gib.velocity.mag2() < sq(kRestSpeed)) {
             layDown(gib, normal, 1.0f);
+            // On its lowest corner as it now lies (the radius is a guess
+            // made in the way it was cut).
+            float low = std::numeric_limits<float>::max();
+            for (const auto& v : gib.mesh->vertices)
+                low = std::min(low, (gib.transform.transform(v.position) - point).dot(normal));
+            if (std::abs(low) <= gib.mesh->reach)
+                gib.transform.m3 -= normal * low;
             gib.velocity = gib.spin = {};
             gib.resting = true;
         }
@@ -648,9 +670,10 @@ void PedGibs::stepGib(Gib& gib, float dt, std::span<const GibCar> cars) {
     } else {
         gib.transform.m3 = from + move;
     }
-    // Rolling or sliding along the ground, its side touches it.
+    // Rolling or sliding along the ground, its side touches it. Only below
+    // its middle: a ceiling over it is no floor.
     const Vec3 at = gib.transform.m3;
-    if (!gib.resting && probe(at + Vec3{0, r, 0}, at - Vec3{0, r, 0}, point, normal) && normal.y > 0.3f) {
+    if (!gib.resting && probe(at, at - Vec3{0, r + 0.01f, 0}, point, normal) && normal.y > 0.3f) {
         gib.transform.m3.y = point.y + r;
         touch(point, normal);
     }

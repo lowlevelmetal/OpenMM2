@@ -3585,6 +3585,7 @@ private:
         // aiMap::Init: no pedestrians in circuit races; the winter models in snow.
         if (m_result.config.mode == game::GameMode::Circuit)
             settings.pedestrianDensity = 0.0f;
+        m_pedsPossible = settings.pedestrianDensity > 0.0f; // OpenMM2: for the PED GIBS option
         settings.winterPeds = m_result.config.weather == game::Weather::Snow;
         // aiMap::Init draws on MM2's global stream: the racers' cars first
         // (aiRouteRacer::Init -> vehCar::Init; spawnOpponents makes them),
@@ -3945,7 +3946,7 @@ private:
     // machine of a network game has its own pedestrians, so each plays its
     // own; the cars and the rules never see any of it.
     void updateGibs(Context& ctx, float dt) {
-        if (!ctx.settings.pedestrianGibs || !m_ai || !m_aiRenderer || !m_player || !m_world) {
+        if (!ctx.settings.pedestrianGibs || !m_pedsPossible || !m_ai || !m_aiRenderer || !m_player || !m_world) {
             clearGibs();
             return;
         }
@@ -3964,7 +3965,8 @@ private:
                 m_splats = std::make_unique<audio::game::SplatAudio>(*ctx.mixer);
         }
         // The collision boxes, and how far each moved since the last frame.
-        std::vector<game::fx::GibCar> cars;
+        std::vector<game::fx::GibCar>& cars = m_gibCars;
+        cars.clear();
         const phys::CarSim& sim = m_player->sim();
         auto add = [&](game::fx::GibCarTracker& tracker, const Mat34& model, const phys::Bound* bound,
                        const phys::Body& body) {
@@ -7421,7 +7423,9 @@ private:
     std::unique_ptr<game::fx::GibRenderer> m_gibRenderer;
     std::unique_ptr<audio::game::SplatAudio> m_splats;
     game::fx::GibCarTracker m_gibCar, m_gibTrailer;
+    std::vector<game::fx::GibCar> m_gibCars;
     std::vector<Mat34> m_gibBones;
+    bool m_pedsPossible = false; // the race has pedestrians (loadAi)
     // The gizmos (src/game/world).
     std::unique_ptr<game::world::Gizmos> m_gizmos;
     std::unique_ptr<game::world::CableCars> m_cableCars;

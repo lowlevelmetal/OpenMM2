@@ -463,6 +463,36 @@ TEST(AudioParityWorld, PedestrianVoicesFollowMm2) {
     EXPECT_EQ(mixer.activeVoices(), 0);
     peds.silence(7);
     peds.silence(1234); // nobody
+    mixer.stopAll();
+
+    // One still screaming after a louder sound took its slot (MM2 lets the
+    // line end) falls silent too.
+    Object3DManager one(1);
+    PedestrianAudio alone;
+    alone.load(data.vfs, bank, mixer, &one);
+    screamed = false;
+    for (int seed = 1; seed < 40 && !screamed; ++seed) {
+        FixedSeedSource fixed(seed);
+        woman.avoiding = true;
+        alone.update({&woman, 1}, listener, 20.0f, 0.02f);
+        woman.avoiding = false;
+        alone.update({&woman, 1}, listener, 20.0f, 0.02f);
+        screamed = alone.speaking(7);
+    }
+    ASSERT_TRUE(screamed);
+    struct Loud : SlotHolder {
+        float slotDistance2() const override { return 1.0f; }
+        int slotPriority() const override { return 50; }
+        void slotLost() override {}
+        bool take() { return acquireSlot(true); }
+    } loud;
+    loud.setManager(&one);
+    ASSERT_TRUE(loud.take());
+    EXPECT_FALSE(alone.audible(7));
+    ASSERT_EQ(mixer.activeVoices(), 1); // the line goes on
+    alone.silence(7);
+    EXPECT_EQ(mixer.activeVoices(), 0);
+    alone.stop();
     peds.stop();
 }
 

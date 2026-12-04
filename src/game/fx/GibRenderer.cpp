@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <span>
+#include <vector>
 
 namespace mm2::game::fx {
 namespace {
@@ -105,12 +106,36 @@ render::Image makeGibPicture(GibPicture picture) {
     return image;
 }
 
+std::vector<render::Image> makeGibPictureLevels(GibPicture picture) {
+    // The sampler clamps, and a spreading pool's picture is drawn smaller
+    // than its grid: every level keeps a clear rim (down to 8 x 8, the
+    // smallest with a middle to it), or the far ones smear to the edges.
+    std::vector<render::Image> levels = render::buildMipChain(makeGibPicture(picture));
+    while (levels.size() > 1 && levels.back().width < 8)
+        levels.pop_back();
+    for (render::Image& level : levels)
+        for (std::uint32_t y = 0; y < level.height; ++y)
+            for (std::uint32_t x = 0; x < level.width; ++x)
+                if (x == 0 || y == 0 || x + 1 == level.width || y + 1 == level.height)
+                    level.pixels[(static_cast<std::size_t>(y) * level.width + x) * 4 + 3] = 0;
+    return levels;
+}
+
 GibRenderer::GibRenderer(render::Device& device, TextureLibrary& textures)
     : m_device(device), m_textures(textures) {
     for (std::size_t i = 0; i < kPictures; ++i) {
-        const render::Image image = makeGibPicture(static_cast<GibPicture>(i));
+        const std::vector<render::Image> levels = makeGibPictureLevels(static_cast<GibPicture>(i));
+        std::vector<render::TextureData> data;
+        for (const render::Image& level : levels)
+            data.push_back({level.pixels.data(), 0});
+        const render::Image& image = levels.front();
+        render::TextureDesc desc;
+        desc.width = image.width;
+        desc.height = image.height;
+        desc.mipLevels = static_cast<std::uint32_t>(levels.size());
+        desc.debugName = kTextureNames[i];
         WorldTexture t;
-        t.handle = render::createTextureWithMips(device, image, kTextureNames[i]);
+        t.handle = device.createTexture(desc, data);
         t.sampler.addressU = t.sampler.addressV = render::AddressMode::Clamp;
         t.width = image.width;
         t.height = image.height;
