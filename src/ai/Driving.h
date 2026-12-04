@@ -344,6 +344,11 @@ public:
     std::span<const RouteNode> bestNodes() const {
         return m_bestRoute < 0 ? std::span<const RouteNode>{} : route(m_bestRoute);
     }
+    // OPENMM2_DEBUG_AI (worked out when asked): whether the best route goes round something within about
+    // 3 s of travel, and the distance to the nearest ambient car of `cars` ahead in the car's lane
+    // (m, -1 none within 60 m).
+    bool debugAvoiding() const;
+    float debugNearestAmbientAhead(std::span<const TrackedCar> cars) const;
 
 private:
     // State machine (Driving.cpp).
@@ -368,15 +373,6 @@ private:
     int planRoute();
     int locateWayPtFromRoad(int road);
     void solveRoadTargetPoint(std::span<const TrackedCar> cars);
-public:
-    // Debug: whether the route search is going round something this frame, and the nearest ambient car
-    // ahead (distance in m, -1 none within 60 m).
-    bool debugAvoiding() const { return m_dbgAvoiding; }
-    float debugNearestAmbientAhead() const { return m_dbgNearAmbient; }
-
-private:
-    bool m_dbgAvoiding = false;
-    float m_dbgNearAmbient = -1.0f;
     void solveShortcutTargetPoint();
     int windowIntersectionAhead(int slot) const;
 
