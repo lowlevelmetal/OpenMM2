@@ -143,6 +143,9 @@ private:
 // OpenMM2 Enhanced, MM1's mmAmbientAudio: one global city loop ("Amb5") whose
 // volume fades with the player's speed (mmAmbientAudio::Update): up to 0.85
 // at or below 35 m/s, ducked to 0.82 above it (0 in a tunnel), 0.05 per update.
+// mmGame::Init creates it only in sun, offline and with ambient traffic
+// (MMSTATE.Weather == Sun, !NetworkStatus, AIMAP.NumAmbients > 0): the caller
+// updates it only then, and stops it otherwise.
 class Mm1AmbientAudio {
 public:
     bool load(SoundBank& bank, Mixer& mixer);

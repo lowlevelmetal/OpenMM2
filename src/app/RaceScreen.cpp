@@ -5408,8 +5408,17 @@ private:
             m_announcer.update(dt);
         }
         m_ambience.update(m_camera.transform, dt, m_tunnel);
-        if (m_player)
+        // MM1's mmGame::Init creates mmAmbientAudio only in sun, offline and
+        // with ambient traffic (MMSTATE.Weather == Sun, !NetworkStatus,
+        // AIMAP.NumAmbients > 0; traffic density above 0 stands in for the
+        // count, inferred). Checked every frame: the enhancements panel can
+        // change the weather and the traffic.
+        const bool mm1Ambient = m_result.config.weather == game::Weather::Clear && !multiplayer(ctx) &&
+                                m_ai && m_ai->trafficDensity() > 0.0f;
+        if (m_player && mm1Ambient)
             m_mm1Ambient.update(m_player->sim().speed(), m_tunnel);
+        else
+            m_mm1Ambient.stop();
         if (m_gizmos)
             m_gizmos->updateAudio(m_camera.transform, dt, m_tunnel);
         if (m_mm1Bridges)
