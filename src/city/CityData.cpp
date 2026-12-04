@@ -173,7 +173,8 @@ std::optional<CityData> loadCity(const vfs::Vfs& v, std::string_view city, std::
         }
         // MM1's lights and fog as MM2's 16 tables (time * 4 + weather; MM2's
         // weathers are clear, cloudy, fog and rain, MM1's clear, fog, rain and
-        // snow: cloudy takes MM1's clear). MM1's fog starts at the camera.
+        // snow: both MM2's cloudy and its fog take MM1's fog, see below). MM1's
+        // fog starts at the camera.
         if (!mm1->lighting.empty()) {
             // One MM1 row as MM2's lighting table and fog.
             auto convert = [](const Mm1Lighting& row, LightingDef& lt, FogDef& fog) {
@@ -214,8 +215,9 @@ std::optional<CityData> loadCity(const vfs::Vfs& v, std::string_view city, std::
             c.fog.assign(static_cast<std::size_t>(kTimesOfDay * kWeathers), FogDef{});
             for (int t = 0; t < kTimesOfDay; ++t) {
                 for (int w = 0; w < kWeathers; ++w) {
-                    // MM1's weathers: 0 clear, 1 cloudy, 2 rain, 3 snow (the announcer has clear, cloudy, rain and snow
-                    // lines). MM2's cloudy takes MM1's cloudy lighting; its fog takes it too (OpenMM2 closes it in).
+                    // MM1's weathers: 0 clear, 1 fog (mmWeather::Fog; MM1's menu and announcer call it
+                    // cloudy), 2 rain, 3 snow. MM2's cloudy and MM2's fog both take MM1's weather 1, its
+                    // lighting and its fog (end and colour), on purpose: MM1 has no other overcast row.
                     const int mm1Weather = w == 0 ? 0 : (w == 1 || w == 2 ? 1 : 2);
                     const Mm1Lighting* row = rowFor(t, mm1Weather);
                     if (!row)
@@ -259,22 +261,6 @@ std::optional<CityData> loadCity(const vfs::Vfs& v, std::string_view city, std::
             }
             else
                 c.warnings.push_back(std::format("{}.bai (MM1): {}", map, baiError));
-        }
-        // MM1's cruise settings (race/<dir>/roam.aimap, MM2's format; its
-        // police posts give a position and heading but none of MM2's
-        // optional behaviour numbers, which then keep their defaults).
-        // Inferred: MM1's [Speed Limit] is in miles per hour (30, where its
-        // roads' own limits are 15 m/s and MM2's cities give 15).
-        if (auto b = read(v, std::format("{}race/{}/roam.aimap", vfs::kMm1Prefix, map))) {
-            std::string cfgError;
-            if (auto cfg = parseAiMapConfig(text(*b), &cfgError)) {
-                cfg->opponents.clear();
-                adaptMm1AiMapConfig(*cfg);
-                c.cruise = cfg;
-                c.cruisePro = cfg;
-            } else {
-                c.warnings.push_back(std::format("roam.aimap (MM1): {}", cfgError));
-            }
         }
         c.mm1 = std::move(*mm1);
     } else {
@@ -406,8 +392,15 @@ std::optional<CityData> loadCity(const vfs::Vfs& v, std::string_view city, std::
                 warn(std::format("{}: {}", path, err));
         }
     };
+    // An MM1 city's (mm1/race/<dir>/roam.aimap, MM2's format) is its only
+    // cruise file, for both skill levels: its police posts give a position
+    // and heading but none of MM2's optional behaviour numbers, which keep
+    // their defaults. Its [Speed Limit] (30, aiRaceData::SpeedLimit) is read
+    // but, like a cruise file's in MM2, used by nothing: MM1's roads keep
+    // their own limits (ai::RoadNetwork::build).
     loadAiConfig(raceDir + "roam.aimap", c.cruise);
-    loadAiConfig(raceDir + "roam.aimap_p", c.cruisePro);
+    if (!c.mm1)
+        loadAiConfig(raceDir + "roam.aimap_p", c.cruisePro);
 
     // City-wide gizmo path sets: race/<dir>/<map>_<thing>.pathset.
     for (const auto& e : v.listFiles()) {

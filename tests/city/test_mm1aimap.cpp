@@ -161,21 +161,17 @@ TEST(Mm1AiMap, PairsOncomingPathsIntoTwoSidedRoads) {
     EXPECT_EQ(map.roomPathsNear[1].size(), 1u); // both MM1 paths are the one MM2 road
 }
 
-TEST(Mm1AiMap, AdaptsMm1RaceSettings) {
-    AiMapConfig cfg;
-    cfg.speedLimit = 30.0f; // MM1: miles per hour
-    cfg.opponents.push_back({"vpbug", "opp1r60.c24", {0.30f}});
-    cfg.opponents.push_back({"vpbug", "opp8r60.c28", {0.95f}});
-    cfg.opponents.push_back({"vpbug", "none", {}});
-    adaptMm1AiMapConfig(cfg);
-    EXPECT_NEAR(*cfg.speedLimit, 13.41f, 0.01f);
-    // MM1's MaxThrottle stays as is (racers on MM1's physics drive at it).
-    EXPECT_NEAR(cfg.opponents[0].params[0], 0.30f, 1e-6f);
-    EXPECT_NEAR(cfg.opponents[1].params[0], 0.95f, 1e-6f);
-    EXPECT_TRUE(cfg.opponents[2].params.empty()); // 1.0 (aiRaceData's default)
-    // A racer left on MM2's physics gets it mapped onto MM2's range.
+TEST(Mm1AiMap, MapsMm1MaxThrottleOntoMm2sRange) {
+    // An [Opponent]'s number is MM1's MaxThrottle; the parser keeps it as
+    // is, and RaceScreen maps it onto MM2's racers' range for every MM1 race.
+    const auto cfg = parseAiMapConfig("[Opponent]\n2\nvpbug opp1r60.c24 0.30\nvpbug opp8r60.c28 0.95\n");
+    ASSERT_TRUE(cfg);
+    ASSERT_EQ(cfg->opponents.size(), 2u);
+    EXPECT_NEAR(cfg->opponents[0].params[0], 0.30f, 1e-6f);
+    EXPECT_NEAR(cfg->opponents[1].params[0], 0.95f, 1e-6f);
     EXPECT_NEAR(mm1MaxThrottleForMm2(0.30f), 0.85f, 1e-5f);
     EXPECT_NEAR(mm1MaxThrottleForMm2(0.95f), 0.98929f, 1e-4f); // still below a 1.0 car
+    EXPECT_NEAR(mm1MaxThrottleForMm2(1.0f), 1.0f, 1e-6f);      // aiRaceData's default
 }
 
 TEST(Mm1AiMap, ClosesRoadsOverADrawbridgeLeaf) {

@@ -364,8 +364,10 @@ row per time of day (0 morning, 1 noon, 2 sunset, 3 night) and weather (0
 clear, 1 fog, 2 rain, 3 snow) with the sun's and two fill lights' heading,
 pitch and colour (0..1), the ambient (0..1), the fog's end and colour
 (0..255), and the shadow's alpha and colour. `city::parseMm1Lighting` reads
-it and `loadCity` makes MM2's 16 lighting and fog tables of it (MM2's cloudy
-takes MM1's clear). MM2 folds snow into rain; an MM1 city keeps its snow rows
+it and `loadCity` makes MM2's 16 lighting and fog tables of it. MM1's
+weather 1 is `mmWeather::Fog` (its menu and announcer call it cloudy), and
+both MM2's cloudy and MM2's fog take it, lighting and fog alike, on purpose:
+MM1 has no other overcast row. MM2 folds snow into rain; an MM1 city keeps its snow rows
 apart (`CityData::snowLighting` / `snowFog`), which `makeEnvironment` uses in
 snow along with the `sky_<t>s` sky and the sheet's `_WIN` textures
 (`TextureLibrary::setSnow`). MM1's headings and pitches
@@ -403,13 +405,14 @@ but MM2's racers route between waypoint intersections over the road network
 anyway (ai::Course). An [Opponent]'s one number is MM1's MaxThrottle
 (0.30-0.95 across Chicago's races; 71 lines have none), relative to MM1's
 racers, which drive with Realism 0 (aiGoalFollowWayPts; unported): as MM2's
-MaxThrottle the low ones crawled at 16 mph. `city::adaptMm1AiMapConfig`
+MaxThrottle the low ones crawled at 16 mph. `city::mm1MaxThrottleForMm2`
 maps MM1's range linearly onto MM2's racers' (inferred: 0.30 -> 0.85,
-1.0 -> 1.0, every car keeping its place in the order); the racers then run
-at 50-100 mph. A few of MM1's lines end in an eight-column row (the
-heading is missing); `parseOpponentPath` takes rows with just a position,
-which otherwise lost circuits 1 and 9 all their racers. The race
-.aimaps' [Speed Limit] is converted from miles per hour as the cruise's.
+1.0 -> 1.0, every car keeping its place in the order) for every MM1 racer;
+the racers then run at 50-100 mph. A few of MM1's lines end in an
+eight-column row (the heading is missing); `parseOpponentPath` takes rows
+with just a position, which otherwise lost circuits 1 and 9 all their
+racers. The race .aimaps' [Speed Limit] is read but unused, as the
+cruise's (below).
 
 Ambient traffic speed (MM1 vs MM2): MM1's aiGoalRandomDrive is MM2's
 (Open1560 `SolveVelocity`, `AvoidCollision` and the constructor's
@@ -593,8 +596,10 @@ MM2's traffic, pedestrians and police run on it in game
 `race/<city>/roam.aimap` is MM2's format: its police posts (`vpcop x y z
 heading 0`) lack MM2's optional behaviour numbers, which keep their
 defaults; verified in game, a cop leaves its post with its siren on and
-gives chase. Its `[Speed Limit]` of 30 is taken to be miles per hour
-(inferred).
+gives chase. It is the city's only cruise file, for both skill levels (MM1
+has no `roam.aimap_p`). Its `[Speed Limit]` of 30 (`aiRaceData::SpeedLimit`)
+is read but used by nothing, like a cruise file's in MM2: MM1's roads keep
+their own limits from the `.bai` (see the traffic speed above).
 
 ## Collision files
 

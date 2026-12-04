@@ -464,11 +464,6 @@ AiMap mm1ToAiMap(const Mm1AiMap& mm1) {
     return out;
 }
 
-void adaptMm1AiMapConfig(AiMapConfig& config) {
-    if (config.speedLimit)
-        *config.speedLimit *= 0.44704f;
-}
-
 float mm1MaxThrottleForMm2(float t) { return std::clamp(0.85f + 0.15f * (t - 0.3f) / 0.7f, 0.85f, 1.0f); }
 
 } // namespace mm2::city
