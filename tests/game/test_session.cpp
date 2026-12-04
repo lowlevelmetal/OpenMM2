@@ -870,7 +870,6 @@ TEST(CopsAndRobbers, RetailLocations) {
 }
 
 #include "vfs/DirectoryFs.h"
-#include "vfs/Mm1Source.h"
 
 #include <filesystem>
 #include <format>
@@ -932,14 +931,10 @@ TEST(CopsAndRobbers, Mm1FixedSets) {
     EXPECT_EQ(single.set().hideout, loc->sets[2].hideout);
 }
 
+// MM1's own sets (OPENMM2_MM1_SOURCE; nothing of MM2's is read).
 TEST(CopsAndRobbers, Mm1ChicagoSets) {
-    MM2_REQUIRE_GAME_DATA();
-    const char* mm1 = std::getenv("OPENMM2_MM1_SOURCE");
-    if (!mm1 || !*mm1)
-        GTEST_SKIP() << "set OPENMM2_MM1_SOURCE to a Midtown Madness 1 disc image or CORE.AR";
-    vfs::Vfs v;
-    ASSERT_TRUE(vfs::mountMm1Source(v, str::toPath(mm1)));
-    const auto loc = loadCrLocationsIn(v, "mm1/race/chicago/");
+    MM2_REQUIRE_MM1_DATA();
+    const auto loc = loadCrLocationsIn(*test::mm1Data(), "mm1/race/chicago/");
     ASSERT_TRUE(loc);
     EXPECT_TRUE(loc->points.empty());
     EXPECT_GE(loc->sets.size(), 2u);
