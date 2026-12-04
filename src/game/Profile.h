@@ -205,6 +205,9 @@ struct CityProgressInfo {
     std::string name; // map name
     int blitzCount = 0, circuitCount = 0, checkpointCount = 0;
     int crashCount = 13; // MM2 keeps 13 lessons per city
+    // OpenMM2 (not in MM2): a Midtown Madness 1 city (CityInfo::mm1); MM1
+    // has no crash course, so its crashCount is 0.
+    bool mm1 = false;
 };
 
 // Bit i set = race (or lesson) i.

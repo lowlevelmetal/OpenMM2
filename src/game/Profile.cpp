@@ -391,6 +391,9 @@ Progress Progress::load(const vfs::Vfs& vfs) {
         c.blitzCount = info.blitzCount;
         c.circuitCount = info.circuitCount;
         c.checkpointCount = info.checkpointCount;
+        c.mm1 = info.mm1;
+        if (c.mm1)
+            c.crashCount = 0; // MM1 has no crash course
         const std::string dir = city::raceFolder(info);
         // mmRewardList::Load: a row is kept only when its race type is one of
         // dgGameModeNames (up to the '%') and its car is in the vehicle list

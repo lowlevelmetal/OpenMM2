@@ -1,8 +1,12 @@
 #include "TestData.h"
+#include "core/StringUtil.h"
 #include "game/Profile.h"
+#include "vfs/GameSource.h"
+#include "vfs/Mm1Source.h"
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -332,6 +336,29 @@ TEST(Progress, RetailRewards) {
     // Messages end at the first comma (mmRewardList::Load).
     for (const auto& r : prog.rewards())
         EXPECT_EQ(r.message.find(','), std::string::npos);
+}
+
+// MM1's Chicago beside MM2's cities (OPENMM2_MM1_SOURCE): no crash course.
+TEST(Progress, Mm1CityHasNoLessons) {
+    MM2_REQUIRE_GAME_DATA();
+    const char* mm1 = std::getenv("OPENMM2_MM1_SOURCE");
+    if (!mm1 || !*mm1)
+        GTEST_SKIP() << "set OPENMM2_MM1_SOURCE to a Midtown Madness 1 disc image or CORE.AR";
+    const char* mm2 = std::getenv("OPENMM2_GAME_DATA");
+    auto source = vfs::probeGameSource(str::toPath(mm2));
+    ASSERT_TRUE(source && source->usable());
+    vfs::Vfs v;
+    ASSERT_TRUE(vfs::mountGameSource(v, *source));
+    ASSERT_TRUE(vfs::mountMm1Source(v, str::toPath(mm1)));
+    const Progress prog = Progress::load(v);
+    const CityProgressInfo* chicago = prog.city("chicago");
+    ASSERT_TRUE(chicago);
+    EXPECT_TRUE(chicago->mm1);
+    EXPECT_EQ(chicago->crashCount, 0);
+    EXPECT_EQ(prog.raceCount(*chicago, "crash"), 0);
+    ASSERT_TRUE(prog.city("london"));
+    EXPECT_FALSE(prog.city("london")->mm1);
+    EXPECT_EQ(prog.city("london")->crashCount, 13);
 }
 
 TEST(HallOfFame, KeepsFiveBestTimesAndScores) {
