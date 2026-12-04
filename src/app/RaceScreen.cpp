@@ -1164,6 +1164,9 @@ public:
     bool m_rayScene = false; // built this frame (drawScene)
     std::uint32_t m_shadowFrame = 0;
     std::optional<SunShadows> drawSunShadows(Context& ctx) {
+        // The map is kept only from a frame that drew it (not across the frames that skip it, or trace the
+        // shadows instead).
+        const bool cached = std::exchange(m_shadowCache.valid, false);
         const IniFile& tweaks = drawnTweaks(ctx.settings.ini, ctx.originalLook);
         int setting = tweakValue(tweaks, "SunShadows");
         if (setting == 0 || !m_cityRenderer || m_state != State::Running)
@@ -1188,8 +1191,9 @@ public:
             game::sunShadowCascades(m_env.frame.lights[0].direction, m_camera.transform, settings);
         render::Device& dev = ctx.device();
         ShadowCache& cache = m_shadowCache;
-        const bool same = cache.valid && cache.settings.count == settings.count &&
-                          cache.settings.cellSize == settings.cellSize && cache.settings.radius == settings.radius;
+        const bool same = cached && cache.settings.count == settings.count &&
+                          cache.settings.cellSize == settings.cellSize &&
+                          cache.settings.radius == settings.radius;
         if (!dev.beginShadowPass(2 * settings.cellSize, same))
             return std::nullopt;
         const bool kept = same && dev.shadowMapKept();
@@ -1316,7 +1320,6 @@ public:
         const int part = m_rayPart >= 0 ? m_rayPart : 0;
         if (!dev.beginRayScene(parts, part == 0, part == kRayParts - 1))
             return false;
-        m_shadowCache.valid = false; // the shadow map is not kept meanwhile
         const bool pvs = m_detail.usePvs;
         const float grass = std::exchange(m_detail.grassDistance, 0.0f);
         m_detail.usePvs = false;
