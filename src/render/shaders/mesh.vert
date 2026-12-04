@@ -15,7 +15,7 @@ FRAME_BLOCK {
     vec4 shadowCascadeInfo[4]; // texel (world), depth (m)
     vec4 ground;         // OpenMM2: ray traced wetness (0: none), grass height (m, 0 = no grass), grass distance (m), time (s)
     vec4 haze;           // OpenMM2 distance haze: density (1/m), height falloff (1/m), sun glow, most
-    vec4 lightInfo;      // OpenMM2 night lighting: light count
+    vec4 lightInfo;      // OpenMM2: scene light count; ray traced sun shadows, reflections, light shadows (0/1)
     vec4 lightPos[48];   // position, range
     vec4 lightSpot[48];  // direction, cos outer (< -1: a point light)
     vec4 lightTint[48];   // colour, cos inner

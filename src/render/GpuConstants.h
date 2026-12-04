@@ -12,6 +12,14 @@
 
 namespace mm2::render::detail {
 
+// Several spare slots carry OpenMM2 options (toGpu writes them; the shaders
+// name them in their FRAME_BLOCK comments):
+//   cameraPos.w            glowing windows (FrameConstants::windowGlow)
+//   fogColor.w             water: 0 off, 1 the sky mirrored, 2 ray traced (FrameConstants::water)
+//   shadowCascadeInfo[0].zw cloud cover and strength (cloud shadows)
+//   shadowCascadeInfo[1].zw the fades' dither phase; the night lights' albedo scale
+//   ground.x               ray traced wet roads' wetness (0: none)
+//   lightInfo.yzw          ray traced sun shadows, reflections, light shadows (0/1)
 struct alignas(16) GpuFrameConstants {
     float view[16];
     float proj[16];
@@ -25,7 +33,7 @@ struct alignas(16) GpuFrameConstants {
     float shadowParams[4]; // strength, cascade count, size (texels), penumbra (the sun's spread)
     float shadowCascade[FrameConstants::kShadowCascades][16];
     float shadowCascadeInfo[FrameConstants::kShadowCascades][4]; // texel (world), depth (m)
-    float ground[4];       // unused, grass height, grass distance, time
+    float ground[4];       // ray traced wetness, grass height, grass distance, time
     float haze[4];         // density, height falloff, sun glow, most
     float lightInfo[4];    // scene light count, ray traced sun shadows, reflections, light shadows (0/1)
     float lightPos[kMaxSceneLights][4];   // position, range
