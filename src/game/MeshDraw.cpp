@@ -86,7 +86,9 @@ int drawGpuMesh(render::Device& device, TextureLibrary& textures, const GpuMesh&
         call.constants.dither = options.dither != 0.0f ? options.dither : g_drawDither;
         call.state.cull = options.cull ? render::CullMode::Back : render::CullMode::None;
         call.state.frontFace = render::FrontFace::CounterClockwise;
-        const bool grass = options.grass && tex && tex->grass;
+        // (Not on a blended draw: the grass writes its shade into the alpha.)
+        const bool grass =
+            options.grass && tex && tex->grass && call.state.blend == render::BlendMode::Opaque;
         if (grass)
             call.constants.flags |= render::DrawFlag::Grass;
         if (tex && tex->nightLit)

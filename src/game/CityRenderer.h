@@ -256,6 +256,7 @@ private:
     std::vector<std::uint8_t> m_slotGrass;
     std::vector<std::uint8_t> m_slotWater; // OpenMM2 water: a water material's texture
     std::vector<std::vector<std::uint32_t>> m_grassNear;
+    bool m_grass = false; // the view draws the grass (DetailSettings::grassDistance): DrawFlag::Grass
     static constexpr int kGrassLayers = 16;
     int m_instanceGrassLayers = 0; // while an instance near enough draws (drawInstance)
     std::vector<Room> m_rooms;

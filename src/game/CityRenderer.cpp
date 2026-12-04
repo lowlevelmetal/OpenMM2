@@ -391,7 +391,7 @@ void CityRenderer::drawMesh(const GpuMesh& mesh, const std::vector<asset::PkgMat
     MeshDrawOptions options;
     options.fog = fog;
     options.lighting = lighting;
-    options.grass = true;   // OpenMM2 grass tweak: the parks' and lawns' models
+    options.grass = m_grass; // OpenMM2 grass tweak: the parks' and lawns' models
     options.grassLayers = m_instanceGrassLayers;
     options.dither = m_dither;
     m_stats.drawCalls += drawGpuMesh(m_device, m_textures, mesh, materials, world, options);
@@ -636,8 +636,8 @@ void CityRenderer::drawStreets(bool alphaPass) {
         call.constants.color = {1, 1, 1, 1};
         // Street geometry is unlit: the vertex colours carry its shading.
         call.constants.flags = render::DrawFlag::Fog | render::DrawFlag::VertexColor | render::DrawFlag::FlatNormals;
-        if (m_slotGrass[slot])
-            call.constants.flags |= render::DrawFlag::Grass; // the OpenMM2 grass tweak
+        if (m_slotGrass[slot] && m_grass && !alphaPass)
+            call.constants.flags |= render::DrawFlag::Grass; // the OpenMM2 grass tweak (not on blended draws)
         if (m_slotWater[slot])
             call.constants.flags |= render::DrawFlag::Water; // the OpenMM2 water tweak
         if (tex) {
@@ -736,6 +736,8 @@ void CityRenderer::draw(const Camera& camera, const Frustum& frustum, const Envi
 
     const Vec3 eye = camera.position();
     m_stats.cameraRoom = listVisibleRooms(camera, frustum, detail);
+    // OpenMM2 grass: only with the option (render::DrawFlag::Grass).
+    m_grass = detail.grassDistance > 0.0f;
     // cityLevel::DrawRooms draws the listed rooms' street geometry in one
     // batch at the level of detail their distance picks (opaque textures,
     // then those with alpha), then (cityLevel_drawStatics) the static
