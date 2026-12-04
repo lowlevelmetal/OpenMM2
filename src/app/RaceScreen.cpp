@@ -8830,9 +8830,11 @@ private:
     }
     static constexpr float kLabelColumn = 196.0f; // where a row's controls start, from the left of the list
 
-    // A label, then a row of buttons (the chosen one lit). The buttons wrap onto lines below the label's column
-    // when they do not fit; true when the choice changed. `help` is shown at the bottom of the panel while the
-    // pointer is over the row.
+    // A label, then a row of buttons (the chosen one lit; none when `value` is none of them). The buttons
+    // wrap onto lines below the label's column when they do not fit; true when another button than the lit
+    // one was pressed (pressing the lit one again changes nothing: the World tab's rows would place the
+    // traffic again and stop the race being recorded, a tweak's level would drop its sliders' values). `help`
+    // is shown at the bottom of the panel while the pointer is over the row.
     bool rowButtons(const char* label, const char* id, int& value, const std::vector<std::string>& names,
                     std::string_view help = {}) {
         const RowStart row = rowBegin();
@@ -8858,7 +8860,7 @@ private:
                 x = column;
             }
             ImGui::PushID(i);
-            if (choiceButton(name, i == value)) {
+            if (choiceButton(name, i == value) && i != value) {
                 value = i;
                 changed = true;
             }
@@ -8975,9 +8977,11 @@ private:
                 samples.push_back(s);
                 msaa.push_back(s == 1 ? "Off" : std::format("{}x", s));
             }
-        int msaaIdx = 0;
+        // Lit: the count the device draws with, the most it has up to the setting (as both backends pick it),
+        // so a setting it lacks does not light Off (which pressed would then change nothing).
+        int msaaIdx = -1;
         for (std::size_t i = 0; i < samples.size(); ++i)
-            if (samples[i] == ctx.display.msaa)
+            if (samples[i] <= ctx.display.msaa)
                 msaaIdx = static_cast<int>(i);
         if (rowButtons("Multisampling", "##msaa", msaaIdx, msaa,
                        "Smooths polygon edges with extra samples per pixel. Costly at high resolutions; it misses fences "
