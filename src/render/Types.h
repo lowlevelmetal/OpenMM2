@@ -419,6 +419,12 @@ struct PostProcess {
         return exposure != 1.0f || contrast != 1.0f || saturation != 1.0f || warmth != 0.0f || vignette != 0.0f || sharpen != 0.0f ||
                fxaa || bloom > 0.0f || ao > 0.0f || wetness > 0.0f || heat > 0.0f || shafts > 0.0f || motionBlur > 0.0f || taa;
     }
+    // The filters that read the scene's depth (through the distance image):
+    // only with one of them on do the backends keep the depth after the
+    // scene pass and make the images those passes use.
+    bool readsDepth() const {
+        return ao > 0.0f || wetness > 0.0f || heat > 0.0f || shafts > 0.0f || motionBlur > 0.0f || taa;
+    }
 };
 
 struct ClearValues {

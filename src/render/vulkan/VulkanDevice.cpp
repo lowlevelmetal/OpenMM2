@@ -259,16 +259,31 @@ private:
     void destroySwapchainResources();
     bool createSceneTargets();
     void destroySceneTargets();
+    bool makeSceneImage(VkTex& t, VkFormat format, VkImageUsageFlags usage, VkSampleCountFlagBits samples,
+                        VkImageAspectFlags aspect, const char* name);
+    bool makeSceneFramebuffer(VkImageView depth, VkFramebuffer& out);
+    // The scene depth sampleable (stored by m_scenePassKeepDepth for the
+    // post passes, with m_sceneDepthSet) or a transient attachment again.
+    bool setSceneDepthSampled(bool sampled);
     void createOutputRenderPass();
     void createSceneRenderPass();
-    // OpenMM2 post-processing chain (bloom): offscreen images at fractions
-    // of the scene target, drawn with full-screen passes between the scene
-    // and the output pass.
+    VkRenderPass makeScenePass(bool keepDepth);
+    // OpenMM2 post-processing chain (bloom, ambient occlusion...): offscreen
+    // images drawn with full-screen passes between the scene and the output
+    // pass, each made when its effect first runs (none with every filter
+    // off, as in 0.5.0) and freed once unused for kIdleFrames.
     VkRenderPass createPostRenderPass(VkFormat format);
-    bool createPostTargets();
-    void destroyPostTargets();
-    VkPipeline fullscreenPipeline(VkShaderModule fs, VkRenderPass pass, const char* name);
+    bool ensurePostSetPool();
     struct PostTarget;
+    bool ensurePostTarget(PostTarget& t, VkFormat format, VkRenderPass pass, std::uint32_t width,
+                          std::uint32_t height, const char* name, Filter filter = Filter::Bilinear);
+    void destroyPostTarget(PostTarget& t, bool deferred);
+    bool ensureBloomTargets();
+    void destroyPostTargets();
+    // The images of OpenMM2 options unused for kIdleFrames frames (turned
+    // off): the post targets, the shadow map, the probe.
+    void freeIdleTargets();
+    VkPipeline fullscreenPipeline(VkShaderModule fs, VkRenderPass pass, const char* name);
     // One full-screen pass into `dst` with textures `set1` / `set2` (either
     // may be null) and `size` bytes of push constants.
     void drawPostPass(VkCommandBuffer cmd, const PostTarget& dst, VkPipeline pipeline, VkDescriptorSet set1,
@@ -366,19 +381,32 @@ private:
 
     // Scene targets
     VkRenderPass m_scenePass = VK_NULL_HANDLE;
+    // The same pass keeping its depth (stored, left readable) for the post
+    // passes that read it: compatible with m_scenePass, so its framebuffer
+    // and pipelines serve both.
+    VkRenderPass m_scenePassKeepDepth = VK_NULL_HANDLE;
     VkSampleCountFlagBits m_samples = VK_SAMPLE_COUNT_1_BIT;
     Extent2D m_sceneExtent;
     VkTex m_sceneColor, m_sceneMsaa, m_sceneDepth;
     VkFramebuffer m_sceneFramebuffer = VK_NULL_HANDLE;
-    VkDescriptorSet m_sceneSet = VK_NULL_HANDLE;
+    VkDescriptorSet m_sceneSet = VK_NULL_HANDLE;       // the composite's: point sampled at the window's size
+    VkDescriptorSet m_sceneSetLinear = VK_NULL_HANDLE; // the post passes': bilinear
     VkDescriptorPool m_sceneSetPool = VK_NULL_HANDLE;
 
-    // Post-processing chain (createPostTargets)
+    // Frames begun: the clock of the OpenMM2 options' images, freed once
+    // unused for kIdleFrames (about 20 s at 60 fps; not at once, so that
+    // toggling an option back and forth does not make them again).
+    std::uint64_t m_frameCount = 0;
+    static constexpr std::uint64_t kIdleFrames = 1200;
+
+    // Post-processing chain (ensurePostTarget)
     struct PostTarget {
         VkTex tex;
         VkRenderPass pass = VK_NULL_HANDLE; // the post render pass of its format
         VkFramebuffer framebuffer = VK_NULL_HANDLE;
-        VkDescriptorSet set = VK_NULL_HANDLE; // sampling it, bilinear clamped
+        VkDescriptorSet set = VK_NULL_HANDLE; // sampling it, clamped (bilinear; the distances point sampled)
+        std::uint64_t used = 0;               // m_frameCount when its effect last ran
+        bool failed = false; // could not be made: not tried again until the scene targets are made again
     };
     VkRenderPass m_postPass = VK_NULL_HANDLE; // RGBA8 (kSceneColorFormat)
     VkRenderPass m_postPassBloom = VK_NULL_HANDLE; // RGBA16F (kBloomColorFormat)
@@ -399,7 +427,16 @@ private:
     float m_prevTime = 0.0f;
     const PostTarget* m_postCurrent = nullptr; // the last post image written this frame (null: the scene)
     VkDescriptorSet m_sceneDepthSet = VK_NULL_HANDLE; // the scene depth, point sampled
-    bool m_depthSampleable = false;
+    bool m_depthFormatSampleable = false;             // m_depthFormat can be sampled (the shadow map)
+    // The scene depth can be sampled at the scene's sample count
+    // (sampledImageDepthSampleCounts; only 1 and 4 are guaranteed): the
+    // post passes that read it can run.
+    bool m_sceneDepthSampleable = false;
+    bool m_sceneDepthSampled = false; // m_sceneDepth is sampleable now (setSceneDepthSampled)
+    bool m_sceneDepthFailed = false;  // making it so failed: not tried again until the targets are made again
+    bool m_depthKeptThisFrame = false; // this frame's scene pass kept its depth (m_scenePassKeepDepth)
+    std::uint64_t m_depthUsed = 0;     // m_frameCount when a scene pass last kept it
+    bool m_bloomFailed = false;        // the bloom chain could not be made (ensureBloomTargets)
     VkShaderModule m_depthCopyFs = VK_NULL_HANDLE, m_depthCopyMsFs = VK_NULL_HANDLE;
     VkShaderModule m_aoFs = VK_NULL_HANDLE, m_aoBlurFs = VK_NULL_HANDLE, m_ssrFs = VK_NULL_HANDLE;
     VkPipeline m_ssrPipeline = VK_NULL_HANDLE, m_shaftsPipeline = VK_NULL_HANDLE;
@@ -417,6 +454,7 @@ private:
     VkFramebuffer m_shadowFramebuffer = VK_NULL_HANDLE;
     VkDescriptorSet m_shadowSet = VK_NULL_HANDLE; // the map, point sampled
     std::uint32_t m_shadowSize = 0;
+    std::uint64_t m_shadowUsed = 0; // m_frameCount of the last shadow pass
     bool m_shadowThisFrame = false; // the map holds this frame's shadows
     VkDescriptorSet m_boundShadowSet = VK_NULL_HANDLE;
     // Live reflections (beginProbePass): the colour image is a texture of
@@ -470,6 +508,7 @@ private:
     VkTex m_probeDepth;
     VkFramebuffer m_probeFramebuffer = VK_NULL_HANDLE;
     Extent2D m_probeExtent;
+    std::uint64_t m_probeUsed = 0; // m_frameCount of the last probe pass
     bool m_probeThisFrame = false; // the image holds this frame's probe
     VkDescriptorPool m_postSetPool = VK_NULL_HANDLE;
     std::array<PostTarget, detail::kBloomLevels> m_bloomDown;
@@ -983,10 +1022,11 @@ bool VulkanDevice::init(const DeviceCreateInfo& ci, std::string* error) {
         return false;
     m_depthFormat = pickDepthFormat();
     {
-        // OpenMM2 ambient occlusion samples the scene depth.
+        // OpenMM2 sun shadows sample their depth map; the post passes the
+        // scene depth (createSceneRenderPass checks its sample count).
         VkFormatProperties fp;
         vkGetPhysicalDeviceFormatProperties(m_gpu, m_depthFormat, &fp);
-        m_depthSampleable = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0;
+        m_depthFormatSampleable = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0;
     }
     loadPipelineCache();
 
@@ -1128,8 +1168,9 @@ VulkanDevice::~VulkanDevice() {
     vkDestroyPipelineLayout(m_device, m_pipelineLayout, nullptr);
     vkDestroyDescriptorSetLayout(m_device, m_frameSetLayout, nullptr);
     vkDestroyDescriptorSetLayout(m_device, m_texSetLayout, nullptr);
-    if (m_scenePass)
-        vkDestroyRenderPass(m_device, m_scenePass, nullptr);
+    for (VkRenderPass rp : {m_scenePass, m_scenePassKeepDepth})
+        if (rp)
+            vkDestroyRenderPass(m_device, rp, nullptr);
     if (m_outputPass)
         vkDestroyRenderPass(m_device, m_outputPass, nullptr);
     vkDestroyPipelineCache(m_device, m_pipelineCache, nullptr);
@@ -1198,15 +1239,24 @@ void VulkanDevice::createOutputRenderPass() {
 }
 
 void VulkanDevice::createSceneRenderPass() {
-    if (m_scenePass)
-        vkDestroyRenderPass(m_device, m_scenePass, nullptr);
+    for (VkRenderPass* rp : {&m_scenePass, &m_scenePassKeepDepth})
+        if (*rp) {
+            vkDestroyRenderPass(m_device, *rp, nullptr);
+            *rp = VK_NULL_HANDLE;
+        }
     std::uint32_t samples = 1;
     for (std::uint32_t s : m_info.msaaSamples)
         if (s <= m_settings.msaa)
             samples = s;
     m_samples = static_cast<VkSampleCountFlagBits>(samples);
-    const bool msaa = m_samples != VK_SAMPLE_COUNT_1_BIT;
+    m_sceneDepthSampleable =
+        m_depthFormatSampleable && (m_gpuProps.limits.sampledImageDepthSampleCounts & m_samples) != 0;
+    m_scenePass = makeScenePass(false);
+    m_scenePassKeepDepth = makeScenePass(true);
+}
 
+VkRenderPass VulkanDevice::makeScenePass(bool keepDepth) {
+    const bool msaa = m_samples != VK_SAMPLE_COUNT_1_BIT;
     std::vector<VkAttachmentDescription> atts;
     VkAttachmentDescription color{};
     color.format = kSceneColorFormat;
@@ -1222,13 +1272,14 @@ void VulkanDevice::createSceneRenderPass() {
     depth.format = m_depthFormat;
     depth.samples = m_samples;
     depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    // Kept for the post passes (ambient occlusion) when they can sample it.
-    depth.storeOp = m_depthSampleable ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    // Kept for the OpenMM2 post passes that read it (ambient occlusion, wet
+    // roads, sun shafts, motion blur, TAA); otherwise discarded, as in 0.5.0.
+    depth.storeOp = keepDepth ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     depth.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     depth.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     depth.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    depth.finalLayout = m_depthSampleable ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
-                                          : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    depth.finalLayout = keepDepth ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                  : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     atts.push_back(depth);
     if (msaa) {
         VkAttachmentDescription resolve = color;
@@ -1250,6 +1301,9 @@ void VulkanDevice::createSceneRenderPass() {
 
     // The scene images are shared by both frames in flight: wait for the
     // previous frame's composite read (fragment shader) and depth writes.
+    // Out: the colour, and the depth when kept, for the fragment shaders
+    // after. (The same in both passes: dependencies count for render pass
+    // compatibility.)
     VkSubpassDependency deps[2]{};
     deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
     deps[0].dstSubpass = 0;
@@ -1274,7 +1328,10 @@ void VulkanDevice::createSceneRenderPass() {
     ci.pSubpasses = &sub;
     ci.dependencyCount = 2;
     ci.pDependencies = deps;
-    logVk(vkCreateRenderPass(m_device, &ci, nullptr, &m_scenePass), "vkCreateRenderPass(scene)");
+    VkRenderPass pass = VK_NULL_HANDLE;
+    logVk(vkCreateRenderPass(m_device, &ci, nullptr, &pass),
+          keepDepth ? "vkCreateRenderPass(scene, depth kept)" : "vkCreateRenderPass(scene)");
+    return pass;
 }
 
 bool VulkanDevice::createSwapchain() {
@@ -1425,55 +1482,47 @@ void VulkanDevice::destroySwapchainResources() {
     m_swapImages.clear();
 }
 
-bool VulkanDevice::createSceneTargets() {
-    m_sceneExtent = scaledExtent(m_output, m_settings.renderScale);
-    const bool msaa = m_samples != VK_SAMPLE_COUNT_1_BIT;
-    auto makeImage = [&](VkTex& t, VkFormat format, VkImageUsageFlags usage, VkSampleCountFlagBits samples,
-                         VkImageAspectFlags aspect, const char* name) {
-        VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-        ii.imageType = VK_IMAGE_TYPE_2D;
-        ii.format = format;
-        ii.extent = {m_sceneExtent.width, m_sceneExtent.height, 1};
-        ii.mipLevels = 1;
-        ii.arrayLayers = 1;
-        ii.samples = samples;
-        ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-        ii.usage = usage;
-        ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        VmaAllocationCreateInfo ai{};
-        ai.usage = VMA_MEMORY_USAGE_AUTO;
-        ai.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
-        if (vmaCreateImage(m_allocator, &ii, &ai, &t.image, &t.alloc, nullptr) != VK_SUCCESS)
-            return false;
-        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-        vi.image = t.image;
-        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        vi.format = format;
-        vi.subresourceRange = {aspect, 0, 1, 0, 1};
-        t.width = m_sceneExtent.width;
-        t.height = m_sceneExtent.height;
-        setDebugName(VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(t.image), name);
-        return vkCreateImageView(m_device, &vi, nullptr, &t.view) == VK_SUCCESS;
-    };
-    if (!makeImage(m_sceneColor, kSceneColorFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                   VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT, "scene color"))
+bool VulkanDevice::makeSceneImage(VkTex& t, VkFormat format, VkImageUsageFlags usage,
+                                  VkSampleCountFlagBits samples, VkImageAspectFlags aspect,
+                                  const char* name) {
+    VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.format = format;
+    ii.extent = {m_sceneExtent.width, m_sceneExtent.height, 1};
+    ii.mipLevels = 1;
+    ii.arrayLayers = 1;
+    ii.samples = samples;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.usage = usage;
+    ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VmaAllocationCreateInfo ai{};
+    ai.usage = VMA_MEMORY_USAGE_AUTO;
+    ai.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+    if (vmaCreateImage(m_allocator, &ii, &ai, &t.image, &t.alloc, nullptr) != VK_SUCCESS) {
+        t.image = VK_NULL_HANDLE;
         return false;
-    if (msaa && !makeImage(m_sceneMsaa, kSceneColorFormat,
-                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, m_samples,
-                           VK_IMAGE_ASPECT_COLOR_BIT, "scene msaa"))
+    }
+    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vi.image = t.image;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = format;
+    vi.subresourceRange = {aspect, 0, 1, 0, 1};
+    t.width = m_sceneExtent.width;
+    t.height = m_sceneExtent.height;
+    setDebugName(VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(t.image), name);
+    if (vkCreateImageView(m_device, &vi, nullptr, &t.view) != VK_SUCCESS) {
+        t.view = VK_NULL_HANDLE;
         return false;
-    if (!makeImage(m_sceneDepth, m_depthFormat,
-                   m_depthSampleable ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
-                                     : VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
-                   m_samples,
-                   VK_IMAGE_ASPECT_DEPTH_BIT, "scene depth"))
-        return false;
+    }
+    return true;
+}
 
+bool VulkanDevice::makeSceneFramebuffer(VkImageView depth, VkFramebuffer& out) {
     std::vector<VkImageView> views;
-    if (msaa)
-        views = {m_sceneMsaa.view, m_sceneDepth.view, m_sceneColor.view};
+    if (m_samples != VK_SAMPLE_COUNT_1_BIT)
+        views = {m_sceneMsaa.view, depth, m_sceneColor.view};
     else
-        views = {m_sceneColor.view, m_sceneDepth.view};
+        views = {m_sceneColor.view, depth};
     VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
     fi.renderPass = m_scenePass;
     fi.attachmentCount = static_cast<std::uint32_t>(views.size());
@@ -1481,37 +1530,149 @@ bool VulkanDevice::createSceneTargets() {
     fi.width = m_sceneExtent.width;
     fi.height = m_sceneExtent.height;
     fi.layers = 1;
-    if (vkCreateFramebuffer(m_device, &fi, nullptr, &m_sceneFramebuffer) != VK_SUCCESS)
+    if (vkCreateFramebuffer(m_device, &fi, nullptr, &out) != VK_SUCCESS) {
+        out = VK_NULL_HANDLE;
         return false;
+    }
+    return true;
+}
 
-    // Descriptor for sampling the resolved scene in the composite pass.
+bool VulkanDevice::createSceneTargets() {
+    m_sceneExtent = scaledExtent(m_output, m_settings.renderScale);
+    const bool msaa = m_samples != VK_SAMPLE_COUNT_1_BIT;
+    // A half-made set is freed: beginScene and beginOverlay check for it.
+    auto fail = [&] {
+        destroySceneTargets();
+        return false;
+    };
+    if (!makeSceneImage(m_sceneColor, kSceneColorFormat,
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT, "scene color"))
+        return fail();
+    if (msaa && !makeSceneImage(m_sceneMsaa, kSceneColorFormat,
+                                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+                                m_samples, VK_IMAGE_ASPECT_COLOR_BIT, "scene msaa"))
+        return fail();
+    // Transient, as in 0.5.0; made sampleable when a post pass first reads
+    // it (setSceneDepthSampled).
+    m_sceneDepthSampled = false;
+    m_sceneDepthFailed = false;
+    if (!makeSceneImage(m_sceneDepth, m_depthFormat,
+                        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+                        m_samples, VK_IMAGE_ASPECT_DEPTH_BIT, "scene depth"))
+        return fail();
+    if (!makeSceneFramebuffer(m_sceneDepth.view, m_sceneFramebuffer))
+        return fail();
+
+    // Descriptors for sampling the resolved scene: the composite's (point
+    // sampled at the window's size) and the post passes' (bilinear).
     if (!m_sceneSetPool) {
-        VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1};
+        VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2};
         VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         pi.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-        pi.maxSets = 1;
+        pi.maxSets = 2;
         pi.poolSizeCount = 1;
         pi.pPoolSizes = &size;
-        vkCreateDescriptorPool(m_device, &pi, nullptr, &m_sceneSetPool);
+        if (vkCreateDescriptorPool(m_device, &pi, nullptr, &m_sceneSetPool) != VK_SUCCESS) {
+            m_sceneSetPool = VK_NULL_HANDLE;
+            return fail();
+        }
     }
-    VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    ai.descriptorPool = m_sceneSetPool;
-    ai.descriptorSetCount = 1;
-    ai.pSetLayouts = &m_texSetLayout;
-    if (vkAllocateDescriptorSets(m_device, &ai, &m_sceneSet) != VK_SUCCESS)
-        return false;
-    const Filter f = m_sceneExtent == m_output ? Filter::Point : Filter::Bilinear;
-    VkDescriptorImageInfo img{sampler({f, AddressMode::Clamp, AddressMode::Clamp}), m_sceneColor.view,
-                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    w.dstSet = m_sceneSet;
-    w.descriptorCount = 1;
-    w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    w.pImageInfo = &img;
-    vkUpdateDescriptorSets(m_device, 1, &w, 0, nullptr);
+    auto sceneSet = [&](Filter filter, VkDescriptorSet& out) {
+        VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        ai.descriptorPool = m_sceneSetPool;
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &m_texSetLayout;
+        if (vkAllocateDescriptorSets(m_device, &ai, &out) != VK_SUCCESS) {
+            out = VK_NULL_HANDLE;
+            return false;
+        }
+        VkDescriptorImageInfo img{sampler({filter, AddressMode::Clamp, AddressMode::Clamp}),
+                                  m_sceneColor.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        w.dstSet = out;
+        w.descriptorCount = 1;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        w.pImageInfo = &img;
+        vkUpdateDescriptorSets(m_device, 1, &w, 0, nullptr);
+        return true;
+    };
+    if (!sceneSet(m_sceneExtent == m_output ? Filter::Point : Filter::Bilinear, m_sceneSet) ||
+        !sceneSet(Filter::Bilinear, m_sceneSetLinear))
+        return fail();
     log::debug("vulkan: scene target {}x{} ({}x MSAA)", m_sceneExtent.width, m_sceneExtent.height,
                static_cast<int>(m_samples));
-    return createPostTargets();
+    return true;
+}
+
+bool VulkanDevice::setSceneDepthSampled(bool sampled) {
+    if (m_sceneDepthSampled == sampled)
+        return true;
+    if (!m_sceneFramebuffer || (sampled && (!m_sceneDepthSampleable || m_sceneDepthFailed)))
+        return false;
+    // The new depth image (and framebuffer, and set) first; the old ones go
+    // once the frames that use them are done.
+    VkTex depth;
+    VkFramebuffer framebuffer = VK_NULL_HANDLE;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    const VkImageUsageFlags usage =
+        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+        (sampled ? VK_IMAGE_USAGE_SAMPLED_BIT : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT);
+    bool ok =
+        makeSceneImage(depth, m_depthFormat, usage, m_samples, VK_IMAGE_ASPECT_DEPTH_BIT, "scene depth") &&
+        makeSceneFramebuffer(depth.view, framebuffer);
+    if (ok && sampled) {
+        ok = ensurePostSetPool();
+        if (ok) {
+            VkDescriptorSetAllocateInfo si{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+            si.descriptorPool = m_postSetPool;
+            si.descriptorSetCount = 1;
+            si.pSetLayouts = &m_texSetLayout;
+            ok = vkAllocateDescriptorSets(m_device, &si, &set) == VK_SUCCESS;
+        }
+        if (ok) {
+            VkDescriptorImageInfo img{sampler({Filter::Point, AddressMode::Clamp, AddressMode::Clamp}),
+                                      depth.view, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+            VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            wr.dstSet = set;
+            wr.descriptorCount = 1;
+            wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            wr.pImageInfo = &img;
+            vkUpdateDescriptorSets(m_device, 1, &wr, 0, nullptr);
+        } else {
+            set = VK_NULL_HANDLE;
+        }
+    }
+    if (!ok) {
+        if (framebuffer)
+            vkDestroyFramebuffer(m_device, framebuffer, nullptr);
+        if (depth.view)
+            vkDestroyImageView(m_device, depth.view, nullptr);
+        if (depth.image)
+            vmaDestroyImage(m_allocator, depth.image, depth.alloc);
+        if (sampled) {
+            m_sceneDepthFailed = true;
+            log::warn(
+                "vulkan: could not make the scene depth readable ({}x{}); ambient occlusion, wet roads, sun "
+                "shafts, motion blur and TAA are off",
+                m_sceneExtent.width, m_sceneExtent.height);
+        }
+        return false;
+    }
+    deferDelete([this, old = m_sceneDepth, oldFramebuffer = m_sceneFramebuffer, oldSet = m_sceneDepthSet,
+                 pool = m_postSetPool] {
+        if (oldSet)
+            vkFreeDescriptorSets(m_device, pool, 1, &oldSet);
+        vkDestroyFramebuffer(m_device, oldFramebuffer, nullptr);
+        vkDestroyImageView(m_device, old.view, nullptr);
+        vmaDestroyImage(m_allocator, old.image, old.alloc);
+    });
+    m_sceneDepth = depth;
+    m_sceneFramebuffer = framebuffer;
+    m_sceneDepthSet = set;
+    m_sceneDepthSampled = sampled;
+    log::debug("vulkan: scene depth {}", sampled ? "kept for the post passes" : "transient");
+    return true;
 }
 
 VkRenderPass VulkanDevice::createPostRenderPass(VkFormat format) {
@@ -1559,45 +1720,41 @@ VkRenderPass VulkanDevice::createPostRenderPass(VkFormat format) {
     return pass;
 }
 
-bool VulkanDevice::createPostTargets() {
-    if (!m_postSetPool) {
-        // The bloom chain's, the post targets' (ambient occlusion, wet roads,
-        // shafts, motion blur, the two TAA ones...), the scene depth's and
-        // the shadow map's, with room to spare: once the TAA targets were
-        // added the pool ran out, and the shadow map could not be made.
-        constexpr std::uint32_t kSets = 2 * detail::kBloomLevels + 32;
-        VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kSets};
-        VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        pi.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-        pi.maxSets = kSets;
-        pi.poolSizeCount = 1;
-        pi.pPoolSizes = &size;
-        if (vkCreateDescriptorPool(m_device, &pi, nullptr, &m_postSetPool) != VK_SUCCESS)
-            return false;
-    }
-    auto allocSet = [&](VkImageView view, VkSampler smp, VkImageLayout layout, VkDescriptorSet& out) {
-        VkDescriptorSetAllocateInfo si{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        si.descriptorPool = m_postSetPool;
-        si.descriptorSetCount = 1;
-        si.pSetLayouts = &m_texSetLayout;
-        if (vkAllocateDescriptorSets(m_device, &si, &out) != VK_SUCCESS)
-            return false;
-        VkDescriptorImageInfo img{smp, view, layout};
-        VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        wr.dstSet = out;
-        wr.descriptorCount = 1;
-        wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        wr.pImageInfo = &img;
-        vkUpdateDescriptorSets(m_device, 1, &wr, 0, nullptr);
+bool VulkanDevice::ensurePostSetPool() {
+    if (m_postSetPool)
         return true;
-    };
-    const VkSampler linear = sampler({Filter::Bilinear, AddressMode::Clamp, AddressMode::Clamp});
-    auto make = [&](PostTarget& t, VkFormat format, VkRenderPass pass, std::uint32_t w, std::uint32_t h,
-                    const std::string& name) {
+    // The bloom chain's, the post targets' (ambient occlusion, wet roads,
+    // shafts, motion blur, the two TAA ones...), the scene depth's and the
+    // shadow map's, with room to spare: once the TAA targets were added the
+    // pool ran out, and the shadow map could not be made.
+    constexpr std::uint32_t kSets = 2 * detail::kBloomLevels + 32;
+    VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kSets};
+    VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    pi.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    pi.maxSets = kSets;
+    pi.poolSizeCount = 1;
+    pi.pPoolSizes = &size;
+    if (vkCreateDescriptorPool(m_device, &pi, nullptr, &m_postSetPool) != VK_SUCCESS) {
+        m_postSetPool = VK_NULL_HANDLE;
+        return false;
+    }
+    return true;
+}
+
+bool VulkanDevice::ensurePostTarget(PostTarget& t, VkFormat format, VkRenderPass pass, std::uint32_t width,
+                                    std::uint32_t height, const char* name, Filter filter) {
+    t.used = m_frameCount;
+    if (t.framebuffer)
+        return true;
+    if (t.failed || !pass)
+        return false;
+    auto make = [&] {
+        if (!ensurePostSetPool())
+            return false;
         VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         ii.imageType = VK_IMAGE_TYPE_2D;
         ii.format = format;
-        ii.extent = {w, h, 1};
+        ii.extent = {width, height, 1};
         ii.mipLevels = 1;
         ii.arrayLayers = 1;
         ii.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -1606,86 +1763,139 @@ bool VulkanDevice::createPostTargets() {
         ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         VmaAllocationCreateInfo ai{};
         ai.usage = VMA_MEMORY_USAGE_AUTO;
-        if (vmaCreateImage(m_allocator, &ii, &ai, &t.tex.image, &t.tex.alloc, nullptr) != VK_SUCCESS)
+        if (vmaCreateImage(m_allocator, &ii, &ai, &t.tex.image, &t.tex.alloc, nullptr) != VK_SUCCESS) {
+            t.tex.image = VK_NULL_HANDLE;
             return false;
+        }
         setDebugName(VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(t.tex.image), name);
-        t.tex.width = w;
-        t.tex.height = h;
+        t.tex.width = width;
+        t.tex.height = height;
         t.pass = pass;
         VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         vi.image = t.tex.image;
         vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
         vi.format = format;
         vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        if (vkCreateImageView(m_device, &vi, nullptr, &t.tex.view) != VK_SUCCESS)
+        if (vkCreateImageView(m_device, &vi, nullptr, &t.tex.view) != VK_SUCCESS) {
+            t.tex.view = VK_NULL_HANDLE;
             return false;
+        }
         VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
         fi.renderPass = pass;
         fi.attachmentCount = 1;
         fi.pAttachments = &t.tex.view;
-        fi.width = w;
-        fi.height = h;
+        fi.width = width;
+        fi.height = height;
         fi.layers = 1;
-        if (vkCreateFramebuffer(m_device, &fi, nullptr, &t.framebuffer) != VK_SUCCESS)
+        if (vkCreateFramebuffer(m_device, &fi, nullptr, &t.framebuffer) != VK_SUCCESS) {
+            t.framebuffer = VK_NULL_HANDLE;
             return false;
-        return allocSet(t.tex.view, linear, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, t.set);
+        }
+        VkDescriptorSetAllocateInfo si{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        si.descriptorPool = m_postSetPool;
+        si.descriptorSetCount = 1;
+        si.pSetLayouts = &m_texSetLayout;
+        if (vkAllocateDescriptorSets(m_device, &si, &t.set) != VK_SUCCESS) {
+            t.set = VK_NULL_HANDLE;
+            return false;
+        }
+        VkDescriptorImageInfo img{sampler({filter, AddressMode::Clamp, AddressMode::Clamp}), t.tex.view,
+                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        wr.dstSet = t.set;
+        wr.descriptorCount = 1;
+        wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        wr.pImageInfo = &img;
+        vkUpdateDescriptorSets(m_device, 1, &wr, 0, nullptr);
+        return true;
     };
-    std::uint32_t w = m_sceneExtent.width, h = m_sceneExtent.height;
-    for (int i = 0; i < detail::kBloomLevels; ++i) {
-        w = std::max(1u, w / 2);
-        h = std::max(1u, h / 2);
-        if (!make(m_bloomDown[static_cast<std::size_t>(i)], kBloomColorFormat, m_postPassBloom, w, h,
-                  std::format("bloom down {}", i)))
-            return false;
-        if (i + 1 < detail::kBloomLevels && !make(m_bloomUp[static_cast<std::size_t>(i)], kBloomColorFormat,
-                                                  m_postPassBloom, w, h, std::format("bloom up {}", i)))
-            return false;
-    }
-    m_bloomThisFrame = false;
-    if (m_depthSampleable) {
-        const std::uint32_t sw = m_sceneExtent.width, sh = m_sceneExtent.height;
-        if (!make(m_aoDepth, VK_FORMAT_R32_SFLOAT, m_postPassR32, sw, sh, "ao distance") ||
-            !make(m_aoRaw, VK_FORMAT_R16G16_SFLOAT, m_postPassRG16, sw, sh, "ao occlusion") ||
-            !make(m_aoScene, kSceneColorFormat, m_postPass, sw, sh, "ao scene") ||
-            !make(m_ssrScene, kSceneColorFormat, m_postPass, sw, sh, "wet scene") ||
-            !make(m_shaftScene, kSceneColorFormat, m_postPass, sw, sh, "shafts scene") ||
-            !make(m_blurScene, kSceneColorFormat, m_postPass, sw, sh, "blurred scene") ||
-            !make(m_taa[0], kSceneColorFormat, m_postPass, m_output.width, m_output.height, "taa 0") ||
-            !make(m_taa[1], kSceneColorFormat, m_postPass, m_output.width, m_output.height, "taa 1"))
-            return false;
-        m_taaValid = false;
-        const VkSampler point = sampler({Filter::Point, AddressMode::Clamp, AddressMode::Clamp});
-        if (!allocSet(m_sceneDepth.view, point, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, m_sceneDepthSet))
-            return false;
-    }
-    return true;
+    if (make())
+        return true;
+    destroyPostTarget(t, false); // never used
+    t.failed = true;
+    log::warn("vulkan: could not make the {} image ({}x{}); its effect is off", name, width, height);
+    return false;
 }
 
-void VulkanDevice::destroyPostTargets() {
-    auto destroy = [&](PostTarget& t) {
+void VulkanDevice::destroyPostTarget(PostTarget& t, bool deferred) {
+    auto free = [this, t, pool = m_postSetPool] {
         if (t.set)
-            vkFreeDescriptorSets(m_device, m_postSetPool, 1, &t.set);
+            vkFreeDescriptorSets(m_device, pool, 1, &t.set);
         if (t.framebuffer)
             vkDestroyFramebuffer(m_device, t.framebuffer, nullptr);
         if (t.tex.view)
             vkDestroyImageView(m_device, t.tex.view, nullptr);
         if (t.tex.image)
             vmaDestroyImage(m_allocator, t.tex.image, t.tex.alloc);
-        t = {};
     };
+    if (deferred)
+        deferDelete(free);
+    else
+        free();
+    t = {};
+}
+
+bool VulkanDevice::ensureBloomTargets() {
+    if (m_bloomFailed)
+        return false;
+    std::uint32_t w = m_sceneExtent.width, h = m_sceneExtent.height;
+    bool ok = true;
+    for (int i = 0; i < detail::kBloomLevels && ok; ++i) {
+        w = std::max(1u, w / 2);
+        h = std::max(1u, h / 2);
+        const auto level = static_cast<std::size_t>(i);
+        ok = ensurePostTarget(m_bloomDown[level], kBloomColorFormat, m_postPassBloom, w, h, "bloom down");
+        if (ok && i + 1 < detail::kBloomLevels)
+            ok = ensurePostTarget(m_bloomUp[level], kBloomColorFormat, m_postPassBloom, w, h, "bloom up");
+    }
+    if (ok)
+        return true;
+    // The whole chain or none (none of it was drawn yet).
     for (auto& t : m_bloomDown)
-        destroy(t);
+        destroyPostTarget(t, false);
     for (auto& t : m_bloomUp)
-        destroy(t);
-    for (PostTarget* t : {&m_aoDepth, &m_aoRaw, &m_aoScene, &m_ssrScene, &m_shaftScene, &m_blurScene, &m_taa[0], &m_taa[1]})
-        destroy(*t);
+        destroyPostTarget(t, false);
+    m_bloomFailed = true;
+    return false;
+}
+
+void VulkanDevice::destroyPostTargets() {
+    // (Only with the GPU idle: recreateAll, applySettings, the destructor.)
+    for (auto& t : m_bloomDown)
+        destroyPostTarget(t, false);
+    for (auto& t : m_bloomUp)
+        destroyPostTarget(t, false);
+    for (PostTarget* t :
+         {&m_aoDepth, &m_aoRaw, &m_aoScene, &m_ssrScene, &m_shaftScene, &m_blurScene, &m_taa[0], &m_taa[1]})
+        destroyPostTarget(*t, false);
     m_taaValid = false;
     m_postCurrent = nullptr;
-    if (m_sceneDepthSet) {
-        vkFreeDescriptorSets(m_device, m_postSetPool, 1, &m_sceneDepthSet);
-        m_sceneDepthSet = VK_NULL_HANDLE;
-    }
     m_bloomThisFrame = false;
+    m_bloomFailed = false;
+}
+
+void VulkanDevice::freeIdleTargets() {
+    auto idle = [&](std::uint64_t used) { return m_frameCount - used > kIdleFrames; };
+    for (auto& t : m_bloomDown)
+        if (t.framebuffer && idle(t.used))
+            destroyPostTarget(t, true);
+    for (auto& t : m_bloomUp)
+        if (t.framebuffer && idle(t.used))
+            destroyPostTarget(t, true);
+    for (PostTarget* t : {&m_aoDepth, &m_aoRaw, &m_aoScene, &m_ssrScene, &m_shaftScene, &m_blurScene})
+        if (t->framebuffer && idle(t->used))
+            destroyPostTarget(*t, true);
+    if (m_taa[0].framebuffer && idle(m_taa[0].used)) {
+        destroyPostTarget(m_taa[0], true);
+        destroyPostTarget(m_taa[1], true);
+        m_taaValid = false;
+    }
+    if (m_sceneDepthSampled && idle(m_depthUsed))
+        setSceneDepthSampled(false);
+    if (m_shadowFramebuffer && idle(m_shadowUsed))
+        destroyShadowMap(true);
+    if (m_probeFramebuffer && idle(m_probeUsed))
+        destroyProbe();
 }
 
 void VulkanDevice::drawPostPass(VkCommandBuffer cmd, const PostTarget& dst, VkPipeline pipeline, VkDescriptorSet set1,
@@ -1715,7 +1925,11 @@ void VulkanDevice::drawPostPass(VkCommandBuffer cmd, const PostTarget& dst, VkPi
     vkCmdEndRenderPass(cmd);
 }
 
-VkDescriptorSet VulkanDevice::postSourceSet() const { return m_postCurrent ? m_postCurrent->set : m_sceneSet; }
+// (The scene itself bilinear, as every post target and OpenGL's: the
+// composite's m_sceneSet is point sampled at the window's size.)
+VkDescriptorSet VulkanDevice::postSourceSet() const {
+    return m_postCurrent ? m_postCurrent->set : m_sceneSetLinear;
+}
 const VkTex& VulkanDevice::postSourceTex() const { return m_postCurrent ? m_postCurrent->tex : m_sceneColor; }
 
 void VulkanDevice::runAo(VkCommandBuffer cmd) {
@@ -1740,7 +1954,8 @@ void VulkanDevice::runAo(VkCommandBuffer cmd) {
             d.m_prevTime = d.postProcess().time;
         }
     } keep{*this};
-    if (!m_sceneRendered || !(ao || wet || sun || moving || taa) || !sceneProjection() || !m_sceneDepthSet) {
+    if (!m_sceneRendered || !(ao || wet || sun || moving || taa) || !sceneProjection() ||
+        !m_depthKeptThisFrame || !m_sceneDepthSet) {
         m_taaValid = false;
         return;
     }
@@ -1759,32 +1974,56 @@ void VulkanDevice::runAo(VkCommandBuffer cmd) {
         m_blurPipeline = fullscreenPipeline(m_blurFs, m_postPass, "motion blur");
     if (!m_taaPipeline)
         m_taaPipeline = fullscreenPipeline(m_taaFs, m_postPass, "taa");
-    if (!m_depthCopyPipeline || !m_aoPipeline || !m_aoBlurPipeline || !m_ssrPipeline || !m_shaftsPipeline ||
-        !m_blurPipeline)
+    // The images each effect draws into, made on first use. The distances
+    // are point sampled: a bilinear blend across a silhouette is a distance
+    // nothing has (and R32_SFLOAT need not filter).
+    const std::uint32_t sw = m_sceneExtent.width, sh = m_sceneExtent.height;
+    if (!m_depthCopyPipeline || !ensurePostTarget(m_aoDepth, VK_FORMAT_R32_SFLOAT, m_postPassR32, sw, sh,
+                                                  "ao distance", Filter::Point)) {
+        m_taaValid = false;
+        return;
+    }
+    auto ready = [&](bool on, VkPipeline pipeline, PostTarget& t, const char* name) {
+        return on && pipeline && ensurePostTarget(t, kSceneColorFormat, m_postPass, sw, sh, name);
+    };
+    const bool aoOn =
+        ao && m_aoPipeline &&
+        ensurePostTarget(m_aoRaw, VK_FORMAT_R16G16_SFLOAT, m_postPassRG16, sw, sh, "ao occlusion") &&
+        ready(true, m_aoBlurPipeline, m_aoScene, "ao scene");
+    const bool wetOn = ready(wet, m_ssrPipeline, m_ssrScene, "wet scene");
+    const bool sunOn = ready(sun, m_shaftsPipeline, m_shaftScene, "shafts scene");
+    const bool movingOn = ready(moving, m_blurPipeline, m_blurScene, "blurred scene");
+    const bool taaOn =
+        taa && m_taaPipeline &&
+        ensurePostTarget(m_taa[0], kSceneColorFormat, m_postPass, m_output.width, m_output.height, "taa 0") &&
+        ensurePostTarget(m_taa[1], kSceneColorFormat, m_postPass, m_output.width, m_output.height, "taa 1");
+    if (!taaOn)
+        m_taaValid = false;
+    if (!(aoOn || wetOn || sunOn || movingOn || taaOn))
         return;
     const Mat44& proj = *sceneProjection();
     const auto copy = detail::depthCopyConstants(proj);
     drawPostPass(cmd, m_aoDepth, m_depthCopyPipeline, m_sceneDepthSet, VK_NULL_HANDLE, &copy, sizeof(copy));
-    if (ao) {
+    if (aoOn) {
         const auto aoc = detail::aoConstants(proj, post, m_aoDepth.tex.width, m_aoDepth.tex.height);
         drawPostPass(cmd, m_aoRaw, m_aoPipeline, m_aoDepth.set, VK_NULL_HANDLE, &aoc, sizeof(aoc));
         const auto blur = detail::aoBlurConstants(post, m_aoRaw.tex.width, m_aoRaw.tex.height);
-        drawPostPass(cmd, m_aoScene, m_aoBlurPipeline, m_aoRaw.set, m_sceneSet, &blur, sizeof(blur));
+        drawPostPass(cmd, m_aoScene, m_aoBlurPipeline, m_aoRaw.set, m_sceneSetLinear, &blur, sizeof(blur));
         m_postCurrent = &m_aoScene;
     }
-    if (wet) {
+    if (wetOn) {
         const auto sc = detail::ssrConstants(proj, *sceneCamera(), post, sceneSky());
         drawPostPass(cmd, m_ssrScene, m_ssrPipeline, postSourceSet(), m_aoDepth.set, &sc, sizeof(sc));
         m_postCurrent = &m_ssrScene;
     }
-    if (sun) {
+    if (sunOn) {
         const auto sc = detail::shaftsConstants(proj, *sceneCamera(), sceneSun()->direction, sceneSun()->color, post);
         if (sc.a[2] > 0.0f && sc.a[3] > 0.0f) {
             drawPostPass(cmd, m_shaftScene, m_shaftsPipeline, postSourceSet(), m_aoDepth.set, &sc, sizeof(sc));
             m_postCurrent = &m_shaftScene;
         }
     }
-    if (moving) {
+    if (movingOn) {
         const auto mc = detail::motionBlurConstants(proj, *sceneCamera(), *m_prevProjection, *m_prevCamera, post,
                                                     post.time - m_prevTime, sceneFocus());
         if (mc.params[3] > 0.0f) {
@@ -1792,7 +2031,7 @@ void VulkanDevice::runAo(VkCommandBuffer cmd) {
             m_postCurrent = &m_blurScene;
         }
     }
-    if (taa && m_taaPipeline && m_taa[0].framebuffer) {
+    if (taaOn) {
         PostTarget& out = m_taa[m_taaIndex];
         const PostTarget& history = m_taa[m_taaIndex ^ 1u];
         const bool reset = !m_taaValid || !m_prevCamera || !m_prevProjection;
@@ -1812,11 +2051,11 @@ void VulkanDevice::runAo(VkCommandBuffer cmd) {
 void VulkanDevice::runBloom(VkCommandBuffer cmd) {
     const PostProcess& post = postProcess();
     m_bloomThisFrame = false;
-    if (!m_sceneRendered || post.bloom <= 0.0f || !m_bloomUp[0].framebuffer)
+    if (!m_sceneRendered || post.bloom <= 0.0f)
         return;
     if (!m_bloomPipeline)
         m_bloomPipeline = fullscreenPipeline(m_bloomFs, m_postPassBloom, "bloom");
-    if (!m_bloomPipeline)
+    if (!m_bloomPipeline || !ensureBloomTargets())
         return;
     auto pass = [&](const PostTarget& dst, VkDescriptorSet src, const VkTex& srcTex, VkDescriptorSet add,
                     const VkTex* addTex, float mode) {
@@ -1899,10 +2138,17 @@ VkPipeline VulkanDevice::fullscreenPipeline(VkShaderModule fs, VkRenderPass pass
 
 void VulkanDevice::destroySceneTargets() {
     destroyPostTargets();
-    if (m_sceneSet) {
-        vkFreeDescriptorSets(m_device, m_sceneSetPool, 1, &m_sceneSet);
-        m_sceneSet = VK_NULL_HANDLE;
+    for (VkDescriptorSet* set : {&m_sceneSet, &m_sceneSetLinear})
+        if (*set) {
+            vkFreeDescriptorSets(m_device, m_sceneSetPool, 1, set);
+            *set = VK_NULL_HANDLE;
+        }
+    if (m_sceneDepthSet) {
+        vkFreeDescriptorSets(m_device, m_postSetPool, 1, &m_sceneDepthSet);
+        m_sceneDepthSet = VK_NULL_HANDLE;
     }
+    m_sceneDepthSampled = false;
+    m_depthKeptThisFrame = false;
     if (m_sceneFramebuffer)
         vkDestroyFramebuffer(m_device, m_sceneFramebuffer, nullptr);
     m_sceneFramebuffer = VK_NULL_HANDLE;
@@ -2683,6 +2929,7 @@ bool VulkanDevice::beginFrame() {
     }
 
     ++m_rayFrames; // the ray texture slots' clock (rayTextureSlot)
+    ++m_frameCount;
     Frame& f = m_frames[m_frameIndex];
     // OpenMM2 hitch log: the waits and the deletions, when they are slow.
     auto slow = [](std::string_view what, std::chrono::steady_clock::time_point since) {
@@ -2700,6 +2947,9 @@ bool VulkanDevice::beginFrame() {
     f.deletions.clear();
     slow(std::format("deletions({})", deletions), t0);
     t0 = std::chrono::steady_clock::now();
+    // (Outside the frame, deferDelete waits for the previous frame: the one
+    // that may still use the scene depth replaced here.)
+    freeIdleTargets();
 
     VkResult r = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX, f.imageAvailable, VK_NULL_HANDLE, &m_imageIndex);
     slow("acquire", t0);
@@ -2755,14 +3005,33 @@ void VulkanDevice::bindDefaultViewport() {
 }
 
 void VulkanDevice::beginScene(const ClearValues& cv) {
+    if (!m_inFrame || m_pass != Pass::None || !m_sceneFramebuffer)
+        return;
     Frame& f = m_frames[m_frameIndex];
     const bool msaa = m_samples != VK_SAMPLE_COUNT_1_BIT;
+    // OpenMM2 post passes that read the scene depth: the pass stores it (a
+    // sampleable image, made when first needed); otherwise it is discarded
+    // as in 0.5.0. (The image changes outside the render pass.)
+    m_depthKeptThisFrame = false;
+    if (postProcess().readsDepth()) {
+        if (!m_sceneDepthSampleable) {
+            static bool warned = false;
+            if (!std::exchange(warned, true))
+                log::warn(
+                    "vulkan: the scene depth cannot be read at {}x MSAA on this GPU; ambient occlusion, wet "
+                    "roads, sun shafts, motion blur and TAA are off",
+                    static_cast<int>(m_samples));
+        } else if (setSceneDepthSampled(true)) {
+            m_depthKeptThisFrame = true;
+            m_depthUsed = m_frameCount;
+        }
+    }
     VkClearValue clears[3]{};
     clears[0].color = {{cv.color.x, cv.color.y, cv.color.z, cv.color.w}};
     clears[1].depthStencil = {cv.depth, 0};
     clears[2].color = clears[0].color;
     VkRenderPassBeginInfo rb{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    rb.renderPass = m_scenePass;
+    rb.renderPass = m_depthKeptThisFrame ? m_scenePassKeepDepth : m_scenePass;
     rb.framebuffer = m_sceneFramebuffer;
     rb.renderArea = {{0, 0}, {m_sceneExtent.width, m_sceneExtent.height}};
     rb.clearValueCount = msaa ? 3 : 2;
@@ -2780,6 +3049,8 @@ void VulkanDevice::beginScene(const ClearValues& cv) {
 }
 
 void VulkanDevice::endScene() {
+    if (m_pass != Pass::Scene)
+        return;
     vkCmdEndRenderPass(m_frames[m_frameIndex].cmd);
     m_pass = Pass::None;
     m_sceneRendered = true;
@@ -2880,10 +3151,10 @@ bool VulkanDevice::ensureShadowMap(std::uint32_t size) {
         return false;
     }
     VkDescriptorSetAllocateInfo si{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    si.descriptorPool = m_postSetPool;
     si.descriptorSetCount = 1;
     si.pSetLayouts = &m_texSetLayout;
-    if (!m_postSetPool || vkAllocateDescriptorSets(m_device, &si, &m_shadowSet) != VK_SUCCESS) {
+    if (!ensurePostSetPool() || (si.descriptorPool = m_postSetPool,
+                                 vkAllocateDescriptorSets(m_device, &si, &m_shadowSet) != VK_SUCCESS)) {
         m_shadowSet = VK_NULL_HANDLE;
         destroyShadowMap(); // not half made (it was made again every frame)
         static bool warned = false;
@@ -2930,8 +3201,9 @@ void VulkanDevice::destroyShadowMap(bool deferred) {
 }
 
 bool VulkanDevice::beginShadowPass(std::uint32_t size, bool keep) {
-    if (!m_inFrame || m_pass != Pass::None || !m_depthSampleable || !m_shadowPass || size == 0)
+    if (!m_inFrame || m_pass != Pass::None || !m_depthFormatSampleable || !m_shadowPass || size == 0)
         return false;
+    m_shadowUsed = m_frameCount;
     if (!ensureShadowMap(size))
         return false;
     m_shadowKept = keep && m_shadowDrawn && m_shadowPassKeep;
@@ -3141,6 +3413,7 @@ void VulkanDevice::destroyProbe(bool deferred) {
 bool VulkanDevice::beginProbePass(std::uint32_t width, std::uint32_t height, bool keep) {
     if (!m_inFrame || m_pass != Pass::None || !m_probePass || width == 0 || height == 0)
         return false;
+    m_probeUsed = m_frameCount;
     if (!ensureProbe(width, height))
         return false;
     m_probeKept = keep && m_probeDrawn && m_probePassKeep;
@@ -3198,11 +3471,13 @@ void VulkanDevice::beginOverlay(const Vec4& clearColor) {
     m_boundTexSet[0] = m_boundTexSet[1] = VK_NULL_HANDLE;
     m_frameSetBound = false;
     bindDefaultViewport();
-    if (m_sceneRendered) {
+    if (m_sceneRendered && m_sceneSet) {
         vkCmdBindPipeline(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, compositePipeline());
-        // Set 2: the bloom (composite.frag reads it only with bloom on; the
-        // scene again otherwise, so the binding is always valid).
-        const VkDescriptorSet sets[2] = {postSourceSet(), m_bloomThisFrame ? m_bloomUp[0].set : m_sceneSet};
+        // Set 1: the last post image, or the scene through the composite's
+        // own set. Set 2: the bloom (composite.frag reads it only with bloom
+        // on; the scene again otherwise, so the binding is always valid).
+        const VkDescriptorSet sets[2] = {m_postCurrent ? m_postCurrent->set : m_sceneSet,
+                                         m_bloomThisFrame ? m_bloomUp[0].set : m_sceneSet};
         vkCmdBindDescriptorSets(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 1, 2, sets, 0, nullptr);
         // OpenMM2 image filters (composite.frag's push constants).
         detail::GpuPostConstants pc = detail::toGpu(postProcess(), m_settings.renderScale);
