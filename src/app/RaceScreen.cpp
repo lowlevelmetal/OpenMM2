@@ -1660,6 +1660,14 @@ public:
         frame.proj = Mat44::perspective(params.fov * 0.017453292f, params.aspect, camera.nearPlane,
                                         camera.farPlane, true);
         frame.cameraPosition = camera.position();
+        // OpenMM2 night lighting: the lights picked again for the mirror's view (the main view's leave out
+        // those behind its camera, which light what the mirror shows).
+        if (tweakOn(drawnTweaks(ctx.settings.ini, ctx.originalLook), "NightLights") && carLights()) {
+            std::vector<render::SceneLight> lights = m_rayScene ? m_rayCarLights : m_carLights;
+            for (const Vec3& b : m_lampBulbs)
+                lights.push_back(game::lampLight(b, m_camera.position(), kLampReach));
+            game::selectSceneLights(lights, camera.position(), camera.transform.m2 * -1.0f, frame);
+        }
         const render::Rect rect{inset.x, inset.y, static_cast<std::uint32_t>(inset.width),
                                 static_cast<std::uint32_t>(inset.height)};
         dev.setViewport({static_cast<float>(inset.x), static_cast<float>(inset.y), static_cast<float>(inset.width),
