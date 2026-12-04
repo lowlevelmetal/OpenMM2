@@ -305,8 +305,15 @@ Mm1Anim::~Mm1Anim() { stopAudio(); }
 void Mm1Anim::loadAudio(const vfs::Vfs&, audio::SoundBank& bank, audio::Mixer& mixer,
                         audio::game::Object3DManager* manager) {
     // MM1's sounds as MM2 ambient objects (aud/ambient/*.csv's layout): one
-    // looping sample each, heard to MM1's s_fAudioMaxDistance (a squared
-    // distance: 200000 for the train, 2000000 for the plane).
+    // looping sample each at volume 1 (s_fAudioVolume), heard to MM1's
+    // s_fAudioMaxDistance (a squared distance: 200000 for the train, 2000000
+    // for the plane). With no min distance MM2's attenuation is MM1's
+    // (mmAnimTrain / mmAnimPlane::UpdateAudio: (MaxDist2 - dist2) / MaxDist2).
+    // Inferred, not MM1's: the 3D priority 12 (MM1 gives its AudSound 0x17,
+    // another scale), MM2's doppler and panning for MM1's own
+    // (CalculateDoppler, CalculateAudioPanning) and no speed limits; MM1's
+    // 5% boost inside s_fAudioMinDistance (20000 and 50000, squared;
+    // s_fCloserMinDistMult, clamped to 1) is not ported.
     auto make = [&](const char* name, const char* sample, float maxDistance) {
         const std::string csv = std::format(
             "Min distance,Max distance,3D priority,audible area,,,,,\n0,{},12,0,,,,,\n"

@@ -414,7 +414,15 @@ renderer:
 MM2's data still has these MM1 samples (`aud/aud22/amb3d/thel.22k.wav`,
 `airplane`, `bridgemove`, `bridgebell`); OpenMM2 plays them through MM2's
 ambient sound objects (`AmbientObject::loadDefinition`, a definition in the
-`aud/ambient` CSV layout). MM1's own `audio.ar` holds the same files.
+`aud/ambient` CSV layout). MM1's own `audio.ar` holds the same files. The
+El's and the plane's definitions take MM1's volume (1) and max distances;
+with min distance 0, MM2's attenuation is MM1's `(MaxDist2 - dist2) /
+MaxDist2` (`mmAnimTrain` / `mmAnimPlane::UpdateAudio`). Inferred: the 3D
+priority 12 (MM1's `SetPriority(0x17)` is on another scale), MM2's doppler
+and panning in place of MM1's `CalculateDoppler` / `CalculateAudioPanning`,
+and no speed limits. Not ported: MM1's 5% boost within
+`s_fAudioMinDistance` (20000 for the train, 50000 for the plane, squared;
+`s_fCloserMinDistMult`, clamped to full volume).
 
 Not ported: the UFO and airliner swaps (`mmAnimSpline::UFOSwap`), and
 collisions (MM1's animated objects are not hit by the cars).

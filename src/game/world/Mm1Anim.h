@@ -23,7 +23,9 @@
 // Sounds: MM1's own samples, which MM2's data still has: "thel" at the
 // train's fourth car (mmAnimTrain::UpdateAudio, heard within sqrt(200000) m)
 // and "airplane" at the plane (within sqrt(2000000) m), both looping,
-// through MM2's ambient sound objects. Not ported: the UFO and airliner
+// through MM2's ambient sound objects, whose attenuation without a min
+// distance is MM1's (the rest of the definition is inferred: loadAudio).
+// Not ported: the UFO and airliner
 // swaps (a cheat), collisions (MM1's animated objects are mmMatrixInstances
 // the cars do not hit).
 
