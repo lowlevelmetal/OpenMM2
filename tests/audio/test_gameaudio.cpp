@@ -247,12 +247,18 @@ TEST(GameAudio, Mm1CobblesStopTheGrassLoop) {
     }
     auto& grass = table.surfaces[2];
     grass.wave = "surfacegrass";
-    grass.minVolume = 0.35f, grass.maxVolume = 0.77f, grass.mm1VolumeMultiplier = 0.0529f;
-    grass.minPitch = 0.85f, grass.maxPitch = 1.25f, grass.mm1PitchMultiplier = 1.25f / 60.0f;
+    grass.minVolume = 0.35f;
+    grass.maxVolume = 0.77f;
+    grass.mm1VolumeMultiplier = 0.0529f;
+    grass.minPitch = 0.85f;
+    grass.maxPitch = 1.25f;
+    grass.mm1PitchMultiplier = 1.25f / 60.0f;
     auto& cobble = table.surfaces[3];
     cobble.wave = "caroncobble";
     cobble.mm1Cobble = true;
-    cobble.minVolume = 0.75f, cobble.maxVolume = 0.84f, cobble.mm1VolumeMultiplier = 0.0594f;
+    cobble.minVolume = 0.75f;
+    cobble.maxVolume = 0.84f;
+    cobble.mm1VolumeMultiplier = 0.0594f;
     SurfaceSounds s;
     s.load(mixer, bank, table, Bus::Effects);
 
