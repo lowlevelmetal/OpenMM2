@@ -254,7 +254,8 @@ public:
         // Panel for the options MM2 did not have, on the empty lower-left art.
         f.overlay.rect(30, 192, 242, 188, render::packColor(8, 2, 46, 215));
         const auto font = ui::style::smallFont();
-        const char* labels[] = {"VSYNC", "ANTI-ALIASING", "RENDER SCALE", "UI SCALE", "FIELD OF VIEW", "PED GIBS"};
+        const char* labels[] = {"VSYNC",    "ANTI-ALIASING", "RENDER SCALE",
+                                "UI SCALE", "FIELD OF VIEW", "PED GIBS"};
         for (int i = 0; i < 6; ++i)
             f.text.draw(f.overlay, font, labels[i], 38, 200 + 28.0f * static_cast<float>(i) + 4, ui::style::kValueText);
     }

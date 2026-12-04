@@ -411,8 +411,8 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/game/fx/ParticleRenderer.h` | 55 | P | rendering-fx |
 | `src/game/fx/Particles.cpp` | 167 | P | rendering-fx |
 | `src/game/fx/Particles.h` | 113 | P | rendering-fx |
-| `src/game/fx/PedGibs.cpp` | 779 | O | - |
-| `src/game/fx/PedGibs.h` | 219 | O | - |
+| `src/game/fx/PedGibs.cpp` | 780 | O | - |
+| `src/game/fx/PedGibs.h` | 227 | O | - |
 | `src/game/fx/Random.h` | 35 | P | rendering-fx |
 | `src/game/fx/Shards.cpp` | 105 | P | rendering-fx |
 | `src/game/fx/Shards.h` | 52 | P | rendering-fx |

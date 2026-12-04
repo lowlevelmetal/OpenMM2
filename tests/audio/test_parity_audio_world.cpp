@@ -613,7 +613,7 @@ TEST(SplatAudio, SplatsAreShortLoudAndDifferent) {
         }
         EXPECT_GT(peak, 25000);
         EXPECT_LE(peak, 32767);
-        EXPECT_GT(early, late);                 // a hit, then what is left of it
+        EXPECT_GT(early, late);                       // a hit, then what is left of it
         EXPECT_LT(std::abs(s.samples.front()), 2000); // no click at either end
         EXPECT_LT(std::abs(s.samples.back()), 2000);
     }

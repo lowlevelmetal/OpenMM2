@@ -1,5 +1,6 @@
 // OpenMM2's exploding pedestrians (the PED GIBS option, docs/effects.md).
 #include "TestData.h"
+#include "game/Interpolation.h"
 #include "game/fx/GibRenderer.h"
 #include "game/fx/PedGibs.h"
 
@@ -83,7 +84,7 @@ GibCar carAt(const Vec3& from, const Vec3& to, const Vec3& velocity) {
 
 void run(PedGibs& gibs, float seconds, std::span<const GibCar> cars = {}) {
     for (int i = 0; i < static_cast<int>(seconds / kFrame + 0.5f); ++i)
-        gibs.update(kFrame, cars);
+        gibs.update(1, cars);
 }
 
 } // namespace
@@ -313,7 +314,7 @@ TEST(PedGibs, EverythingGoesInTheEnd) {
     // The pieces shrink away over their last second, and never before it.
     bool shrinking = false;
     for (int i = 0; i < 24 * 60; ++i) {
-        gibs.update(kFrame, {});
+        gibs.update(1, {});
         for (const auto& g : gibs.gibs()) {
             EXPECT_EQ(g.scale() < 1.0f, g.age > g.life - 1.0f);
             shrinking = shrinking || (g.scale() > 0.0f && g.scale() < 1.0f);
@@ -325,7 +326,7 @@ TEST(PedGibs, EverythingGoesInTheEnd) {
     // The stains fade over their last six, and go.
     bool fading = false;
     for (int i = 0; i < 40 * 60; ++i) {
-        gibs.update(kFrame, {});
+        gibs.update(1, {});
         for (const auto& s : gibs.splats())
             fading = fading || (s.alpha() > 0.0f && s.alpha() < 1.0f);
     }
@@ -349,7 +350,7 @@ TEST(PedGibs, KeepsToItsLimits) {
     const auto type = figure();
     for (int i = 0; i < 120; ++i) {
         gibs.explode(type, 0, standing({static_cast<float>(i), 0, 0}), {0, 0, -12});
-        gibs.update(kFrame * 6.0f, {});
+        gibs.update(6, {});
         ASSERT_LE(gibs.gibs().size(), PedGibs::kMaxGibs);
         ASSERT_LE(gibs.drops().size(), PedGibs::kMaxDrops);
         ASSERT_LE(gibs.mist().size(), PedGibs::kMaxMist);
@@ -414,7 +415,7 @@ TEST(PedGibs, TheCarKicksWhatItDrivesInto) {
         ASSERT_FALSE(gibs.gibs().empty());
         GibCar car = carAt({0, 0, z + 20.0f * kFrame}, {0, 0, z}, {0, 0, -20});
         car.box.min.y = 0.0f;
-        gibs.update(kFrame, {&car, 1});
+        gibs.update(1, {&car, 1});
         for (const auto& g : gibs.gibs())
             fastest = std::max(fastest, -g.velocity.z);
     }
@@ -428,7 +429,8 @@ TEST(PedGibs, DrawnBetweenItsLastTwoUpdates) {
     PedGibs gibs;
     gibs.setProbe(flatGround);
     gibs.explode(figure(), 0, standing({0, 1, 0}), {0, 0, -15});
-    gibs.update(kFrame * 1.5f, {}); // one update, half of the next one due
+    gibs.update(1, {});
+    gibs.setAlpha(0.5f); // half of the next sample run
     for (const auto& g : gibs.gibs()) {
         const Vec3 d = gibs.drawn(g).m3;
         const Vec3 half = lerp(g.previous.m3, g.transform.m3, 0.5f);
@@ -461,7 +463,7 @@ TEST(PedGibs, PiecesNeverGoUpThroughACeiling) {
             gibs.explode(figure(), 0, standing({static_cast<float>(i) * 3.0f, 0, 0}),
                          {0, 0, -15.0f - static_cast<float>(i) * 2.0f});
         for (int i = 0; i < 6 * 60; ++i) {
-            gibs.update(kFrame, {});
+            gibs.update(1, {});
             for (const auto& g : gibs.gibs())
                 ASSERT_LT(g.transform.m3.y, deck) << "deck " << deck;
         }
@@ -502,7 +504,7 @@ TEST(PedGibs, AnUpsetCarNeverPushesPiecesIntoTheRoad) {
             car.from.m3.z += 5.0f * kFrame;
             car.box = Aabb{{-1.0f, -0.75f, -2.5f}, {1.0f, 0.75f, 2.5f}};
             car.velocity = {0, 0, -5};
-            gibs.update(kFrame, {&car, 1});
+            gibs.update(1, {&car, 1});
         }
         run(gibs, 3.0f);
         for (const auto& g : gibs.gibs())
@@ -524,7 +526,7 @@ TEST(PedGibs, PiecesDoNotLingerInTheCar) {
         std::vector<int> run(gibs.gibs().size());
         for (int i = 0; i < 60; ++i, z -= speed * kFrame) {
             GibCar car = carAt({0, 0, z + speed * kFrame}, {0, 0, z}, v);
-            gibs.update(kFrame, {&car, 1});
+            gibs.update(1, {&car, 1});
             ASSERT_EQ(gibs.gibs().size(), run.size());
             for (std::size_t k = 0; k < run.size(); ++k) {
                 const Vec3 at = car.frame.untransform(gibs.gibs()[k].transform.m3);
@@ -537,6 +539,41 @@ TEST(PedGibs, PiecesDoNotLingerInTheCar) {
         // The two updates of grace and one more.
         EXPECT_LE(longest, 4) << speed << " m/s";
     }
+}
+
+// The pieces are drawn at the physics' alpha, as the car is: whatever the
+// phase, none is drawn inside the car it was just kicked out of.
+TEST(PedGibs, DrawnInStepWithTheCar) {
+    for (const float alpha : {0.15f, 0.5f, 0.85f})
+        for (const Vec3 v : {Vec3{0, 0, -30}, Vec3{30, 0, 0}}) {
+            PedGibs gibs;
+            gibs.setProbe(flatGround);
+            // The pedestrian a little inside the car's front or side.
+            Vec3 at = v.z != 0.0f ? Vec3{0, 0, 2.2f} : Vec3{-0.8f, 0, 0};
+            gibs.explode(figure(), 0, standing({0, 0, 0}), v);
+            std::vector<int> run(gibs.gibs().size());
+            int longest = 0;
+            for (int i = 0; i < 40; ++i) {
+                const Vec3 next = at + v * kFrame;
+                GibCar car = carAt(at, next, v);
+                at = next;
+                gibs.setAlpha(alpha);
+                gibs.update(1, {&car, 1});
+                // The car as drawn: between its last two samples.
+                const Mat34 shown = blendTransform(car.from, car.frame, alpha);
+                ASSERT_EQ(gibs.gibs().size(), run.size());
+                for (std::size_t k = 0; k < run.size(); ++k) {
+                    const Vec3 p = shown.untransform(gibs.drawn(gibs.gibs()[k]).m3);
+                    const bool inside = p.x > car.box.min.x && p.x < car.box.max.x && p.y > car.box.min.y &&
+                                        p.y < car.box.max.y && p.z > car.box.min.z && p.z < car.box.max.z;
+                    run[k] = inside ? run[k] + 1 : 0;
+                    longest = std::max(longest, run[k]);
+                }
+            }
+            // The two updates of grace, the one that kicks it out, and the
+            // drawing's blend back towards where it was.
+            EXPECT_LE(longest, 4) << "alpha " << alpha << " v " << v.x << "," << v.z;
+        }
 }
 
 // A car sliding sideways at a low frame rate: pieces trailing it are tested
@@ -554,7 +591,7 @@ TEST(PedGibs, PiecesDoNotLingerInASlidingCarAtLowFrameRates) {
         int longest = 0;
         for (int i = 0; i < static_cast<int>(fps); ++i, x += speed * dt) {
             GibCar car = carAt({x - speed * dt, 0, 0}, {x, 0, 0}, v);
-            gibs.update(dt, {&car, 1});
+            gibs.update(static_cast<int>(60.0f / fps + 0.5f), {&car, 1});
             ASSERT_EQ(gibs.gibs().size(), run.size());
             for (std::size_t k = 0; k < run.size(); ++k) {
                 const Vec3 at = car.frame.untransform(gibs.gibs()[k].transform.m3);

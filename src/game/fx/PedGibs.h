@@ -163,18 +163,26 @@ public:
     // the pedestrian is diving through stays there.
     void explode(const asset::PedType& type, int variant, std::span<const Mat34> bones, const Vec3& velocity,
                  std::optional<Vec3> hitter = std::nullopt);
-    // Runs the 60 Hz updates due; `cars` kick the pieces they drive into,
-    // each update with the car where it stands at that update's end (between
-    // GibCar::from and frame).
-    void update(float dt, std::span<const GibCar> cars);
+    // Runs `samples` updates of kStep: the physics samples of the frame
+    // (phys::World::advanceFixed's count), so that the pieces move in step
+    // with the cars. `cars` kick the pieces they drive into, update i of n
+    // with each car i / n of the way from GibCar::from (before the frame's
+    // samples) to frame (after them).
+    void update(int samples, std::span<const GibCar> cars);
+    // The share of a sample the physics has not run yet (World::
+    // interpolationAlpha): the pieces and the spray are drawn that far
+    // between their last two updates, as the cars are (game::StepHistory).
+    void setAlpha(float alpha) { m_alpha = clampf(alpha, 0.0f, 1.0f); }
 
     const std::vector<Gib>& gibs() const { return m_gibs; }
     const std::vector<Drop>& drops() const { return m_drops; }
     const std::vector<Mist>& mist() const { return m_mist; }
     const std::vector<Splat>& splats() const { return m_splats; }
     const std::vector<Pool>& pools() const { return m_pools; }
-    // How far back (s) from the last update to draw (FixedTicker::behind).
-    float behind() const { return m_ticker.behind(); }
+    // The physics' sample, which the updates follow.
+    static constexpr float kStep = 1.0f / 60.0f;
+    // How far back (s) from the last update to draw.
+    float behind() const { return (1.0f - m_alpha) * kStep; }
     // Where to draw a piece: between its last two updates.
     Mat34 drawn(const Gib& gib) const;
 
@@ -211,7 +219,7 @@ private:
     std::vector<Pool> m_pools;
     std::vector<std::shared_ptr<const GibMesh>> m_meat;
     std::shared_ptr<const GibMesh> m_bone, m_eye;
-    FixedTicker m_ticker;
+    float m_alpha = 1.0f;
     std::vector<GibCar> m_stepCars; // update(): the cars at one update's end
     Rand m_rand;
 };

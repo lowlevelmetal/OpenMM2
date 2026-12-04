@@ -255,5 +255,8 @@ tests in `tests/game/test_ped_gibs.cpp`.
   bias, pieces after the pedestrians, the spray with the particles.
 * **Sound**: three splats made in code (a thump, closing noise, blips),
   positioned with the mixer's 3D path on the effects bus.
-* 60 Hz updates (`FixedTicker`), drawn between the last two; its own random
-  stream, reseeded by a restart, which clears everything.
+* One update per physics sample (60 Hz), drawn between the last two at the
+  physics' alpha, so that the pieces and the cars move and are drawn in step
+  (the car kicks a piece after it moves, with the car where that sample left
+  it); its own random stream, reseeded by a restart, which clears
+  everything.

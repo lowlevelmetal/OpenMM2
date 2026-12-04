@@ -424,7 +424,7 @@ public:
             updateFlyCamera(ctx, static_cast<float>(dt));
         else
             updateCarCamera(ctx, static_cast<float>(dt));
-        updateGibs(ctx, static_cast<float>(dt)); // OpenMM2: the PED GIBS option
+        updateGibs(ctx); // OpenMM2: the PED GIBS option
         updateAudio(ctx, static_cast<float>(dt));
         updateEffects(static_cast<float>(dt));
         sendNetDamage(ctx); // OpenMM2: what this machine's cars painted and broke
@@ -3945,8 +3945,9 @@ private:
     // hit): those the player's car, or its trailer, runs into burst. Every
     // machine of a network game has its own pedestrians, so each plays its
     // own; the cars and the rules never see any of it.
-    void updateGibs(Context& ctx, float dt) {
-        if (!ctx.settings.pedestrianGibs || !m_pedsPossible || !m_ai || !m_aiRenderer || !m_player || !m_world) {
+    void updateGibs(Context& ctx) {
+        if (!ctx.settings.pedestrianGibs || !m_pedsPossible || !m_ai || !m_aiRenderer || !m_player ||
+            !m_world) {
             clearGibs();
             return;
         }
@@ -3981,8 +3982,8 @@ private:
         std::vector<int> hit;
         for (const ai::Pedestrian& ped : m_ai->peds())
             for (const auto& car : cars) {
-                const float reach = car.box.extent().mag() + car.box.center().mag() +
-                                    car.frame.m3.dist(car.from.m3) + 3.0f;
+                const float reach =
+                    car.box.extent().mag() + car.box.center().mag() + car.frame.m3.dist(car.from.m3) + 3.0f;
                 if (ped.transform.m3.dist2(car.frame.m3) > sq(reach))
                     continue;
                 const asset::PedType* type = m_aiRenderer->posePed(ped, m_gibBones);
@@ -3992,7 +3993,8 @@ private:
                     bone = bone * ped.transform;
                 if (!game::fx::hitsPedestrian(car, m_gibBones))
                     continue;
-                m_gibs->explode(*type, ped.variant, m_gibBones, car.velocity, car.frame.transform(car.box.center()));
+                const Vec3 hitter = car.frame.transform(car.box.center());
+                m_gibs->explode(*type, ped.variant, m_gibBones, car.velocity, hitter);
                 if (m_splats)
                     m_splats->play(ped.transform.m3 + Vec3{0, 1, 0}, car.velocity.mag() / 25.0f);
                 hit.push_back(ped.id);
@@ -4002,7 +4004,10 @@ private:
             m_pedAudio.silence(id);
             m_ai->pedestrians().remove(id);
         }
-        m_gibs->update(dt, cars);
+        // On the physics' samples and drawn at its alpha, so that the
+        // pieces and the cars move and are drawn in step.
+        m_gibs->setAlpha(m_world->interpolationAlpha());
+        m_gibs->update(m_frameSteps, cars);
     }
 
     void clearGibs() {

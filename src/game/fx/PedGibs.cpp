@@ -4,6 +4,7 @@
 
 #include "core/Libm.h"
 #include "game/Interpolation.h"
+#include "phys/Constants.h"
 #include "render/Types.h"
 
 #include <algorithm>
@@ -13,6 +14,8 @@
 
 namespace mm2::game::fx {
 namespace {
+
+static_assert(PedGibs::kStep == phys::kFixedSampleStep, "the pieces update on the physics' samples");
 
 constexpr float kGravity = 9.8f;
 // How far a bone may be from the car's box: a limb's thickness.
@@ -27,7 +30,7 @@ constexpr float kMaxSweep = 15.0f;
 constexpr float kMaxCarry = 26.0f;
 // A piece just born is left alone by the car round it for two updates (s), so
 // that the burst spreads before the car pushes what is in front of it on.
-constexpr float kKickGrace = 2.0f / 60.0f;
+constexpr float kKickGrace = 2.0f * PedGibs::kStep;
 // Pieces shrink away over their last second, stains fade over their last six.
 constexpr float kShrinkTime = 1.0f;
 constexpr float kFadeTime = 6.0f;
@@ -389,7 +392,7 @@ void PedGibs::reset() {
     m_mist.clear();
     m_splats.clear();
     m_pools.clear();
-    m_ticker.reset();
+    m_alpha = 1.0f;
     m_rand.seed(kSeed);
 }
 
@@ -756,24 +759,22 @@ void PedGibs::step(float dt, std::span<const GibCar> cars) {
     std::erase_if(m_pools, [](const Pool& p) { return p.age >= p.life; });
 }
 
-void PedGibs::update(float dt, std::span<const GibCar> cars) {
-    if (empty()) {
-        m_ticker.reset();
+void PedGibs::update(int samples, std::span<const GibCar> cars) {
+    if (empty() || samples <= 0)
         return;
-    }
-    const int n = m_ticker.advance(dt);
-    for (int i = 1; i <= n; ++i) {
+    for (int i = 1; i <= samples; ++i) {
         m_stepCars.assign(cars.begin(), cars.end());
         for (GibCar& car : m_stepCars)
-            car.frame = blendTransform(car.from, car.frame, static_cast<float>(i) / static_cast<float>(n));
-        step(FixedTicker::kStep, m_stepCars);
+            car.frame =
+                blendTransform(car.from, car.frame, static_cast<float>(i) / static_cast<float>(samples));
+        step(kStep, m_stepCars);
     }
 }
 
 Mat34 PedGibs::drawn(const Gib& gib) const {
     if (gib.resting && gib.previous.m3 == gib.transform.m3)
         return gib.transform;
-    return blendTransform(gib.previous, gib.transform, 1.0f - m_ticker.behind() / FixedTicker::kStep);
+    return blendTransform(gib.previous, gib.transform, m_alpha);
 }
 
 } // namespace mm2::game::fx

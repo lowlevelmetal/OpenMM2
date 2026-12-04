@@ -136,7 +136,8 @@ runs and draws as it did. These rows are not counted in the summary above.
 | `game/fx/PedGibs`, `game/fx/GibRenderer`, `audio/game/SplatAudio` | | openmm2 | New files, class O. They read the world's static probe geometry, the player's car and the pedestrians' poses and change none of them; their random stream is their own. |
 | `RaceScreen::updateGibs`, `clearGibs` | | openmm2 | After the physics and the cameras, before the sounds. The only change to the game is `Pedestrians::remove`. |
 | `Pedestrians::remove` | `aiMap::ClearPeds` (how a pedestrian goes back to the pool) | openmm2 | For one pedestrian. The shared stream is not drawn from, but a pedestrian in the pool draws nothing in its updates, so the stream runs on differently: on the machine that runs the traffic (single player, or a shared-traffic host) only, where that is also who decides the traffic. |
-| `PedestrianAudio::silence` | | openmm2 | Its container's slot, and the voice on it. |
+| `PedestrianAudio::silence` | | openmm2 | Drops the lines it queued, stops the lines it started on any voice of its file (also one still playing after its slot went to a nearer or louder sound) and gives up its slot; another pedestrian's line on its voice plays on. |
+| `CreatureVoice::stopLinesOf`, the speaker `playAvoid` and `playImpact` note for each line | `AudCreatureAvoid::Play`, `AudCreatureImpact::Play` (when a line starts) | openmm2 | For `silence`: the lines a container started stop, whoever has the voice now. Noting the speaker changes nothing else; with the option off nothing reads it. |
 | `AiRenderer::posePed` | `pedAnimationInstance::Draw` | verified | `drawPed`'s posing, moved into a function of its own (same calls, same order) so that the hits see the pose that is drawn; rendering-fx.md lists the pair. |
 | `Settings::pedestrianGibs`, the PED GIBS row of `GraphicsPage` | | openmm2 | `[Game] PedestrianGibs`; DEFAULTS turns it off. |
 
