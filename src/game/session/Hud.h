@@ -221,6 +221,14 @@ using game::nextMapMode;
 // it for the wide angle (0, 0.18 h, w, 0.66 h) or gives it the whole screen.
 // Sizes truncated (__ftol) as the original.
 render::Rect sceneRect(int width, int height, const HudMapParams& params, MapMode mode, bool wideAngle);
+// OpenMM2 (MM1 cities, insetTopRight): the 3D view's place in the top right
+// corner of the full-screen map's rectangle `map` (x, y, w, h), which the 2D
+// map leaves alone; an empty rectangle in every other case.
+Vec4 mapInset(const Vec4& map, const HudMapParams& params, MapMode mode);
+// The parts of `rect` (x, y, w, h, within the map's rectangle) outside that
+// inset: the part left of it and the part below it, each with w or h 0 when
+// there is none.
+std::array<Vec4, 2> outsideMapInset(const Vec4& rect, const Vec4& inset);
 // mmHUD::Update: the message nodes sit at 0.8 / 0.875 (or 0.2 / 0.35 for the
 // upper messages) while the 3D view starts at the top of the screen, and at
 // 0.05 / 0.1 when it does not (the wide angle's letterbox, the full-screen

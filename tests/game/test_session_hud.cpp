@@ -210,6 +210,50 @@ TEST(HudLogic, MapRect) {
     EXPECT_NEAR(r.x + r.z + 10.0f + 0.01f * (wide.right - wide.left), wide.right, 1e-2f);
 }
 
+// An MM1 city's full-screen map keeps off the 3D view's inset in the top
+// right quarter (Hud::sceneRect), the bitmap split around it.
+TEST(HudLogic, Mm1FullScreenMapLeavesTheInset) {
+    HudMapParams params;
+    params.size = {0.25f, 0.25f};
+    const Vec4 map{0, 0, 640, 480};
+    EXPECT_EQ(hud::mapInset(map, params, MapMode::FullScreen).z, 0.0f); // MM2's maps have none
+    params.insetTopRight = true;
+    EXPECT_EQ(hud::mapInset(map, params, MapMode::Small).z, 0.0f);
+    const Vec4 inset = hud::mapInset(map, params, MapMode::FullScreen);
+    EXPECT_FLOAT_EQ(inset.x, 480.0f);
+    EXPECT_FLOAT_EQ(inset.y, 0.0f);
+    EXPECT_FLOAT_EQ(inset.z, 160.0f);
+    EXPECT_FLOAT_EQ(inset.w, 120.0f);
+    // The whole map: the part left of the inset, full height, and the part
+    // under it.
+    auto parts = hud::outsideMapInset(map, inset);
+    EXPECT_FLOAT_EQ(parts[0].z, 480.0f);
+    EXPECT_FLOAT_EQ(parts[0].w, 480.0f);
+    EXPECT_FLOAT_EQ(parts[1].x, 480.0f);
+    EXPECT_FLOAT_EQ(parts[1].y, 120.0f);
+    EXPECT_FLOAT_EQ(parts[1].z, 160.0f);
+    EXPECT_FLOAT_EQ(parts[1].w, 360.0f);
+    // A bitmap narrower than the map: the strip right of it is cut the same way.
+    parts = hud::outsideMapInset({400, 0, 240, 480}, inset);
+    EXPECT_FLOAT_EQ(parts[0].x, 400.0f);
+    EXPECT_FLOAT_EQ(parts[0].z, 80.0f);
+    EXPECT_FLOAT_EQ(parts[1].z, 160.0f);
+    EXPECT_FLOAT_EQ(parts[1].y, 120.0f);
+    // Wholly left of the inset, or wholly under it: unchanged, nothing else.
+    parts = hud::outsideMapInset({0, 0, 300, 100}, inset);
+    EXPECT_FLOAT_EQ(parts[0].z, 300.0f);
+    EXPECT_EQ(parts[1].z * parts[1].w, 0.0f);
+    parts = hud::outsideMapInset({500, 200, 100, 100}, inset);
+    EXPECT_EQ(parts[0].z, 0.0f);
+    EXPECT_FLOAT_EQ(parts[1].x, 500.0f);
+    EXPECT_FLOAT_EQ(parts[1].y, 200.0f);
+    EXPECT_FLOAT_EQ(parts[1].w, 100.0f);
+    // No inset: the rectangle as it is.
+    parts = hud::outsideMapInset({10, 20, 30, 40}, Vec4{});
+    EXPECT_FLOAT_EQ(parts[0].w, 40.0f);
+    EXPECT_EQ(parts[1].z * parts[1].w, 0.0f);
+}
+
 TEST(HudLogic, ModeRules) {
     LessonEvent lesson;
     // Arrow: none in cruise and circuits, nor in the follow, destroy and map lessons.

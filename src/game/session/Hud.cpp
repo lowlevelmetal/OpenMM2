@@ -308,6 +308,22 @@ render::Rect sceneRect(int width, int height, const HudMapParams& map, MapMode m
     return rect(0, 0, width, height);
 }
 
+Vec4 mapInset(const Vec4& map, const HudMapParams& params, MapMode mode) {
+    if (!params.insetTopRight || mode != MapMode::FullScreen)
+        return {};
+    return {map.x + map.z * (1.0f - params.size.x), map.y, map.z * params.size.x, map.w * params.size.y};
+}
+
+std::array<Vec4, 2> outsideMapInset(const Vec4& rect, const Vec4& inset) {
+    if (inset.z <= 0.0f || inset.w <= 0.0f)
+        return {rect, Vec4{}};
+    const float right = rect.x + rect.z, bottom = rect.y + rect.w;
+    const float leftW = std::min(right, inset.x) - rect.x;
+    const float belowX = std::max(rect.x, inset.x), belowY = std::max(rect.y, inset.y + inset.w);
+    return {Vec4{rect.x, rect.y, std::max(leftW, 0.0f), rect.w},
+            Vec4{belowX, belowY, std::max(right - belowX, 0.0f), std::max(bottom - belowY, 0.0f)}};
+}
+
 float messageTop(bool top, bool second, bool viewAtTop) {
     if (!viewAtTop)
         return second ? 0.1f : 0.05f;
@@ -1145,18 +1161,39 @@ void Hud::drawMm1Map(render::Overlay2D& ov, ui::TextureCache& art, const Session
     const float v0 = ui::UiTexture::uvTop + (ui::UiTexture::uvBottom - ui::UiTexture::uvTop) * (sy / bh);
     const float v1 = ui::UiTexture::uvTop + (ui::UiTexture::uvBottom - ui::UiTexture::uvTop) * ((sy + vh) / bh);
     // OpenMM2: where the rectangle is wider or taller than the bitmap (the
-    // full-screen map on a wide screen), the bitmap's grey fills the rest,
-    // but not the 3D view's inset in the top right corner (drawn before).
+    // full-screen map on a wide screen), the bitmap's grey fills the rest.
+    // Neither the bitmap nor the grey covers the 3D view's inset in the top
+    // right corner: the overlay is drawn after the scene (MM2 draws its own
+    // full-screen map before it).
     const float ox = r.x, oy = r.y;
-    const float insetBottom = m_map.insetTopRight && m_options.mapMode == MapMode::FullScreen
-                                  ? r.y + r.w * m_map.size.y
-                                  : r.y;
+    const Vec4 inset = hud::mapInset(r, m_map, m_options.mapMode);
     const float dw = vw * ux, dh = vh * uy; // the drawn bitmap's size
+    if (!(dw > 0.0f) || !(dh > 0.0f))
+        return;
+    auto fillGrey = [&](const Vec4& area) {
+        for (const Vec4& part : hud::outsideMapInset(area, inset))
+            if (part.z > 0.0f && part.w > 0.0f)
+                ov.rect(part.x, part.y, part.z, part.w, render::packColor(192, 192, 192));
+    };
     if (dw < r.z)
-        ov.rect(r.x + dw, insetBottom, r.z - dw, r.y + r.w - insetBottom, render::packColor(192, 192, 192));
+        fillGrey({r.x + dw, r.y, r.z - dw, r.w});
     if (dh < r.w)
-        ov.rect(r.x, r.y + dh, dw, r.w - dh, render::packColor(192, 192, 192));
-    ov.image(map.handle, ox, oy, dw, dh, {sx / bw, v0}, {(sx + vw) / bw, v1});
+        fillGrey({r.x, r.y + dh, dw, r.w - dh});
+    const float u0 = sx / bw, u1 = (sx + vw) / bw;
+    for (const Vec4& part : hud::outsideMapInset({ox, oy, dw, dh}, inset)) {
+        if (part.z <= 0.0f || part.w <= 0.0f)
+            continue;
+        // The part's share of the bitmap's window.
+        const float a = (part.x - ox) / dw, b = (part.x + part.z - ox) / dw;
+        const float c = (part.y - oy) / dh, d = (part.y + part.w - oy) / dh;
+        ov.image(map.handle, part.x, part.y, part.z, part.w, {u0 + (u1 - u0) * a, v0 + (v1 - v0) * c},
+                 {u0 + (u1 - u0) * b, v0 + (v1 - v0) * d});
+    }
+    // What would land on the inset is hidden by the 3D view.
+    auto onInset = [&](float x, float y, float w, float h) {
+        return inset.z > 0.0f && x + w > inset.x && x < inset.x + inset.z && y + h > inset.y &&
+               y < inset.y + inset.w;
+    };
 
     // mmHudMap::DrawOrientedBitmap: one of a bitmap's eight frames (stacked
     // down it) by heading: atan2(-z.x, z.z) in degrees over (0, 360], frame 0
@@ -1173,7 +1210,8 @@ void Hud::drawMm1Map(render::Overlay2D& ov, ui::TextureCache& art, const Session
         const float fw = static_cast<float>(icon.width), fh = static_cast<float>(icon.height) / 8.0f;
         const Vec2 b = toBitmap(m.m3);
         const float x = (b.x - sx) * ux - px(fw * 0.5f), y = (b.y - sy) * uy - px(fh * 0.5f);
-        if (x < 0.0f || y < 0.0f || x + px(fw) > dw || y + px(fh) > dh)
+        if (x < 0.0f || y < 0.0f || x + px(fw) > dw || y + px(fh) > dh ||
+            onInset(ox + x, oy + y, px(fw), px(fh)))
             return;
         const float th = static_cast<float>(icon.height);
         const float t0 = ui::UiTexture::uvTop + (ui::UiTexture::uvBottom - ui::UiTexture::uvTop) * (frame * fh / th);
@@ -1190,7 +1228,8 @@ void Hud::drawMm1Map(render::Overlay2D& ov, ui::TextureCache& art, const Session
             const Vec2 b = toBitmap(p);
             const float kDot = px(9.0f);
             const float x = (b.x - sx) * ux - kDot * 0.5f, y = (b.y - sy) * uy - kDot * 0.5f;
-            if (x < 0.0f || y < 0.0f || x + kDot > dw || y + kDot > dh)
+            if (x < 0.0f || y < 0.0f || x + kDot > dw || y + kDot > dh ||
+                onInset(ox + x - px(1.0f), oy + y - px(1.0f), kDot + px(2.0f), kDot + px(2.0f)))
                 return;
             ov.rect(ox + x - px(1.0f), oy + y - px(1.0f), kDot + px(2.0f), kDot + px(2.0f), render::packColor(0, 0, 0));
             ov.rect(ox + x, oy + y, kDot, kDot, color);
