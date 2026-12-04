@@ -5,12 +5,20 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <format>
 
 namespace mm2::city {
 namespace {
 
-constexpr float kMaxGrid = 4096.0f;
+// Chicago's footprints (2,984) span 3.3 x 3.8 km: a grid of 105 x 120 buckets
+// of 32 m, holding 32,784 entries (a footprint in each bucket its box
+// touches). A grid of more than 512 buckets a side (16 km) or more than 2^20
+// entries is refused before anything is allocated: corrupt or crafted data
+// would otherwise size it (a 224-byte file with one triangle 130 km across
+// asked for 16.5 M buckets, 0.9 GB, and a thousand such triangles for 66 GB).
+constexpr float kMaxGrid = 512.0f;
+constexpr std::uint64_t kMaxEntries = std::uint64_t{1} << 20;
 
 // Whether (x, z) lies inside the convex polygon in the ground plane (either winding).
 bool insideXZ(const std::array<Vec3, 4>& v, int n, float x, float z) {
@@ -68,8 +76,8 @@ std::optional<Mm1CellLocator> Mm1CellLocator::load(const vfs::Vfs& vfs, std::str
     }
     if (!box.valid())
         return loc;
-    // parseMm1Bound keeps the vertices within 100 km; a grid that still comes
-    // out over 4096 cells a side (131 km) is refused rather than allocated.
+    // (parseMm1Bound keeps the vertices finite and within 100 km, so these
+    // stay far inside an int's range before the size check.)
     const float w = (box.max.x - box.min.x) / loc.m_gridCell, h = (box.max.z - box.min.z) / loc.m_gridCell;
     if (!(w >= 0.0f && w < kMaxGrid && h >= 0.0f && h < kMaxGrid)) {
         if (error)
@@ -80,17 +88,37 @@ std::optional<Mm1CellLocator> Mm1CellLocator::load(const vfs::Vfs& vfs, std::str
     loc.m_gridMin = box.min;
     loc.m_gridW = static_cast<int>(w) + 1;
     loc.m_gridH = static_cast<int>(h) + 1;
-    loc.m_grid.resize(static_cast<std::size_t>(loc.m_gridW) * static_cast<std::size_t>(loc.m_gridH));
-    for (std::size_t i = 0; i < loc.m_footprints.size(); ++i) {
+    // Each footprint's buckets (its box's, within the grid), counted before
+    // any is allocated.
+    struct Range {
+        int x0, x1, z0, z1;
+    };
+    std::vector<Range> ranges;
+    ranges.reserve(loc.m_footprints.size());
+    std::uint64_t entries = 0;
+    for (const Footprint& f : loc.m_footprints) {
         Aabb fb;
-        for (int k = 0; k < loc.m_footprints[i].count; ++k)
-            fb.expand(loc.m_footprints[i].v[static_cast<std::size_t>(k)]);
-        const int x0 = static_cast<int>((fb.min.x - loc.m_gridMin.x) / loc.m_gridCell);
-        const int x1 = static_cast<int>((fb.max.x - loc.m_gridMin.x) / loc.m_gridCell);
-        const int z0 = static_cast<int>((fb.min.z - loc.m_gridMin.z) / loc.m_gridCell);
-        const int z1 = static_cast<int>((fb.max.z - loc.m_gridMin.z) / loc.m_gridCell);
-        for (int z = std::max(z0, 0); z <= std::min(z1, loc.m_gridH - 1); ++z)
-            for (int x = std::max(x0, 0); x <= std::min(x1, loc.m_gridW - 1); ++x)
+        for (int k = 0; k < f.count; ++k)
+            fb.expand(f.v[static_cast<std::size_t>(k)]);
+        const auto at = [&](float v, float min, int n) {
+            return std::clamp(static_cast<int>((v - min) / loc.m_gridCell), 0, n - 1);
+        };
+        const Range r{at(fb.min.x, loc.m_gridMin.x, loc.m_gridW), at(fb.max.x, loc.m_gridMin.x, loc.m_gridW),
+                      at(fb.min.z, loc.m_gridMin.z, loc.m_gridH), at(fb.max.z, loc.m_gridMin.z, loc.m_gridH)};
+        entries += static_cast<std::uint64_t>(r.x1 - r.x0 + 1) * static_cast<std::uint64_t>(r.z1 - r.z0 + 1);
+        ranges.push_back(r);
+    }
+    if (entries > kMaxEntries) {
+        if (error)
+            *error = std::format("{}: {} footprints cover {} grid buckets in all, more than {}", path,
+                                 loc.m_footprints.size(), entries, kMaxEntries);
+        return std::nullopt;
+    }
+    loc.m_grid.resize(static_cast<std::size_t>(loc.m_gridW) * static_cast<std::size_t>(loc.m_gridH));
+    for (std::size_t i = 0; i < ranges.size(); ++i) {
+        const Range& r = ranges[i];
+        for (int z = r.z0; z <= r.z1; ++z)
+            for (int x = r.x0; x <= r.x1; ++x)
                 loc.m_grid[static_cast<std::size_t>(z) * static_cast<std::size_t>(loc.m_gridW) +
                            static_cast<std::size_t>(x)]
                     .push_back(static_cast<int>(i));
