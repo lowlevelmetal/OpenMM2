@@ -744,7 +744,8 @@ public:
         frame.haze = hazeFromTweaks(tweaks); // OpenMM2 distance haze
         // OpenMM2 night lighting while the cars' lights are on: the car lights
         // gathered while the last frame drew (within a frame of where they
-        // are) and the street lamps around the camera at night.
+        // are), by the main view and the mirror, and the street lamps around
+        // the camera at night.
         const bool sceneLights = tweakOn(tweaks, "NightLights") && carLights();
         if (sceneLights) {
             // In the evening's daylight the beams count for less (by the
@@ -892,8 +893,6 @@ public:
             drawLevel(ctx, m_camera, frustum, playerBody, m_frameDt);
         }
         game::setSceneLightTarget(nullptr);
-        if (sceneLights)
-            m_carLights.swap(m_nextCarLights);
         game::VehicleRenderer::setLensFlareTarget(nullptr, 1.0f, nullptr);
         if (m_drawTrace && m_player)
             m_drawTrace->frame(m_frameDt, m_frameSteps, m_drawnPhys.alpha(), m_camera.transform,
@@ -920,7 +919,10 @@ public:
         // mmGameManager::Update declares the mirror after the dashboard and
         // the HUD map.
         if (!m_flyCamera)
-            drawMirror(ctx, frame);
+            drawMirror(ctx, frame, sceneLights);
+        // OpenMM2 night lighting: the car lights the main view and the mirror gathered, for the next frame.
+        if (sceneLights)
+            m_carLights.swap(m_nextCarLights);
         {
             const timing::Scope t("endScene");
             dev.endScene();
@@ -1663,7 +1665,13 @@ public:
     // to black, the level drawn from the mirror's frame on the player's car
     // with its fixed-aspect projection, the winding swapped (the frame is
     // mirrored) and the player's car hidden.
-    void drawMirror(Context& ctx, const render::FrameConstants& mainFrame) {
+    // OpenMM2 night lighting (`sceneLights`): the lights picked again for the mirror's view, from the main
+    // view's (the last frame's car lights and this frame's lamps): those picked for the main view leave out
+    // the lights behind its camera, which light what the mirror shows. The main view gathers the lights only
+    // of the cars in the rooms it lists, in front of its camera, so the mirror gathers those of the cars it
+    // draws for the next frame too (a car seen in both adds the same lights twice, from the same pose: they
+    // are kept once).
+    void drawMirror(Context& ctx, const render::FrameConstants& mainFrame, bool sceneLights) {
         if (!m_mirror.enabled() || !m_player || !m_vehicle || m_flyCamera)
             return;
         render::Device& dev = ctx.device();
@@ -1681,9 +1689,7 @@ public:
         frame.proj = Mat44::perspective(params.fov * 0.017453292f, params.aspect, camera.nearPlane,
                                         camera.farPlane, true);
         frame.cameraPosition = camera.position();
-        // OpenMM2 night lighting: the lights picked again for the mirror's view (the main view's leave out
-        // those behind its camera, which light what the mirror shows).
-        if (tweakOn(drawnTweaks(ctx.settings.ini, ctx.originalLook), "NightLights") && carLights()) {
+        if (sceneLights) {
             std::vector<render::SceneLight> lights = m_rayScene ? m_rayCarLights : m_carLights;
             for (const Vec3& b : m_lampBulbs)
                 lights.push_back(game::lampLight(b, m_camera.position(), kLampReach));
@@ -1700,8 +1706,22 @@ public:
         dev.clear(clear);
         dev.setFrameConstants(frame);
         dev.setFrontFaceFlipped(true);
+        std::vector<render::SceneLight> gathered;
+        if (sceneLights)
+            game::setSceneLightTarget(&gathered);
         drawLevel(ctx, camera, game::Frustum(frame.view * frame.proj), false, 0.0f);
+        game::setSceneLightTarget(nullptr);
         dev.setFrontFaceFlipped(false);
+        const auto sameLight = [](const render::SceneLight& a, const render::SceneLight& b) {
+            return a.position == b.position && a.range == b.range && a.direction == b.direction &&
+                   a.cosOuter == b.cosOuter && a.color == b.color && a.cosInner == b.cosInner;
+        };
+        const std::size_t mainCount = m_nextCarLights.size();
+        for (const render::SceneLight& light : gathered)
+            if (std::none_of(m_nextCarLights.begin(),
+                             m_nextCarLights.begin() + static_cast<std::ptrdiff_t>(mainCount),
+                             [&](const render::SceneLight& seen) { return sameLight(seen, light); }))
+                m_nextCarLights.push_back(light);
         dev.setScissor(nullptr);
         dev.setViewport({0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height)});
         dev.setFrameConstants(mainFrame);
