@@ -1249,7 +1249,7 @@ public:
             static constexpr std::string_view kStage[] = {"sh0", "sh1", "sh2", "sh3"};
             const timing::Scope t(kStage[i]);
             if (i == 0) {
-                drawLevel(ctx, m_camera, frustum, playerBody, 0.0f);
+                drawLevel(ctx, m_camera, frustum, playerBody, 0.0f, true, false);
                 continue;
             }
             // The far two are kept for many frames: without an MM1 city's moving parts, which would cast
@@ -1376,7 +1376,7 @@ public:
             // built once, so it costs little.
             const game::ObjectDetail objects = m_detail.objects;
             m_detail.objects.med = m_detail.objects.low = m_detail.objects.vlow = 1e9f;
-            drawLevel(ctx, m_camera, near, playerBody, 0.0f, false);
+            drawLevel(ctx, m_camera, near, playerBody, 0.0f, false, false);
             // An MM1 city's moving parts as far out as the static layer reaches.
             m_cityRenderer->drawMovingParts(m_camera, around(800.0f), m_env, m_detail);
             m_detail.objects = objects;
@@ -1496,9 +1496,11 @@ public:
     }
 
     // `city`: the static city too (the ray scene's dynamic layer leaves it
-    // out, having listed its rooms).
+    // out, having listed its rooms). `translucent`: the gibs' stains and
+    // spray and the rain or snow too, which neither the shadow map nor the
+    // ray scene takes (Device::shadowCasterCall drops them).
     void drawLevel(Context& ctx, const game::Camera& camera, const game::Frustum& frustum, bool playerBody,
-                   float dt, bool city = true) {
+                   float dt, bool city = true, bool translucent = true) {
         render::Device& dev = ctx.device();
         // OpenMM2 fades (tweak Fades): the main view (the one with a frame time).
         const bool fades = dt > 0.0f && tweakOn(drawnTweaks(ctx.settings.ini, ctx.originalLook), "Fades");
@@ -1509,7 +1511,7 @@ public:
         }
         m_roadDecals.draw(dev, *m_textures);
         const bool gibs = m_gibs && m_gibRenderer && !m_gibs->empty(); // OpenMM2
-        if (gibs)
+        if (gibs && translucent)
             m_gibRenderer->drawStains(*m_gibs, camera, frustum);
         if (m_ai && m_aiRenderer) {
             m_aiRenderer->setFades(fades, dt); // OpenMM2 fades: the main view
@@ -1569,9 +1571,9 @@ public:
             if (c.fx)
                 c.fx->draw(dev, *m_textures, m_cards, m_skids, camera.transform);
         drawNetFx(dev, camera); // OpenMM2: the network cars' damage effects
-        if (gibs)
+        if (gibs && translucent)
             m_gibRenderer->drawSpray(*m_gibs, camera, frustum);
-        if (m_weather && rainVisible(camera.position()))
+        if (translucent && m_weather && rainVisible(camera.position()))
             m_weather->draw(dev, *m_textures, m_cards, camera.transform);
     }
 

@@ -263,7 +263,10 @@ tests in `tests/game/test_ped_gibs.cpp`.
   40. The pictures are made in code (`makeGibPicture`).
 * **Drawing**: lit and fogged like the pedestrians (unlike MM2's particles,
   so that it is dark at night); stains after the road decals with their depth
-  bias, pieces after the pedestrians, the spray with the particles.
+  bias, pieces after the pedestrians, the spray with the particles. The
+  pieces cast sun shadows and show in the live and ray traced reflections;
+  the stains and spray are not built for the shadow map or the ray scene,
+  which take neither.
 * **Sound**: three splats made in code (a thump, closing noise, blips),
   positioned with the mixer's 3D path on the effects bus.
 * One update per physics sample (60 Hz), drawn between the last two at the
