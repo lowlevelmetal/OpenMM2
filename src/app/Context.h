@@ -33,9 +33,9 @@ struct GameData {
     vfs::Vfs vfs;
     game::Catalog catalog;
     game::Strings strings;
-    // OpenMM2: the MM1 source mountConfiguredMm1Source tried (empty: none),
-    // whether OPENMM2_MM1_SOURCE named it, and why it could not be mounted
-    // (empty: it was), for the Options page's disc card.
+    // OpenMM2: the MM1 source mountConfiguredMm1Source tried (UTF-8; empty: none), whether
+    // OPENMM2_MM1_SOURCE named it, and why it could not be mounted (empty: it was mounted under mm1/), for
+    // the Options page's disc card and MM1's CD music.
     std::string mm1Source;
     bool mm1FromEnvironment = false;
     std::string mm1Error;
@@ -97,8 +97,9 @@ struct Context {
     // mounted (null before that). Its streams play on Bus::Music.
     audio::MusicPlayer* music();
     void shutdownMusic();
-    // OpenMM2 Enhanced: MM1's CD audio (its music) read from the MM1 disc image, created on first use (null
-    // without a raw disc image). Its stream plays on Bus::Music.
+    // OpenMM2: MM1's CD audio (its music) read from the mounted MM1 source (GameData::mm1Source),
+    // opened on first use and again when that source changes (null without a cue sheet or raw disc image with
+    // audio tracks). Its stream plays on Bus::Music.
     std::shared_ptr<audio::Mm1CdMusic> mm1CdMusic();
 
 private:
@@ -106,7 +107,7 @@ private:
     int m_musicStream = 0, m_ambienceStream = 0;
     std::shared_ptr<audio::Mm1CdMusic> m_cdMusic;
     int m_cdMusicStream = 0;
-    bool m_cdMusicTried = false;
+    std::optional<std::string> m_cdMusicSource; // the source m_cdMusic was tried from
 
 public:
 };

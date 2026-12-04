@@ -5,8 +5,26 @@
 #include "vfs/Mm1Source.h"
 
 #include <cstdlib>
+#include <cstring>
+#include <filesystem>
 
 namespace mm2::app {
+namespace {
+
+// An environment variable as UTF-8 ("" when unset). On Windows the C runtime's getenv converts it to the ANSI
+// code page, which cannot hold every path, so the wide variable is read and converted.
+std::string environmentUtf8(const char* name) {
+#ifdef _WIN32
+    const std::wstring wide(name, name + std::strlen(name));
+    const wchar_t* value = _wgetenv(wide.c_str());
+    return value ? str::fromPath(std::filesystem::path(value)) : std::string();
+#else
+    const char* value = std::getenv(name);
+    return value ? std::string(value) : std::string();
+#endif
+}
+
+} // namespace
 
 void Context::saveSettings() {
     display.save(settings.ini);
@@ -80,19 +98,24 @@ void Context::shutdownMusic() {
     m_musicStream = m_ambienceStream = m_cdMusicStream = 0;
     m_music.reset();
     m_cdMusic.reset();
+    m_cdMusicSource.reset();
 }
 
 std::shared_ptr<audio::Mm1CdMusic> Context::mm1CdMusic() {
-    if (!m_cdMusicTried && mixer) {
-        m_cdMusicTried = true;
-        const char* env = std::getenv("OPENMM2_MM1_SOURCE");
-        const std::string path = env && *env ? std::string(env) : settings.mm1Source;
+    // The music comes from the source the data was mounted from, so a source chosen later (used from the next
+    // start) does not supply it before then.
+    const std::string path = game && game->mm1Error.empty() ? game->mm1Source : std::string();
+    if (mixer && m_cdMusicSource != path) {
+        m_cdMusicSource = path;
+        mixer->removeStream(m_cdMusicStream);
+        m_cdMusicStream = 0;
+        m_cdMusic.reset();
         if (!path.empty()) {
             m_cdMusic = audio::Mm1CdMusic::open(str::toPath(path), mixer->sampleRate());
             if (m_cdMusic)
                 m_cdMusicStream = mixer->addStream(m_cdMusic, audio::Bus::Music);
             else
-                log::info("mm1 music: {} has no CD audio after its data track", path);
+                log::info("mm1 music: {} has no CD audio tracks", path);
         }
     }
     return m_cdMusic;
@@ -109,9 +132,9 @@ std::unique_ptr<GameData> loadGameData(const vfs::GameSource& source, std::strin
 }
 
 void mountConfiguredMm1Source(GameData& game, const Settings& settings) {
-    const char* env = std::getenv("OPENMM2_MM1_SOURCE");
-    game.mm1FromEnvironment = env && *env;
-    game.mm1Source = game.mm1FromEnvironment ? std::string(env) : settings.mm1Source;
+    const std::string env = environmentUtf8("OPENMM2_MM1_SOURCE");
+    game.mm1FromEnvironment = !env.empty();
+    game.mm1Source = game.mm1FromEnvironment ? env : settings.mm1Source;
     game.mm1Error.clear();
     if (game.mm1Source.empty())
         return;

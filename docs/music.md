@@ -336,11 +336,37 @@ Two more fixes live in `MusicMotif.c`:
 
 ## Midtown Madness 1's music (Chicago)
 
-MM1 played its music from the disc's CD audio tracks. A raw (2352-byte sector) disc image keeps them after the
-data track (the ISO volume's last sector); the retail US image has 15 tracks of about 1.5 to 3 minutes. OpenMM2
-Enhanced reads them straight from the image (`audio::Mm1CdMusic`, nothing is copied out of it): a background scan
-finds the tracks by their silence (the image has no table of contents; a second of near-silence separates them),
-and a Chicago race with MUSIC on plays one at random, then the next ones in turn, instead of MM2's songs. The
-race's end stops it (as MM2's finish). Which track MM1 chose when is not decoded (inferred). A disc image without
-audio tracks (a data-only ISO or a folder) keeps MM2's music in Chicago. `OPENMM2_DEBUG_*` none; the log lines
-`mm1 music: ...` show the scan and each track.
+MM1 played its music from the disc's CD audio tracks (AudManager::PlayCDTrack on CDMan, the Windows MCI CD
+player). OpenMM2 Enhanced reads them straight from the MM1 source that is mounted for Chicago (`audio::Mm1CdMusic`,
+nothing is copied out of it), in either of two forms:
+
+* A cue sheet (`.cue`): its `BINARY` (or big-endian `MOTOROLA`) files and `AUDIO` tracks in raw 2352-byte sectors,
+  each running from its `INDEX 01` to the next track's in the same file, else to the file's end. The tracks keep
+  the sheet's numbers.
+* A bare raw image (2352-byte sectors, no table of contents): the audio follows the data track (the ISO volume's
+  last sector), and a background scan finds the tracks by their silence (a second of near-silence separates them)
+  and numbers them from 2, the data track being 1 (inferred: a song with a second of silence inside it would count
+  as two). The retail US image has 15 tracks of about 1.5 to 3 minutes, 2 to 16, which fits the numbers below. The
+  scan stops when the music is let go and gives up at a short read.
+
+Which track plays is MM1's (Open1560 `code/midtown/game.asm`, `mmaudio/cd.cpp`, `mmgame/popup.cpp`):
+
+* mmGame::GetCDTrack: at night or in snow 6, 12, 13 or 16 (a quarter each);
+  otherwise by the mode: cruise 8, 9 or 15; checkpoint race 4, 5, 7, 14 or 15; cops and robbers 10; circuit 4, 5,
+  7 or 14; blitz 4, 5 or 7, its fourth fifth jumping to the circuit's draw, else 14; any other mode 3. Each draw is a
+  fresh Random seeded with time(0), its Number() times the scale stored as a float and compared with 0.005, 0.01,
+  0.015 and 0.02.
+* The race asks for it at its start and again at every restart (mmGameSingle::Reset: AudManager::StopCD, then
+  PlayCDTrack(GetCDTrack(4), 1)). CDMan plays a track to the next one's start and then plays it again (its play
+  mode 0, which MM1 never changes), so one track repeats for the whole race.
+* Every end of a single-player race stops it (the finish, the time running out, a wreck, the water: mmSingleBlitz,
+  mmSingleCircuit, mmGameSingle, HitWaterHandler call AudManager::StopCD); the network modes leave it playing.
+* The pause and chat popups stop the CD, keep its position (PopupCDTrack, Minute, Second, Frame) and play track 3;
+  closing the popup with the return music (mmPopup::DisablePU) plays on from the kept position. A CD that was not
+  playing when the popup opened stays stopped afterwards (inferred).
+* Not ported: GetCDTrack's results track (11, then nothing new until a day race outside snow), since OpenMM2 shows
+  the results in the menus rather than in the race.
+
+The menu music stops when the race starts, as with MM2's music. A source without audio tracks (a data-only ISO, a
+folder, a raw image whose scan finds none) keeps MM2's music in Chicago. The log lines `mm1 music: ...` show the
+tracks found and each track played.

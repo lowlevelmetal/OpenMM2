@@ -1964,21 +1964,24 @@ private:
         }
         // -nomusic: mmGameMusicData::Load loads neither the song nor the
         // city's ambience segment, so the race plays neither.
-        // OpenMM2 Enhanced: an MM1 city plays MM1's own music (the disc image's CD audio tracks) when the image
-        // has them and MUSIC is on; the tracks are found by a scan that takes a moment (m_cdMusicPending).
+        // OpenMM2 Enhanced: an MM1 city plays MM1's own music (the disc's CD audio tracks) when the MM1
+        // source has them and MUSIC is on (MM1's MMSTATE.HasMidtownCD); a raw image's tracks are found by a
+        // scan that takes a moment (m_cdMusicPending), and MM2's music plays after all when it finds none.
         if (m_city && m_city->mm1 && ctx.settings.music && !ctx.commandLine.noMusic) {
             m_cd = ctx.mm1CdMusic();
+            if (m_cd && m_cd->scanned() && m_cd->trackCount() == 0)
+                m_cd.reset();
             m_cdMusicPending = m_cd != nullptr;
         }
-        if (auto* music = ctx.music(); music && !ctx.commandLine.noMusic && !m_cd) {
+        if (auto* music = ctx.music(); music && !ctx.commandLine.noMusic) {
             // The song is chosen now; MusicDirector starts it 1.25 s in. Cops
             // and Robbers plays the cruise music too (mmMultiCR's music data
             // is mmSingleRoamMusicData: "singleroam").
-            const bool cruise = m_result.config.mode == game::GameMode::Cruise ||
-                                m_result.config.mode == game::GameMode::CopsAndRobbers;
-            music->startRace(-1, cruise, false);
-            music->setAmbience(m_result.config.city);
-            m_musicDirector = std::make_unique<audio::MusicDirector>(cruise);
+            m_cruiseMusic = m_result.config.mode == game::GameMode::Cruise ||
+                            m_result.config.mode == game::GameMode::CopsAndRobbers;
+            music->startRace(-1, m_cruiseMusic, false); // the menu music ends here, MM1's CD music or not
+            if (!m_cd)
+                startMusicDirector(*music);
         }
         // Development aid for reproducible screenshots: "x,y,z,yaw,pitch".
         if (const char* cam = std::getenv("OPENMM2_DEBUG_CAMERA")) {
@@ -3011,15 +3014,24 @@ private:
             m_result.config.mode != game::GameMode::Cruise && m_session->postRaceCamera())
             startFinishCamera(ctx);
         handleSessionEvents(ctx);
-        if (m_cd) {
-            if (m_cdMusicPending && m_cd->scanned()) {
-                m_cd->playRandom();
-                m_cdMusicPending = false;
+        // MM1's CD music: the race's track once the tracks are known (not under a popup, whose track 3
+        // plays).
+        if (m_cd && m_cdMusicPending && m_cd->scanned() && m_popup == Popup::None) {
+            m_cdMusicPending = false;
+            if (m_cd->trackCount() > 0) {
+                playMm1RaceTrack();
+            } else {
+                m_cd.reset(); // no audio tracks after all: MM2's music
+                if (auto* music = ctx.music())
+                    startMusicDirector(*music);
             }
-            m_cd->update();
-            // The race's end stops the music (the single-player modes' StopSegment, as MM2's).
+        }
+        if (m_cd) {
+            // MM1 stops the CD at every end of a single-player race: the finish, the time running out, a
+            // wreck, the water (mmSingleBlitz, mmSingleCircuit and mmGameSingle::UpdateGame and
+            // HitWaterHandler: AudManager::StopCD); its network modes leave it playing.
             if (m_session->phase() == game::session::Phase::PostRace && !m_musicFinished) {
-                if (m_session->musicStopped() || m_session->damagedOut())
+                if (!multiplayer(ctx))
                     m_cd->stop();
                 m_musicFinished = true;
             }
@@ -3164,6 +3176,12 @@ private:
                 // mmGame::Reset: StartMusic again.
                 if (m_musicDirector)
                     m_musicDirector->restart();
+                // MM1 (mmGameSingle::Reset, mmSingleBlitz::Reset): AudManager::StopCD, then the race's track
+                // again (GetCDTrack).
+                if (m_cd) {
+                    m_cd->stop();
+                    m_cdMusicPending = true;
+                }
                 m_musicFinished = m_musicResults = false;
                 m_drawnPhys.clear(); // OpenMM2: drawn where everything now is
                 m_drawnAi.clear();
@@ -3902,10 +3920,67 @@ private:
             popupMusic(ctx, false);
     }
 
+    // The race's MM2 music: the city's ambience segment and the director,
+    // which starts the song MusicPlayer::startRace chose.
+    void startMusicDirector(audio::MusicPlayer& music) {
+        music.setAmbience(m_result.config.city);
+        m_musicDirector = std::make_unique<audio::MusicDirector>(m_cruiseMusic);
+    }
+
+    // OpenMM2 Enhanced, MM1's CD music: mmGameSingle::Reset and the other
+    // modes' Reset or first UpdateGame state play AudManager::PlayCDTrack(
+    // GetCDTrack(4), 1) with MMSTATE's mode, time of day and weather. MM1 asks
+    // GetCDTrack(4) again once its results show (track 11); OpenMM2 shows the
+    // results in the menus, so that track does not play.
+    void playMm1RaceTrack() {
+        audio::Mm1CdTrackRequest request;
+        switch (m_result.config.mode) {
+        case game::GameMode::Cruise:
+            request.mode = audio::Mm1GameMode::Cruise;
+            break;
+        case game::GameMode::Checkpoint:
+            request.mode = audio::Mm1GameMode::Checkpoint;
+            break;
+        case game::GameMode::CopsAndRobbers:
+            request.mode = audio::Mm1GameMode::CopsAndRobbers;
+            break;
+        case game::GameMode::Circuit:
+            request.mode = audio::Mm1GameMode::Circuit;
+            break;
+        case game::GameMode::Blitz:
+            request.mode = audio::Mm1GameMode::Blitz;
+            break;
+        default:
+            request.mode = audio::Mm1GameMode::Other;
+            break;
+        }
+        request.night = m_result.config.timeOfDay == game::TimeOfDay::Night;
+        request.snow = m_result.config.weather == game::Weather::Snow;
+        // GetCDTrack's static flag (word_6A6FC4), which only the results track uses.
+        bool resultsPlayed = false;
+        m_cd->play(audio::mm1CdTrack(request, resultsPlayed, audio::randomizeSeed()));
+    }
+
     // mmPopup::PlayPauseMusic / PlayReturnMusic: the song's pause segment on
     // the next beat, and back to the segment before it. With CITY SOUNDS the
     // ambience segment stops (StopSegment(0)) and starts again (PlaySegment).
+    // OpenMM2 Enhanced, MM1's CD music (mmPopup::ProcessEscape, ProcessChat,
+    // ProcessKeymap): the CD stops, its position is kept (PopupCDTrack ...)
+    // and track 3 plays; mmPopup::DisablePU plays on from the kept position.
+    // A CD that was not playing (the race's end stopped it, or its track is
+    // still being chosen) stays stopped afterwards (inferred).
     void popupMusic(Context& ctx, bool pause) {
+        if (m_cd) {
+            if (pause) {
+                const bool wasPlaying = m_cd->playing();
+                m_cd->stop();
+                m_cdPopupPosition = wasPlaying ? m_cd->position() : audio::Mm1CdMusic::Position{};
+                m_cd->play(audio::kMm1PopupCdTrack);
+            } else if (m_cdPopupPosition.track == 0 ||
+                       !m_cd->play(m_cdPopupPosition.track, m_cdPopupPosition.frame)) {
+                m_cd->stop();
+            }
+        }
         auto* music = ctx.music();
         if (!music)
             return;
@@ -9662,6 +9737,8 @@ private:
     std::unique_ptr<audio::MusicDirector> m_musicDirector;
     std::shared_ptr<audio::Mm1CdMusic> m_cd; // an MM1 city's music (OpenMM2 Enhanced)
     bool m_cdMusicPending = false;
+    audio::Mm1CdMusic::Position m_cdPopupPosition; // mmPopup's PopupCDTrack, Minute, Second, Frame
+    bool m_cruiseMusic = false;                    // the race plays MM2's cruise songs
     bool m_musicFinished = false, m_musicResults = false;
     Vec3 m_position;
     float m_yaw = 0.0f, m_pitch = 0.0f;
