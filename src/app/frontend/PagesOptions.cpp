@@ -8,13 +8,13 @@
 // before a driver is chosen.
 #include "app/Controls.h"
 #include "app/GameInput.h"
-#include "app/Tweaks.h"
 #include "app/frontend/Frontend.h"
 #include "city/Mm1City.h"
 #include "core/Log.h"
 #include "core/StringUtil.h"
 #include "platform/Dialogs.h"
 #include "platform/Window.h"
+#include "render/Projection.h"
 #include "vfs/Mm1Source.h"
 
 #include <algorithm>
@@ -116,43 +116,62 @@ private:
     }
 };
 
-// --- Tweaks (OpenMM2) -----------------------------------------------------------------
+// --- Discs (OpenMM2) ------------------------------------------------------------------
 
-// The TWEAKS page's look: flat dark panels, one accent colour, no pictures.
-namespace tweaks_ui {
+// The disc panel's look: the Graphics page panel's translucent blue, one
+// accent colour, no pictures.
+namespace discs_ui {
 inline std::uint32_t rgba(int r, int g, int b, int a = 255) {
     return render::packColor(static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g), static_cast<std::uint8_t>(b),
                              static_cast<std::uint8_t>(a));
 }
-const std::uint32_t kPanel = rgba(13, 15, 24); // opaque: the background's labels must not show
+const std::uint32_t kPanel = rgba(8, 2, 46, 215); // the art shows through
 const std::uint32_t kPanelEdge = rgba(255, 255, 255, 26);
 const std::uint32_t kAccent = rgba(255, 168, 38);
-const std::uint32_t kAccentSoft = rgba(255, 168, 38, 70);
 const std::uint32_t kText = rgba(234, 238, 246);
 const std::uint32_t kTextDim = rgba(150, 158, 176);
-const std::uint32_t kTextOff = rgba(86, 92, 108);
-const std::uint32_t kRowCurrent = rgba(255, 255, 255, 24);
-const std::uint32_t kRowHover = rgba(255, 255, 255, 11);
 const std::uint32_t kPill = rgba(255, 255, 255, 16);
 const std::uint32_t kPillHover = rgba(255, 255, 255, 34);
 const std::uint32_t kPillText = rgba(20, 20, 26);
-const std::uint32_t kTrack = rgba(255, 255, 255, 30);
 const std::uint32_t kGood = rgba(120, 230, 130); // linked
 const std::uint32_t kWarn = rgba(255, 190, 80);   // linked next start
 const std::uint32_t kBad = rgba(255, 110, 100);   // not found
 ui::FontSpec font(int size) { return {"Arial Bold", size, size, 0, 400}; }
-} // namespace tweaks_ui
+} // namespace discs_ui
 
-// The Options page's discs (OpenMM2): MM2's disc, where the game was found, and MM1's, whose Chicago is
-// added to the cities from the next start. MM1's card is green once it is linked (its Chicago is in the
-// city list), and its button opens the file dialog.
 std::string shortPath(const std::filesystem::path& p) {
     const std::string s = str::fromPath(p);
     constexpr std::size_t kMax = 40;
     return s.size() <= kMax ? s : "..." + s.substr(s.size() - (kMax - 3));
 }
+std::string fileName(const std::string& path) {
+    return str::fromPath(str::toPath(path).filename());
+}
+std::string folderOf(const std::string& path) {
+    return shortPath(str::toPath(path).parent_path());
+}
 
-// The file dialog for MM1's disc: only a source that holds MM1's Chicago is kept.
+// An MM1 mount error for the card: the source's path in it shortened to its
+// file name, and at most two lines' worth.
+std::string readableError(std::string error, const std::string& path) {
+    const std::string name = fileName(path);
+    if (!path.empty() && path != name)
+        for (std::size_t at = error.find(path); at != std::string::npos;
+             at = error.find(path, at + name.size()))
+            error.replace(at, path.size(), name);
+    constexpr std::size_t kMax = 140;
+    return error.size() <= kMax ? error : error.substr(0, kMax - 3) + "...";
+}
+
+// Why the last file picked in the dialog was refused (empty: none). Kept for
+// the process: the dialog answers later, when its page may be gone.
+std::string& mm1Refusal() {
+    static std::string refusal;
+    return refusal;
+}
+
+// The file dialog for MM1's disc: only a source that holds MM1's Chicago is
+// kept, for the next start.
 void chooseMm1Disc(Context& ctx) {
     static const platform::FileFilter filters[] = {{"MM1 disc image or core.ar", "iso;img;bin;cue;mdf;ar"},
                                                    {"All files", "*"}};
@@ -162,95 +181,149 @@ void chooseMm1Disc(Context& ctx) {
     platform::openFileDialog(&ctx.window(), filters, start, [&ctx](auto path) {
         if (!path)
             return;
+        const std::string picked = str::fromPath(*path);
         vfs::Vfs probe;
         std::string error;
         if (!vfs::mountMm1Source(probe, *path, &error) || !city::hasMm1City(probe, "chicago")) {
-            log::warn("mm1: {} has no Midtown Madness 1 city{}", str::fromPath(*path),
-                      error.empty() ? std::string() : ": " + error);
+            if (error.empty())
+                error = "no Midtown Madness 1 city in it";
+            log::warn("mm1: {} not used: {}", picked, error);
+            mm1Refusal() = "Not used: " + readableError(error, picked);
             return;
         }
-        ctx.settings.mm1Source = str::fromPath(*path);
+        mm1Refusal().clear();
+        ctx.settings.mm1Source = picked;
         ctx.saveSettings();
-        log::info("mm1: {} chosen; Chicago is added at the next start", ctx.settings.mm1Source);
+        log::info("mm1: {} chosen; Chicago is added at the next start", picked);
     });
 }
 
-class DiscsPanel final : public ui::Widget {
+// OpenMM2's panel on the Options page's art (not in MM2): where MM2's data
+// was found, and MM1's disc, whose Chicago joins the cities from the next
+// start (Choose disc..., Remove). Mouse only: it is no menu widget and takes
+// no focus, so MM2's keyboard order (ABOUT, AUDIO, CONTROLS, GRAPHICS, the
+// strip) stays; the page hands it the pointer and draws it under the menu.
+class DiscsPanel {
 public:
-    DiscsPanel(Box b, Context& ctx) : m_ctx(ctx) { box = b; }
+    explicit DiscsPanel(Context& ctx) : m_ctx(ctx) {}
 
-    bool focusable() const override { return true; }
-    bool activate(ui::UiFrame& f) override {
-        f.play("Selectionmade", 0.75f);
-        chooseMm1Disc(m_ctx);
-        return true;
-    }
-    void mouse(ui::UiFrame& f, bool) override {
-        m_mouse = f.nav.mouse;
-        if (f.nav.mousePressed && chooseBox().contains(f.nav.mouse)) {
-            f.play("Selectionmade", 0.75f);
-            chooseMm1Disc(m_ctx);
+    // A left click on one of its buttons.
+    void update(Frontend& fe) {
+        Context& ctx = fe.ctx;
+        m_mouse = render::computeUiLayout(ctx.device().outputExtent(), ctx.display.uiScale)
+                      .toVirtual(ctx.input.mousePosition());
+        if (!ctx.input.mousePressed(platform::MouseButton::Left))
+            return;
+        if (kChoose.contains(m_mouse)) {
+            fe.playSound("Selectionmade", 0.75f);
+            chooseMm1Disc(ctx);
+        } else if (!ctx.settings.mm1Source.empty() && kRemove.contains(m_mouse)) {
+            fe.playSound("Selectionmade", 0.75f);
+            mm1Refusal().clear();
+            ctx.settings.mm1Source.clear();
+            ctx.saveSettings();
+            log::info("mm1: disc removed; Chicago goes at the next start");
         }
     }
 
-    void draw(ui::UiFrame& f, bool focused) override {
-        using namespace tweaks_ui;
-        const bool mm2 = m_ctx.game != nullptr;
-        const bool linked = mm2 && city::hasMm1City(m_ctx.game->vfs, "chicago");
-        const bool chosen = !m_ctx.settings.mm1Source.empty();
+    void draw(ui::UiFrame& f) const {
+        using namespace discs_ui;
+        f.overlay.rect(kBox.x - 4, kBox.y - 4, kBox.w + 8, kBox.h + 8, kPanel);
+        f.overlay.rect(kBox.x - 4, kBox.y - 4, kBox.w + 8, 2, kAccent);
+        f.overlay.rect(kBox.x - 4, kBox.y + kBox.h + 3, kBox.w + 8, 1, kPanelEdge);
+        f.text.draw(f.overlay, font(8), "F2 in a race: OpenMM2's graphics options and enhancements.",
+                    kBox.x + 8, kBox.y + 6, kText);
 
-        f.overlay.rect(box.x - 4, box.y - 4, box.w + 8, box.h + 8, kPanel);
-        f.overlay.rect(box.x - 4, box.y - 4, box.w + 8, 2, kAccent);
-        f.overlay.rect(box.x - 4, box.y + box.h + 3, box.w + 8, 1, kPanelEdge);
-        f.text.drawWrapped(f.overlay, font(8),
-                           "Click F1 during gameplay to access additional graphics options and enhancements.",
-                           box.x + 8, box.y + 8, box.w - 16, kText);
+        // MM2's data: where the game is mounted.
+        if (const GameData* game = m_ctx.game.get())
+            drawCard(f, kMm2Card, "MIDTOWN MADNESS 2",
+                     {str::fromPath(game->source.path.filename()), shortPath(game->source.path.parent_path()),
+                      "FOUND", kGood, kTextDim});
+        else
+            drawCard(f, kMm2Card, "MIDTOWN MADNESS 2",
+                     {"not found", "Put MM2's disc or install in the game's data folder.", "NOT FOUND", kBad,
+                      kBad});
 
-        // MM2's disc: found where the game is mounted.
-        const Box c1{box.x + 6, box.y + 46, box.w - 12, 92};
-        const std::string mm2Name = mm2 ? str::fromPath(m_ctx.game->source.path.filename()) : std::string("not found");
-        const std::string mm2Folder = mm2 ? shortPath(m_ctx.game->source.path.parent_path()) : std::string(
-            "Put MM2's disc or install in the game's data folder.");
-        drawCard(f, c1, "MIDTOWN MADNESS 2", mm2Name, mm2Folder, mm2 ? "FOUND" : "NOT FOUND",
-                 mm2 ? kGood : kBad, false, false);
-
-        // MM1's disc: linked when its Chicago is in the city list.
-        const Box c2{box.x + 6, box.y + 146, box.w - 12, 100};
-        const std::string mm1Name = chosen ? str::fromPath(str::toPath(m_ctx.settings.mm1Source).filename()) : "no disc chosen";
-        const std::string mm1Folder = chosen ? shortPath(str::toPath(m_ctx.settings.mm1Source).parent_path())
-                                             : std::string("Choose the disc to add MM1's Chicago.");
-        const char* badge = linked ? "LINKED" : chosen ? "NEXT START" : "NOT LINKED";
-        const std::uint32_t badgeColor = linked ? kGood : chosen ? kWarn : kTextDim;
-        drawCard(f, c2, "MIDTOWN MADNESS 1", mm1Name, mm1Folder, badge, badgeColor, true, focused);
+        drawCard(f, kMm1Card, "MIDTOWN MADNESS 1", mm1Status());
+        drawButton(f, kChoose, "Choose disc...");
+        if (!m_ctx.settings.mm1Source.empty())
+            drawButton(f, kRemove, "Remove");
     }
-
-    void modalInput(ui::UiFrame&) override {}
 
 private:
-    Box chooseBox() const { return {box.x + 6 + box.w - 12 - 128, box.y + 146 + 100 - 28, 118, 20}; }
+    // The panel, its two cards and MM1's buttons, on the art above the help
+    // picture (opt_bk's upper left).
+    static constexpr Box kBox{36, 54, 368, 184};
+    static constexpr Box kMm2Card{42, 76, 356, 60};
+    static constexpr Box kMm1Card{42, 142, 356, 92};
+    static constexpr Box kChoose{272, 210, 118, 18};
+    static constexpr Box kRemove{184, 210, 80, 18};
 
-    void drawCard(ui::UiFrame& f, const Box& c, const char* title, const std::string& file, const std::string& folder,
-                  const char* badge, std::uint32_t badgeColor, bool button, bool focused) {
-        using namespace tweaks_ui;
+    struct Status {
+        std::string file, detail;
+        const char* badge;
+        std::uint32_t color, detailColor;
+    };
+
+    // MM1's card: what start-up mounted (GameData::mm1Source, mm1Error)
+    // against what is chosen for the next start ([GameData] MM1Source),
+    // and the last refused pick.
+    Status mm1Status() const {
+        using namespace discs_ui;
+        const std::string& chosen = m_ctx.settings.mm1Source;
+        const GameData* game = m_ctx.game.get();
+        const std::string mounted = game ? game->mm1Source : std::string();
+        const bool env = game && game->mm1FromEnvironment;
+        const bool linked = game && city::hasMm1City(game->vfs, "chicago");
+        const Status none{"no disc chosen", "Choose MM1's disc to add its Chicago.", "NOT LINKED", kTextDim,
+                          kTextDim};
+        Status s = none;
+        if (!env && chosen != mounted) {
+            if (!chosen.empty())
+                s = {fileName(chosen), folderOf(chosen) + "  (Chicago is added at the next start)",
+                     "NEXT START", kWarn, kTextDim};
+            else if (linked)
+                s = {fileName(mounted), "Removed: Chicago goes at the next start.", "REMOVED", kWarn,
+                     kTextDim};
+        } else if (linked) {
+            s = {fileName(mounted),
+                 env ? "Set by OPENMM2_MM1_SOURCE, which overrides the choice here." : folderOf(mounted),
+                 "LINKED", kGood, kTextDim};
+        } else if (!mounted.empty()) {
+            // The mount failed at start-up, or the source holds no MM1 city.
+            const std::string why =
+                game->mm1Error.empty() ? "no Midtown Madness 1 city in it" : game->mm1Error;
+            s = {fileName(mounted), readableError(why, mounted) + (env ? " (OPENMM2_MM1_SOURCE)" : ""),
+                 "NOT FOUND", kBad, kBad};
+        }
+        if (!mm1Refusal().empty()) {
+            s.detail = mm1Refusal();
+            s.detailColor = kBad;
+        }
+        return s;
+    }
+
+    void drawCard(ui::UiFrame& f, const Box& c, const char* title, const Status& s) const {
+        using namespace discs_ui;
         f.overlay.rect(c.x, c.y, c.w, c.h, kPill);
-        f.overlay.rect(c.x, c.y, 3, c.h, badgeColor); // the status strip
+        f.overlay.rect(c.x, c.y, 3, c.h, s.color); // the status strip
         f.overlay.rect(c.x, c.y, c.w, 1, kPanelEdge);
         f.overlay.rect(c.x, c.y + c.h - 1, c.w, 1, kPanelEdge);
-        f.text.draw(f.overlay, font(8), title, c.x + 12, c.y + 8, kAccent);
+        f.text.draw(f.overlay, font(8), title, c.x + 12, c.y + 6, kAccent);
         // The status badge, top right.
-        const float bw = f.text.measure(f.overlay, font(7), badge) + 12.0f;
-        const float bh = 15.0f;
-        f.overlay.rect(c.x + c.w - bw - 8, c.y + 6, bw, bh, badgeColor);
-        f.text.draw(f.overlay, font(7), badge, c.x + c.w - bw - 2, c.y + 6 + 2, kPillText);
-        f.text.draw(f.overlay, font(9), file, c.x + 12, c.y + 28, kText);
-        f.text.drawWrapped(f.overlay, font(7), folder, c.x + 12, c.y + 48, c.w - 24, kTextDim);
-        if (button) {
-            const Box b = chooseBox();
-            const bool hot = b.contains(m_mouse) || focused;
-            f.overlay.rect(b.x, b.y, b.w, b.h, hot ? kPillHover : kPill);
-            const float tw = f.text.measure(f.overlay, font(7), "Choose disc...");
-            f.text.draw(f.overlay, font(7), "Choose disc...", b.x + (b.w - tw) * 0.5f, b.y + 5, hot ? kAccent : kText);
-        }
+        const float bw = f.text.measure(f.overlay, font(7), s.badge) + 12.0f;
+        f.overlay.rect(c.x + c.w - bw - 8, c.y + 5, bw, 15.0f, s.color);
+        f.text.draw(f.overlay, font(7), s.badge, c.x + c.w - bw - 2, c.y + 7, kPillText);
+        f.text.draw(f.overlay, font(9), s.file, c.x + 12, c.y + 22, kText);
+        f.text.drawWrapped(f.overlay, font(7), s.detail, c.x + 12, c.y + 40, c.w - 24, s.detailColor);
+    }
+
+    void drawButton(ui::UiFrame& f, const Box& b, const char* label) const {
+        using namespace discs_ui;
+        const bool hot = b.contains(m_mouse);
+        f.overlay.rect(b.x, b.y, b.w, b.h, hot ? kPillHover : kPill);
+        const float tw = f.text.measure(f.overlay, font(7), label);
+        f.text.draw(f.overlay, font(7), label, b.x + (b.w - tw) * 0.5f, b.y + 4, hot ? kAccent : kText);
     }
 
     Context& m_ctx;
@@ -260,10 +333,9 @@ private:
 // --- Options --------------------------------------------------------------------------
 
 // OptionsMenu (menu 2): ABOUT, AUDIO, CONTROLS, GRAPHICS, then PREV.
-
 class OptionsPage final : public Page {
 public:
-    explicit OptionsPage(Frontend& fe) {
+    explicit OptionsPage(Frontend& fe) : m_discs(fe.ctx) {
         menuId = menu_id::kOptions;
         menu.background = "jpg/opt_bk.jpg";
         helpOffOnEntry = true; // OptionsMenu::PreSetup turns the description label off
@@ -278,12 +350,17 @@ public:
         add(2, "texture/opt_ctl.tga", {kColumnX, kRow56}, "jpg/opt_tctl.jpg", [&fe] { fe.push(makeControlPage(fe)); });
         add(3, "texture/opt_gfx.tga", {kColumnX, kRow65}, "jpg/opt_tgfx.jpg", [&fe] { fe.push(makeGraphicsPage(fe)); });
         // Widget 4 is the hidden "mnav_prev" hotspot that places the strip's PREV.
-        // OpenMM2's own options, on the page's empty upper left.
-        menu.add<DiscsPanel>(Box{36, 54, 368, 268}, fe.ctx);
         addBack(fe, *this);
         addNavStrip(fe, *this, NavOptions::Lit);
         menu.setInitialFocus(about); // UIMenu::Enable: widget 0
     }
+
+    // OpenMM2's disc panel, outside MM2's menu: it reads the mouse itself.
+    void update(Frontend& fe, double) override { m_discs.update(fe); }
+    void drawBelow(Frontend&, ui::UiFrame& f) override { m_discs.draw(f); }
+
+private:
+    DiscsPanel m_discs;
 };
 
 // --- Graphics -------------------------------------------------------------------------

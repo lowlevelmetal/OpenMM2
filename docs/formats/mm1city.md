@@ -146,7 +146,8 @@ All 726 names and 563 alternates have files.
 ## In the game
 
 Point the game at an MM1 disc image, disc copy, installation or `CORE.AR`
-with `[GameData] MM1Source=` in `openmm2.ini`, or the `OPENMM2_MM1_SOURCE`
+with `[GameData] MM1Source=` in `openmm2.ini` (the Options page's disc
+panel sets and removes it, from the next start), or the `OPENMM2_MM1_SOURCE`
 environment variable (`vfs::mountMm1Source` mounts `CORE.AR` under `mm1/`,
 below everything else). Then `openmm2 --quickstart chicago` drives into it.
 

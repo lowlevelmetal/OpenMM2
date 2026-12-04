@@ -33,6 +33,12 @@ struct GameData {
     vfs::Vfs vfs;
     game::Catalog catalog;
     game::Strings strings;
+    // OpenMM2: the MM1 source mountConfiguredMm1Source tried (empty: none),
+    // whether OPENMM2_MM1_SOURCE named it, and why it could not be mounted
+    // (empty: it was), for the Options page's disc card.
+    std::string mm1Source;
+    bool mm1FromEnvironment = false;
+    std::string mm1Error;
 };
 
 // Long-lived state shared by all screens.
@@ -120,7 +126,8 @@ std::unique_ptr<GameData> loadGameData(const vfs::GameSource& source, std::strin
 
 // OpenMM2 Enhanced: mounts Midtown Madness 1's data under mm1/ for its
 // cities, from the OPENMM2_MM1_SOURCE environment variable or else
-// [GameData] MM1Source. Logs and carries on when there is none or it fails.
+// [GameData] MM1Source. Logs and carries on when there is none or it fails,
+// recording what it tried in `game` (mm1Source, mm1Error).
 void mountConfiguredMm1Source(GameData& game, const Settings& settings);
 
 } // namespace mm2::app

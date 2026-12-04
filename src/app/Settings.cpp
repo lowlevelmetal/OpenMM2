@@ -49,7 +49,9 @@ void Settings::load(const std::filesystem::path& path) {
 
 bool Settings::save(const std::filesystem::path& path) {
     ini.set("GameData", "Source", gameSource);
-    if (!mm1Source.empty())
+    if (mm1Source.empty())
+        ini.remove("GameData", "MM1Source"); // unlinked on the Options page
+    else
         ini.set("GameData", "MM1Source", mm1Source);
     ini.setDouble("Audio", "Master", masterVolume);
     ini.setDouble("Audio", "Effects", effectsVolume);

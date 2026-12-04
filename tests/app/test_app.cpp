@@ -1,11 +1,14 @@
 #include "app/CommandLine.h"
+#include "app/Context.h"
 #include "app/GameData.h"
 #include "app/Settings.h"
 #include "app/Tweaks.h"
+#include "core/StringUtil.h"
 
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstdlib>
 #include <filesystem>
 
 using namespace mm2;
@@ -104,6 +107,25 @@ TEST(Settings, SaveDropsOnlyUnknownTweaks) {
     std::filesystem::remove(path);
 }
 
+// OpenMM2's MM1 source: kept while set, and gone from the file once the
+// Options page unlinks it.
+TEST(Settings, Mm1SourceIsRemovedWhenUnlinked) {
+    const auto path = std::filesystem::temp_directory_path() / "openmm2_settings_mm1.ini";
+    app::Settings s;
+    s.mm1Source = "/discs/mm1-copy.iso";
+    ASSERT_TRUE(s.save(path));
+    app::Settings t;
+    t.load(path);
+    EXPECT_EQ(t.mm1Source, "/discs/mm1-copy.iso");
+    t.mm1Source.clear();
+    ASSERT_TRUE(t.save(path));
+    app::Settings u;
+    u.load(path);
+    EXPECT_TRUE(u.mm1Source.empty());
+    EXPECT_FALSE(u.ini.get("GameData", "MM1Source").has_value());
+    std::filesystem::remove(path);
+}
+
 TEST(Settings, AudioOptionsFollowMM2) {
     // MM2's start-up defaults: music off, city sounds on, high quality.
     const app::Settings d;
@@ -151,4 +173,26 @@ TEST(GameData, RejectsNonGameFolder) {
     const auto r = app::checkGameSource(std::filesystem::temp_directory_path());
     EXPECT_FALSE(r.ok);
     EXPECT_FALSE(r.message.empty());
+}
+
+// The MM1 mount records what it tried and why it failed, for the Options
+// page's disc card (OPENMM2_MM1_SOURCE, when set, wins over the setting).
+TEST(GameData, Mm1MountRecordsWhatItTried) {
+    app::GameData game;
+    app::Settings s;
+    s.mm1Source = str::fromPath(std::filesystem::temp_directory_path() / "openmm2_no_such_mm1_disc.iso");
+    app::mountConfiguredMm1Source(game, s);
+    if (const char* env = std::getenv("OPENMM2_MM1_SOURCE"); env && *env) {
+        EXPECT_TRUE(game.mm1FromEnvironment);
+        EXPECT_EQ(game.mm1Source, env);
+        return;
+    }
+    EXPECT_FALSE(game.mm1FromEnvironment);
+    EXPECT_EQ(game.mm1Source, s.mm1Source);
+    EXPECT_FALSE(game.mm1Error.empty());
+
+    app::GameData none;
+    app::mountConfiguredMm1Source(none, app::Settings{});
+    EXPECT_TRUE(none.mm1Source.empty());
+    EXPECT_TRUE(none.mm1Error.empty());
 }

@@ -329,7 +329,16 @@ Audio, 4 Graphics, 5 Control, 41 Customize, 34 About), checked against MM2's
 
 * **Options** (`opt_bk`): ABOUT 25,328, AUDIO 439,301, CONTROLS 439,359,
   GRAPHICS 439,415, then the strip's PREV; OPTIONS on the strip is lit. Help
-  pictures `opt_tabt/taud/tctl/tgfx` follow the focus.
+  pictures `opt_tabt/taud/tctl/tgfx` follow the focus. OpenMM2 adds a disc
+  panel (`DiscsPanel`, not in MM2) on the art's upper left, 32–408 × 50–242
+  and translucent: a line on the race's F2 panel, where MM2's data was
+  found, and MM1's disc for its Chicago (`[GameData] MM1Source`): LINKED
+  when Chicago is in the city list, NEXT START or REMOVED after a change
+  (applied at the next start), NOT FOUND with the reason when the start-up
+  mount failed or the source holds no MM1 city, else NOT LINKED; a file the
+  dialog refuses is reported on the card. Its Choose disc... and Remove
+  buttons take only the mouse: the panel is no focus stop, so MM2's keyboard
+  order above is unchanged (a gamepad's A does not press them).
 * **Sub-pages** start with DEFAULTS (347,379; 346,379 on Control/Customize),
   CANCEL (290,415) and DONE (439,415). DEFAULTS asks with `odef_dlg` and
   applies the defaults without saving; CANCEL and Escape restore the

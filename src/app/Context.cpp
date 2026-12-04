@@ -108,12 +108,16 @@ std::unique_ptr<GameData> loadGameData(const vfs::GameSource& source, std::strin
 
 void mountConfiguredMm1Source(GameData& game, const Settings& settings) {
     const char* env = std::getenv("OPENMM2_MM1_SOURCE");
-    const std::string path = env && *env ? std::string(env) : settings.mm1Source;
-    if (path.empty())
+    game.mm1FromEnvironment = env && *env;
+    game.mm1Source = game.mm1FromEnvironment ? std::string(env) : settings.mm1Source;
+    game.mm1Error.clear();
+    if (game.mm1Source.empty())
         return;
-    std::string error;
-    if (!vfs::mountMm1Source(game.vfs, str::toPath(path), &error))
-        log::warn("mm1: {}", error);
+    if (!vfs::mountMm1Source(game.vfs, str::toPath(game.mm1Source), &game.mm1Error)) {
+        if (game.mm1Error.empty())
+            game.mm1Error = "it cannot be read";
+        log::warn("mm1: {}", game.mm1Error);
+    }
 }
 
 } // namespace mm2::app
