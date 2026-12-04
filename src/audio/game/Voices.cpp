@@ -12,7 +12,6 @@
 
 #include "audio/AngelRandom.h"
 #include "audio/TextFields.h"
-#include "core/Log.h"
 #include "core/StringUtil.h"
 
 #include <algorithm>
@@ -120,94 +119,124 @@ bool Announcer::loadMm1(const vfs::Vfs& vfs, SoundBank& bank, Mixer& mixer) {
     return true;
 }
 
-int Announcer::addMm1Group(std::string_view prefix) {
-    // The longest run of consecutive lines (a file or two may be missing in the middle).
-    int bestFirst = 0, bestLen = 0, first = 0, len = 0;
-    for (int n = 1; n <= 40; ++n) {
-        if (!m_bank->resolve("mm1:" + str::lower(lineName(prefix, n))).empty()) {
-            if (len++ == 0)
-                first = n;
-            if (len > bestLen) {
-                bestLen = len;
-                bestFirst = first;
-            }
-        } else {
-            len = 0;
-        }
-    }
-    if (bestLen == 0)
-        return -1;
-    // Lines are drawn from add + 1 to end.
-    m_groupCount += 1.0f;
-    m_groups.push_back({std::string(prefix), static_cast<float>(bestFirst + bestLen - 1),
-                        static_cast<float>(bestFirst - 1), 0});
-    return static_cast<int>(m_groups.size()) - 1;
-}
 
 void Announcer::beginMm1Race(AnnouncerMode mode, int raceIndex, std::string_view car, int timeOfDay, int weather) {
     if (!m_mm1 || !m_bank)
         return;
     reset(Kind::Race);
     // mmVoiceCommentary::GetRandomPreRace's groups (decoded from MM1's code): the time of day's lines, the
-    // weather's, and the mode's (a checkpoint race's season lines by its number, a blitz's or circuit's by its
-    // number, the general ones, MMSTATE +0x2C: 1 checkpoint race, 3 circuit, 4 blitz).
+    // weather's, and the mode's (a checkpoint race's season lines by its number, a blitz's or circuit's by
+    // its number, the general ones, MMSTATE +0x2C: 1 checkpoint race, 3 circuit, 4 blitz). Every group is the
+    // lines mmVoiceCommentary::CatName(prefix, count, add) draws from: add + 1 to add + count.
+    const auto lines = [this](std::string_view prefix, int count, int add = 0) {
+        return addMm1Range(prefix, add + 1, add + count);
+    };
     const int digit = std::clamp(raceIndex, 0, 9);
     m_mm1Mode = mode;
     m_mm1Tod = timeOfDay;
-    static const char* tods[] = {"atimemorn", "atimenoon", "atimesun", "atimenight"};
+    // GetRandomTimeOfDay.
+    static constexpr std::pair<const char*, int> kTods[] = {
+        {"atimemorn", 4}, {"atimenoon", 3}, {"atimesun", 2}, {"atimenight", 3}};
     if (timeOfDay >= 0 && timeOfDay < 4)
-        m_mm1TodGroup = addMm1Group(tods[timeOfDay]);
+        m_mm1TodGroup = lines(kTods[timeOfDay].first, kTods[timeOfDay].second);
     // GetRandomWeather: clear, cloudy (half "cloudy" 1-3, half "cloud" 4-5), rain, snow (no fog lines).
     switch (weather) {
-    case 0: m_mm1Weather[0] = addMm1Group("aweaclear"); break;
-    case 1:
-        m_mm1Weather[0] = addMm1Group("aweacloudy");
-        m_mm1Weather[1] = addMm1Range("aweacloud", 4, 5);
+    case 0:
+        m_mm1Weather[0] = lines("aweaclear", 5);
         break;
-    case 3: m_mm1Weather[0] = addMm1Group("awearain"); break;
-    case 4: m_mm1Weather[0] = addMm1Group("aweasnow"); break;
+    case 1:
+        m_mm1Weather[0] = lines("aweacloudy", 3);
+        m_mm1Weather[1] = lines("aweacloud", 2, 3);
+        break;
+    case 3:
+        m_mm1Weather[0] = lines("awearain", 5);
+        break;
+    case 4:
+        m_mm1Weather[0] = lines("aweasnow", 5);
+        break;
     default: break;
     }
-    static const char* seasons[] = {"aspring1", "aspring2", "aspring3", "asummer1", "asummer2", "asummer3",
-                                    "afall1",   "afall2",   "afall3",   "awinter1", "awinter2", "awinter3"};
+    // A checkpoint race's season lines, by its number.
+    static constexpr std::pair<const char*, int> kSeasons[] = {
+        {"aspring1", 6}, {"aspring2", 5}, {"aspring3", 3}, {"asummer1", 7}, {"asummer2", 4}, {"asummer3", 4},
+        {"afall1", 4},   {"afall2", 3},   {"afall3", 3},   {"awinter1", 3}, {"awinter2", 4}, {"awinter3", 3}};
+    // A blitz's or circuit's own lines, by its number.
+    static constexpr int kBlitz[] = {2, 3, 3, 2, 4, 2, 3, 5, 3, 2};
+    static constexpr int kCircuit[] = {3, 2, 3, 2, 3, 3, 2, 2, 3, 3};
     switch (mode) {
-    case AnnouncerMode::Cruise: m_mm1ModeGroup = addMm1Group("acruisemode"); break; // PlayRoam
-    case AnnouncerMode::Blitz: m_mm1ModeGroup = addMm1Group(std::format("ablitz{}", digit)); break;
-    case AnnouncerMode::Circuit: m_mm1ModeGroup = addMm1Group(std::format("acircuit{}", digit)); break;
-    case AnnouncerMode::Checkpoint:
-        m_mm1Season = addMm1Group(seasons[std::clamp(raceIndex, 0, 11)]);
-        m_mm1PreA = addMm1Range("aprerace", 6, 17);
-        m_mm1PreB = addMm1Range("aprerace", 4, 4);
+    case AnnouncerMode::Cruise: // PlayRoam
+        m_mm1ModeGroup = lines("acruisemode", 5);
+        break;
+    case AnnouncerMode::Blitz:
+        m_mm1ModeGroup = lines(std::format("ablitz{}", digit), kBlitz[digit]);
+        break;
+    case AnnouncerMode::Circuit:
+        m_mm1ModeGroup = lines(std::format("acircuit{}", digit), kCircuit[digit]);
+        break;
+    case AnnouncerMode::Checkpoint: {
+        const auto& [season, count] = kSeasons[std::clamp(raceIndex, 0, 11)];
+        m_mm1Season = lines(season, count);
+        m_mm1PreA = lines("aprerace", 12, 5);
+        m_mm1PreB = lines("aprerace", 1, 3);
         break;
     }
-    m_resultsWin = addMm1Group("aresultwin");
-    m_resultsMid = addMm1Group("aresultmid");
-    m_resultsPoor = addMm1Group("aresultpoor");
-    // The car's own results lines: MM1's GetRandomResultsWin/Mid/Poor pick the prefix by the car's name (decoded:
-    // vpford aford, vpbug avolks, vpmustang99 amust, vpcop acopcruiser, vpbullet afast, vpcaddie aeldo, vppanoz
-    // aroadster; the semi the general lines; vpbus abus is inferred, its files exist).
-    static const std::pair<const char*, const char*> kCars[] = {
-        {"vpford", "aford"}, {"vpbug", "avolks"}, {"vpmustang99", "amust"}, {"vpbus", "abus"},
-        {"vpcaddie", "aeldo"}, {"vpcop", "acopcruiser"}, {"vpbullet", "afast"}, {"vppanoz", "aroadster"}};
-    for (const auto& [name, prefix] : kCars) {
-        if (!str::iequals(car, name))
-            continue;
-        m_vehicleResultsWin = addMm1Group(std::format("{}win", prefix));
-        m_vehicleResultsMid = addMm1Group(std::format("{}mid", prefix));
-        m_vehicleResultsPoor = addMm1Group(std::format("{}lose", prefix));
     }
-    m_damagePenalty = addMm1Group("adamage");
+    // GetRandomResultsWin / Mid / Poor.
+    m_resultsWin = lines("aresultwin", 18);
+    m_resultsMid = lines("aresultmid", 11);
+    m_resultsPoor = lines("aresultpoor", 19);
+    // The car's own results lines, chosen by the car's name (GetRandomResultsWinVeh, MidVeh, PoorVeh): win,
+    // mid and lose prefixes and counts (and the mid lines' add). The bullet and the Cadillac take general mid
+    // lines 1-9, and the semi takes the general win and poor lines.
+    struct CarLines {
+        const char* car;
+        const char* win;
+        int winCount;
+        const char* mid;
+        int midCount, midAdd;
+        const char* lose;
+        int loseCount;
+    };
+    static constexpr CarLines kCars[] = {
+        {"vpford", "afordwin", 2, "afordmid", 2, 0, "afordlose", 2},
+        {"vpbug", "avolkswin", 2, "avolksmid", 2, 0, "avolkslose", 3},
+        {"vpmustang99", "amustwin", 2, "amustmid", 2, 0, "amustlose", 2},
+        {"vpcop", "acopcruiserwin", 2, "acopcruisermid", 2, 0, "acopcruiserlose", 2},
+        {"vpbullet", "afastwin", 1, "aresultmid", 9, 0, "afastlose", 1},
+        {"vpcaddie", "aeldowin", 2, "aresultmid", 9, 0, "aeldolose", 1},
+        {"vpsemi", "aresultwin", 18, "afreightmid", 1, 0, "aresultpoor", 19},
+        {"vppanoz", "aroadsterwin", 1, "aroadstermid", 1, 0, "aroadsterlose", 1},
+        {"vppanozgt", "agtrwin", 2, "aesparmid", 1, 1, "agtrlose", 1},
+        {"vpbus", "abuswin", 2, "abusmid", 2, 0, "abuslose", 2},
+    };
+    for (const CarLines& c : kCars) {
+        if (!str::iequals(car, c.car))
+            continue;
+        m_vehicleResultsWin = lines(c.win, c.winCount);
+        m_vehicleResultsMid = lines(c.mid, c.midCount, c.midAdd);
+        m_vehicleResultsPoor = lines(c.lose, c.loseCount);
+    }
+    // PlayEndRaceDamage: ADAMAGE lines 5-11 (lines 1-2 are PlayTimePenalty's).
+    m_damagePenalty = lines("adamage", 7, 4);
     // GetRandomPreRaceVeh: the semi's lines (afreight 1-2) and the Panoz GT's (agtr1 1-3).
     if (str::iequals(car, "vpsemi"))
-        m_vehiclePreRace = addMm1Group("afreight");
+        m_vehiclePreRace = lines("afreight", 2);
     else if (str::iequals(car, "vppanozgt"))
-        m_vehiclePreRace = addMm1Group("agtr1");
-    // PlayFinalCheckPoint: ARACECHECK lines 6-8; PlayFinalLap: ARACELAPS lines 2-3 (CatName(prefix, count, add)).
-    m_finalCheckpoint = addMm1Range("aracecheck", 6, 8);
-    m_finalLap = addMm1Range("aracelaps", 2, 3);
+        m_vehiclePreRace = lines("agtr1", 3);
+    // PlayFinalCheckPoint: ARACECHECK lines 6-8; PlayFinalLap: ARACELAPS lines 2-3.
+    m_finalCheckpoint = lines("aracecheck", 3, 5);
+    m_finalLap = lines("aracelaps", 2, 1);
 }
 
 int Announcer::addMm1Range(std::string_view prefix, int first, int last) {
+    // OpenMM2: a group none of whose lines is installed is left out, so it plays nothing.
+    bool any = false;
+    for (int n = first; n <= last && !any; ++n)
+        any = !m_bank->resolve("mm1:" + str::lower(lineName(prefix, n))).empty();
+    if (!any)
+        return -1;
+    // Lines are drawn from add + 1 to end.
+    m_groupCount += 1.0f;
     m_groups.push_back({std::string(prefix), static_cast<float>(last), static_cast<float>(first - 1), 0});
     return static_cast<int>(m_groups.size()) - 1;
 }
@@ -246,15 +275,9 @@ std::string Announcer::playMm1PreRace() {
     return play(group, kPreRaceDelay);
 }
 
-std::string mm1CopVoiceLine(std::int32_t seed, std::string& last) {
-    // LoadCopVoice: Random::Seed(time(0)), Number() x 0.1 (flt_61B384) against 0.05 (flt_61B388).
-    AngelRandom choice(seed);
-    const bool scott = !(choice.number() * static_cast<double>(0.1f) <= static_cast<double>(0.05f));
-    const std::string_view prefix = scott ? "ACOPAPPSCOTT" : "ACOPAPP";
-    const int count = scott ? 23 : 20;
-    constexpr int add = 0;
-    // CatName(prefix, count, add): Seed(time(0)) again; (float)(count x 0.01) x Number() x -100, truncated
-    // (__ftol), gives minus the line's offset.
+std::string mm1CatName(std::string_view prefix, int count, int add, std::int32_t seed, std::string& last) {
+    // Random::Seed(time(0)); (float)(count x 0.01) (flt_61FE68, flt_61B38C) x Number() x -100 (flt_61FE6C,
+    // flt_61B390), truncated (__ftol), gives minus the line's offset.
     AngelRandom random(seed);
     const float scale = static_cast<float>(count) * 0.01f;
     const auto offset = static_cast<int>(random.number() * static_cast<double>(scale) * -100.0);
@@ -269,6 +292,14 @@ std::string mm1CopVoiceLine(std::int32_t seed, std::string& last) {
     }
     last = name;
     return name;
+}
+
+std::string mm1CopVoiceLine(std::int32_t seed, std::string& last) {
+    // LoadCopVoice: Random::Seed(time(0)), Number() x 0.1 (flt_61B384) against 0.05 (flt_61B388), then
+    // CatName(prefix, count, 0), which seeds the same Random with time(0) again.
+    AngelRandom choice(seed);
+    const bool scott = !(choice.number() * static_cast<double>(0.1f) <= static_cast<double>(0.05f));
+    return scott ? mm1CatName("ACOPAPPSCOTT", 23, 0, seed, last) : mm1CatName("ACOPAPP", 20, 0, seed, last);
 }
 
 void Announcer::beginSession(int index) {
@@ -318,6 +349,10 @@ void Announcer::reset(Kind kind) {
     m_ccPreRace = m_ccUnlock = m_ccCheckPoint = m_ccResultsPoor = m_ccResultsWin = -1;
     m_ccUnlockCount = 0;
     m_ccCheckPointLines.clear();
+    m_mm1Mode = AnnouncerMode::Cruise;
+    m_mm1Tod = m_mm1TodGroup = m_mm1Weather[0] = m_mm1Weather[1] = -1;
+    m_mm1ModeGroup = m_mm1Season = m_mm1PreA = m_mm1PreB = -1;
+    m_mm1Last.clear();
     // AudSpeech's constructor allocates one queue slot.
     m_queue.assign(1, {});
 }
@@ -461,14 +496,19 @@ std::string Announcer::start(int group, int line) {
     if (group < 0 || static_cast<std::size_t>(group) >= m_groups.size())
         return {};
     Group& g = m_groups[static_cast<std::size_t>(group)];
-    // AudSpeechData::GetName (a given line) / GetRandomName.
-    const int n = line >= 0 ? line
-                            : pickLine(g.end, g.add, g.last,
-                                       randomizeNumber(g.add + 1.0f, g.end + kAlmostOne));
-    g.last = n;
-    const std::string name = lineName(g.prefix, n);
-    if (static const bool dbg = std::getenv("OPENMM2_DEBUG_AI") != nullptr; dbg)
-        log::info("speech: {}", fileName(name));
+    std::string name;
+    if (m_mm1 && line < 0) {
+        // MM1: mmVoiceCommentary::CatName(prefix, count, add), its last name shared by every group.
+        name = mm1CatName(g.prefix, static_cast<int>(g.end - g.add), static_cast<int>(g.add), randomizeSeed(),
+                          m_mm1Last);
+    } else {
+        // AudSpeechData::GetName (a given line) / GetRandomName.
+        const int n = line >= 0
+                          ? line
+                          : pickLine(g.end, g.add, g.last, randomizeNumber(g.add + 1.0f, g.end + kAlmostOne));
+        g.last = n;
+        name = lineName(g.prefix, n);
+    }
     // AudStream::PlayOnce: a line whose file does not exist plays nothing.
     if (m_mixer && m_bank &&
         m_current.load(*m_mixer, *m_bank, m_mm1 ? "mm1:" + fileName(name) : fileName(name), Bus::Voice)) {

@@ -1035,3 +1035,54 @@ TEST(Mm1CopVoice, LineFollowsLoadCopVoiceAndCatName) {
     EXPECT_NE(first, second);
     EXPECT_EQ(second, last);
 }
+
+// MM1's commentary groups are the lines mmVoiceCommentary::CatName draws from, whatever else is on the disc:
+// a wrecked blitz's ADAMAGE 5-11 (the lower ones are other events'), ARESULTMID 1-11, and the Panoz GT's own
+// mid line, AESPARMID02 (a repeat stays in the range). The files are invented.
+TEST(Mm1Announcer, GroupsTakeCatNameRanges) {
+    const auto root =
+        std::filesystem::temp_directory_path() / ("openmm2_mm1speech_" + std::to_string(std::rand()));
+    const auto put = [&](std::string_view prefix, int count) {
+        for (int n = 1; n <= count; ++n)
+            file::writeAtomic(root / "mm1/aud/aud11/vcaud" / (Announcer::lineName(prefix, n) + ".wav"),
+                              std::span<const std::byte>(wav(10)));
+    };
+    put("aprerace", 19);
+    put("adamage", 14);
+    put("aresultmid", 14);
+    put("aesparmid", 2);
+    put("agtrwin", 2);
+    put("agtrlose", 1);
+    {
+        vfs::Vfs vfs;
+        vfs.mount(std::make_shared<vfs::DirectoryFs>(root));
+        SoundBank bank(vfs);
+        Mixer mixer(48000);
+        Announcer announcer;
+        ASSERT_TRUE(announcer.loadMm1(vfs, bank, mixer));
+        announcer.beginMm1Race(AnnouncerMode::Blitz, 0, "vppanozgt", 0, 0);
+        std::set<std::string> damage, mid;
+        // Seeds far apart: the first draws of nearby seeds lie close together.
+        std::uint32_t seed = 1;
+        setRandomizeSeedSource([&seed] {
+            seed = seed * 1664525u + 1013904223u;
+            return static_cast<std::int32_t>(seed >> 1);
+        });
+        for (int i = 0; i < 400; ++i) {
+            damage.insert(announcer.playDamagePenalty());
+            mid.insert(announcer.playResults(RaceOutcome::Mid));
+        }
+        setRandomizeSeedSource({});
+        std::set<std::string> wantDamage;
+        for (int n = 5; n <= 11; ++n)
+            wantDamage.insert(Announcer::lineName("adamage", n));
+        EXPECT_EQ(damage, wantDamage);
+        std::set<std::string> wantMid{"aesparmid02"};
+        for (int n = 1; n <= 11; ++n)
+            wantMid.insert(Announcer::lineName("aresultmid", n));
+        EXPECT_EQ(mid, wantMid);
+        announcer.stop();
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+}

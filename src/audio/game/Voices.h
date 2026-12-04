@@ -16,8 +16,10 @@
 #include "audio/game/Object3D.h"
 #include "audio/game/SoundSlot.h"
 
+#include <cstdint>
 #include <map>
 #include <string>
+#include <string_view>
 
 namespace mm2::audio::game {
 
@@ -36,8 +38,9 @@ public:
     bool load(const vfs::Vfs& vfs, SoundBank& bank, Mixer& mixer, std::string_view city);
     // OpenMM2 Enhanced: MM1's commentary (aud/aud11/vcaud, indexed as "mm1:<name>"), used for Midtown
     // Madness 1's cities. Its groups are the numbered lines of one name ("aprerace01", "aresultwin07").
-    // MM1 chooses and times its lines in code that is not decoded: the groups, which events play them
-    // and with what odds follow MM2's announcer (inferred); MM1's file names give the rest.
+    // The groups' line ranges (mmVoiceCommentary::CatName's counts) and the pre-race choice
+    // (GetRandomPreRace) are MM1's, decoded from its code; the other events, their timing and the odds
+    // between a car's own results lines and the general ones follow MM2's announcer (inferred).
     bool loadMm1(const vfs::Vfs& vfs, SoundBank& bank, Mixer& mixer);
     // The Mm1 counterpart of beginRace. raceIndex is the blitz or circuit's number (0-9).
     void beginMm1Race(AnnouncerMode mode, int raceIndex, std::string_view car, int timeOfDay, int weather);
@@ -123,14 +126,14 @@ private:
         float delay = 0;
     };
     enum class Kind { None, Race, CopsAndRobbers, CrashCourse };
-    // loadMm1: the longest run of numbered lines `prefix`NN, as a group (-1 when there is none).
-    int addMm1Group(std::string_view prefix);
+    // MM1's lines `prefix`NN, first to last, as a group (-1 when none of them is installed).
     int addMm1Range(std::string_view prefix, int first, int last);
     // MM1's mmVoiceCommentary::GetRandomPreRace: the groups it draws from.
     std::string playMm1PreRace();
     AnnouncerMode m_mm1Mode = AnnouncerMode::Cruise;
     int m_mm1Tod = -1, m_mm1TodGroup = -1, m_mm1Weather[2] = {-1, -1};
     int m_mm1ModeGroup = -1, m_mm1Season = -1, m_mm1PreA = -1, m_mm1PreB = -1;
+    std::string m_mm1Last; // mmVoiceCommentary::CatName's last name
     bool m_mm1 = false;
 
     void reset(Kind kind);
@@ -186,13 +189,18 @@ private:
     SoundSlot m_current;
 };
 
+// OpenMM2 Enhanced, MM1's CatName (mmVoiceCommentary's and aiAudioManager's
+// are alike): the name of a line of `prefix`, add + 1 to add + count ("ADAMAGE07").
+// It seeds a Random with time(0) (`seed`) and takes line
+// add + floor(Number() x count) + 1; when that is `last` (the previous name),
+// the next one, wrapping to add + 1 (not with a single line). `last` becomes
+// the name.
+std::string mm1CatName(std::string_view prefix, int count, int add, std::int32_t seed, std::string& last);
 // OpenMM2 Enhanced, MM1's police line (aiAudioManager::LoadCopVoice and
 // CatName): the wave name ("ACOPAPP07"), without its extension. LoadCopVoice
 // seeds aiAudioManager's Random with time(0) (`seed`) and takes ACOPAPP (20
 // lines) when Number() x 0.1 is at most 0.05, else ACOPAPPSCOTT (23 lines);
-// CatName seeds the same Random with time(0) again and takes line
-// floor(Number() x count) + 1, the next one (wrapping to 1) when that is
-// `last`, the previous name, which it then updates. Both draws use the same
+// CatName seeds the same Random with time(0) again. Both draws use the same
 // seed, so ACOPAPP gives lines 1-11 and ACOPAPPSCOTT lines 12-23 (or the next
 // one after a repeat).
 std::string mm1CopVoiceLine(std::int32_t seed, std::string& last);
