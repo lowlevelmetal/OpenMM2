@@ -269,7 +269,7 @@ TEST(Mm1CdMusic, ScansARawImageForItsTracks) {
 }
 
 TEST(Mm1CdMusic, ScanHearsBothChannels) {
-    TempDir dir;
+    const mm2::test::TempDir dir("mm1cd");
     // A data track, then one song with a 100-sector passage on the right channel only, and one with a
     // passage on the left only: two tracks, neither cut in two.
     constexpr std::size_t kData = 200;
@@ -287,9 +287,9 @@ TEST(Mm1CdMusic, ScanHearsBothChannels) {
     appendSectors(image, 1600, 5000, -5000);
     appendSectors(image, 100, -3000, 0);
     appendSectors(image, 1600, 5000, -5000);
-    writeFile(dir.path / "raw.bin", std::as_bytes(std::span(image)));
+    writeFile(dir.path() / "raw.bin", std::as_bytes(std::span(image)));
 
-    const auto music = Mm1CdMusic::open(dir.path / "raw.bin", 44100);
+    const auto music = Mm1CdMusic::open(dir.path() / "raw.bin", 44100);
     ASSERT_TRUE(music);
     for (int i = 0; i < 500 && !music->scanned(); ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
