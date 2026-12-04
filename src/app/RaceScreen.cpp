@@ -20,6 +20,7 @@
 #include "audio/game/Object3D.h"
 #include "audio/AngelRandom.h"
 #include "audio/game/PedAudio.h"
+#include "audio/game/SplatAudio.h"
 #include "audio/game/Voices.h"
 #include "game/CamMirror.h"
 #include "game/Profile.h"
@@ -37,7 +38,9 @@
 #include "game/bangers/PropPlacement.h"
 #include "game/bangers/RoadDecals.h"
 #include "game/fx/EffectLibrary.h"
+#include "game/fx/GibRenderer.h"
 #include "game/fx/ParticleRenderer.h"
+#include "game/fx/PedGibs.h"
 #include "game/fx/SkidMarks.h"
 #include "game/fx/VehicleEffects.h"
 #include "game/fx/Weather.h"
@@ -421,6 +424,7 @@ public:
             updateFlyCamera(ctx, static_cast<float>(dt));
         else
             updateCarCamera(ctx, static_cast<float>(dt));
+        updateGibs(ctx, static_cast<float>(dt)); // OpenMM2: the PED GIBS option
         updateAudio(ctx, static_cast<float>(dt));
         updateEffects(static_cast<float>(dt));
         sendNetDamage(ctx); // OpenMM2: what this machine's cars painted and broke
@@ -822,9 +826,14 @@ public:
         render::Device& dev = ctx.device();
         m_cityRenderer->draw(camera, frustum, m_env, m_detail);
         m_roadDecals.draw(dev, *m_textures);
+        const bool gibs = m_gibs && m_gibRenderer && !m_gibs->empty(); // OpenMM2
+        if (gibs)
+            m_gibRenderer->drawStains(*m_gibs, camera, frustum);
         if (m_ai && m_aiRenderer)
             m_aiRenderer->draw(*m_ai, camera, frustum, m_result.config.timeOfDay, carLights(), m_detail.objects,
                                [this](int id) { return physicalTrafficCar(id); });
+        if (gibs)
+            m_gibRenderer->drawPieces(*m_gibs, camera, frustum);
         drawRemoteCars(ctx, camera);
         drawNetCops(dt, camera);
         const bool night = m_result.config.timeOfDay == game::TimeOfDay::Night;
@@ -874,6 +883,8 @@ public:
             if (c.fx)
                 c.fx->draw(dev, *m_textures, m_cards, m_skids, camera.transform);
         drawNetFx(dev, camera); // OpenMM2: the network cars' damage effects
+        if (gibs)
+            m_gibRenderer->drawSpray(*m_gibs, camera, frustum);
         if (m_weather && rainVisible(camera.position()))
             m_weather->draw(dev, *m_textures, m_cards, camera.transform);
     }
@@ -2220,6 +2231,7 @@ private:
                 m_player->reset();
                 if (m_vehicleFx)
                     m_vehicleFx->reset();
+                clearGibs(); // OpenMM2
                 clearVehicleDamage();
                 for (auto& o : m_opponents) {
                     o.sim->reset();
@@ -3926,6 +3938,76 @@ private:
         updateNetFx(dt); // OpenMM2: the network cars' damage smoke
         if (m_weather)
             m_weather->update(dt, m_camera.transform);
+    }
+
+    // OpenMM2's PED GIBS option (game/fx/PedGibs; MM2's pedestrians cannot be
+    // hit): those the player's car, or its trailer, runs into burst. Every
+    // machine of a network game has its own pedestrians, so each plays its
+    // own; the cars and the rules never see any of it.
+    void updateGibs(Context& ctx, float dt) {
+        if (!ctx.settings.pedestrianGibs || !m_ai || !m_aiRenderer || !m_player || !m_world) {
+            clearGibs();
+            return;
+        }
+        if (!m_gibs) {
+            m_gibs = std::make_unique<game::fx::PedGibs>();
+            m_gibs->setProbe([this](const Vec3& from, const Vec3& to, Vec3& point, Vec3& normal) {
+                phys::RayHit hit;
+                if (!m_world->probe(from, to, hit))
+                    return false;
+                point = hit.position;
+                normal = hit.normal;
+                return true;
+            });
+            m_gibRenderer = std::make_unique<game::fx::GibRenderer>(ctx.device(), *m_textures);
+            if (ctx.mixer)
+                m_splats = std::make_unique<audio::game::SplatAudio>(*ctx.mixer);
+        }
+        // The collision boxes, and how far each moved since the last frame.
+        std::vector<game::fx::GibCar> cars;
+        const phys::CarSim& sim = m_player->sim();
+        auto add = [&](game::fx::GibCarTracker& tracker, const Mat34& model, const phys::Bound* bound,
+                       const phys::Body& body) {
+            if (bound)
+                cars.push_back(tracker.track(model, Aabb{bound->boxMin, bound->boxMax},
+                                             body.ics.frameVelocity, sim.resets));
+        };
+        add(m_gibCar, sim.modelMatrix(), sim.bound(), sim.body);
+        if (const phys::Trailer* trailer = m_player->trailer())
+            add(m_gibTrailer, trailer->modelMatrix(), trailer->body.collisionBound, trailer->body);
+        // The pedestrians in their way.
+        std::vector<int> hit;
+        for (const ai::Pedestrian& ped : m_ai->peds())
+            for (const auto& car : cars) {
+                const float reach = car.box.extent().mag() + car.box.center().mag() +
+                                    car.frame.m3.dist(car.from.m3) + 3.0f;
+                if (ped.transform.m3.dist2(car.frame.m3) > sq(reach))
+                    continue;
+                const asset::PedType* type = m_aiRenderer->posePed(ped, m_gibBones);
+                if (!type)
+                    continue;
+                for (Mat34& bone : m_gibBones)
+                    bone = bone * ped.transform;
+                if (!game::fx::hitsPedestrian(car, m_gibBones))
+                    continue;
+                m_gibs->explode(*type, ped.variant, m_gibBones, car.velocity);
+                if (m_splats)
+                    m_splats->play(ped.transform.m3 + Vec3{0, 1, 0}, car.velocity.mag() / 25.0f);
+                hit.push_back(ped.id);
+                break;
+            }
+        for (const int id : hit) {
+            m_pedAudio.silence(id);
+            m_ai->pedestrians().remove(id);
+        }
+        m_gibs->update(dt, cars);
+    }
+
+    void clearGibs() {
+        if (m_gibs)
+            m_gibs->reset();
+        m_gibCar.reset();
+        m_gibTrailer.reset();
     }
 
     void loadAudio(Context& ctx) {
@@ -7334,6 +7416,12 @@ private:
     game::bangers::RoadDecals m_roadDecals;
     std::optional<game::fx::SparkLut> m_sparkColors;
     game::fx::Rand m_ejectRand{0xB4EAu};
+    // OpenMM2's PED GIBS option (updateGibs; made at its first frame).
+    std::unique_ptr<game::fx::PedGibs> m_gibs;
+    std::unique_ptr<game::fx::GibRenderer> m_gibRenderer;
+    std::unique_ptr<audio::game::SplatAudio> m_splats;
+    game::fx::GibCarTracker m_gibCar, m_gibTrailer;
+    std::vector<Mat34> m_gibBones;
     // The gizmos (src/game/world).
     std::unique_ptr<game::world::Gizmos> m_gizmos;
     std::unique_ptr<game::world::CableCars> m_cableCars;

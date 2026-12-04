@@ -365,6 +365,10 @@ game (`Pedestrians::setObstacles`; inferred: the race's own props are placed
 before the AI map loads); the stick-figure LOD beyond 35 m is not drawn; the
 avoidance voice is only flagged.
 
+* **Taken off the streets** (`remove`, **OpenMM2**, the PED GIBS option): off
+  its road's list and back at the pool's head at once, as `ClearPeds` leaves
+  it; draws nothing (effects.md, "Exploding pedestrians").
+
 ## API
 
 ```cpp

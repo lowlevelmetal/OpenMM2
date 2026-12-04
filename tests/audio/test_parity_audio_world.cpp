@@ -12,11 +12,13 @@
 #include "audio/game/Object3D.h"
 #include "audio/game/PedAudio.h"
 #include "audio/game/SoundSlot.h"
+#include "audio/game/SplatAudio.h"
 #include "core/File.h"
 #include "vfs/DirectoryFs.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -438,5 +440,72 @@ TEST(AudioParityWorld, PedestrianVoicesFollowMm2) {
     peds.update({&woman, 1}, listener, 20.0f, 0.02f);
     EXPECT_FALSE(peds.audible(7));
     EXPECT_EQ(manager.used(), 0);
+    woman.reset = false;
+    mixer.stopAll();
+
+    // OpenMM2's PED GIBS option: a pedestrian that is gone falls silent in
+    // mid-scream and lets its slot go.
+    screamed = false;
+    for (int seed = 1; seed < 40 && !screamed; ++seed) {
+        FixedSeedSource fixed(seed);
+        woman.avoiding = true;
+        peds.update({&woman, 1}, listener, 20.0f, 0.02f);
+        woman.avoiding = false;
+        peds.update({&woman, 1}, listener, 20.0f, 0.02f);
+        screamed = peds.speaking(7);
+    }
+    ASSERT_TRUE(screamed);
+    ASSERT_EQ(mixer.activeVoices(), 1);
+    peds.silence(7);
+    EXPECT_FALSE(peds.speaking(7));
+    EXPECT_FALSE(peds.audible(7));
+    EXPECT_EQ(manager.used(), 0);
+    EXPECT_EQ(mixer.activeVoices(), 0);
+    peds.silence(7);
+    peds.silence(1234); // nobody
     peds.stop();
+}
+
+// OpenMM2's PED GIBS option: the splats made here.
+TEST(SplatAudio, SplatsAreShortLoudAndDifferent) {
+    const SoundBuffer a = makeSplat(1), again = makeSplat(1), b = makeSplat(2);
+    EXPECT_EQ(a.samples, again.samples);
+    EXPECT_NE(a.samples, b.samples);
+    for (const SoundBuffer& s : {a, b, makeSplat(0)}) {
+        EXPECT_EQ(s.sampleRate, 22050);
+        EXPECT_EQ(s.channels, 1);
+        EXPECT_GT(s.seconds(), 0.3);
+        EXPECT_LT(s.seconds(), 1.5);
+        int peak = 0;
+        double early = 0.0, late = 0.0;
+        for (std::size_t i = 0; i < s.samples.size(); ++i) {
+            const int v = std::abs(static_cast<int>(s.samples[i]));
+            peak = std::max(peak, v);
+            (i < s.samples.size() / 4 ? early : late) += v;
+        }
+        EXPECT_GT(peak, 25000);
+        EXPECT_LE(peak, 32767);
+        EXPECT_GT(early, late);                 // a hit, then what is left of it
+        EXPECT_LT(std::abs(s.samples.front()), 2000); // no click at either end
+        EXPECT_LT(std::abs(s.samples.back()), 2000);
+    }
+}
+
+TEST(SplatAudio, PlaysOnTheEffectsBus) {
+    Mixer mixer(48000);
+    SplatAudio splats(mixer);
+    EXPECT_EQ(mixer.activeVoices(), 0);
+    splats.play({0, 0, -5}, 0.5f);
+    splats.play({0, 0, -5}, 2.0f); // held to 0..1
+    EXPECT_EQ(mixer.activeVoices(), 2);
+    std::vector<float> out(2 * 4800);
+    mixer.mix(out.data(), 4800);
+    EXPECT_TRUE(std::ranges::any_of(out, [](float v) { return std::abs(v) > 0.05f; }));
+    // SOUND FX off (Context::applyAudioSettings: the effects bus at 0).
+    mixer.stopAll();
+    mixer.setBusVolume(Bus::Effects, 0.0f);
+    splats.play({0, 0, -5}, 1.0f);
+    mixer.mix(out.data(), 4800); // ramps out what was sounding
+    mixer.mix(out.data(), 4800);
+    EXPECT_TRUE(std::ranges::all_of(out, [](float v) { return std::abs(v) < 1.0e-4f; }));
 }

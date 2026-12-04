@@ -65,6 +65,28 @@ TEST(Settings, RoundTripKeepsUnknownSections) {
     std::filesystem::remove(path);
 }
 
+// OpenMM2's PED GIBS is an extra: off unless the player turns it on.
+TEST(Settings, PedestrianGibsAreOffByDefaultAndKept) {
+    const auto path = std::filesystem::temp_directory_path() / "openmm2_settings_gibs.ini";
+    app::Settings s;
+    EXPECT_FALSE(s.pedestrianGibs);
+    s.ini.parse("[Game]\nMetricUnits=true\n"); // a file from before the option
+    ASSERT_TRUE(s.ini.save(path));
+    s.load(path);
+    EXPECT_FALSE(s.pedestrianGibs);
+    s.pedestrianGibs = true;
+    ASSERT_TRUE(s.save(path));
+    app::Settings t;
+    t.load(path);
+    EXPECT_TRUE(t.pedestrianGibs);
+    EXPECT_TRUE(t.metricUnits);
+    t.pedestrianGibs = false;
+    ASSERT_TRUE(t.save(path));
+    s.load(path);
+    EXPECT_FALSE(s.pedestrianGibs);
+    std::filesystem::remove(path);
+}
+
 TEST(Settings, AudioOptionsFollowMM2) {
     // MM2's start-up defaults: music off, city sounds on, high quality.
     const app::Settings d;

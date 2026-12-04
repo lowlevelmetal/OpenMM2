@@ -34,6 +34,7 @@
   </categories>
   <content_rating type="oars-1.1">
     <content_attribute id="violence-cartoon">mild</content_attribute>
+    <content_attribute id="violence-bloodshed">intense</content_attribute>
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
   <supports>

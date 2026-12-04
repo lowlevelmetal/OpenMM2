@@ -287,6 +287,8 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/audio/game/PedAudio.h` | 98 | P | audio |
 | `src/audio/game/SoundSlot.cpp` | 128 | P | audio |
 | `src/audio/game/SoundSlot.h` | 70 | P | audio |
+| `src/audio/game/SplatAudio.cpp` | 129 | O | - |
+| `src/audio/game/SplatAudio.h` | 35 | O | - |
 | `src/audio/game/Voices.cpp` | 523 | P | audio |
 | `src/audio/game/Voices.h` | 166 | P | audio |
 | `src/city/AiMap.cpp` | 179 | P | ai-ambient-city |
@@ -399,6 +401,8 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/game/fx/BirthRule.h` | 68 | P | rendering-fx |
 | `src/game/fx/EffectLibrary.cpp` | 60 | P | rendering-fx |
 | `src/game/fx/EffectLibrary.h` | 54 | P | rendering-fx |
+| `src/game/fx/GibRenderer.cpp` | 283 | O | - |
+| `src/game/fx/GibRenderer.h` | 49 | O | - |
 | `src/game/fx/LensFlares.cpp` | 159 | P | rendering-fx |
 | `src/game/fx/LensFlares.h` | 61 | P | rendering-fx |
 | `src/game/fx/LineSparks.cpp` | 143 | P | rendering-fx |
@@ -407,6 +411,8 @@ audited in [openmm2-only.md](openmm2-only.md).
 | `src/game/fx/ParticleRenderer.h` | 55 | P | rendering-fx |
 | `src/game/fx/Particles.cpp` | 167 | P | rendering-fx |
 | `src/game/fx/Particles.h` | 113 | P | rendering-fx |
+| `src/game/fx/PedGibs.cpp` | 717 | O | - |
+| `src/game/fx/PedGibs.h` | 212 | O | - |
 | `src/game/fx/Random.h` | 35 | P | rendering-fx |
 | `src/game/fx/Shards.cpp` | 105 | P | rendering-fx |
 | `src/game/fx/Shards.h` | 52 | P | rendering-fx |

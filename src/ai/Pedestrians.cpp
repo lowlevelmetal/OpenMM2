@@ -669,6 +669,19 @@ void Pedestrians::clearPeds(int path) {
     }
 }
 
+bool Pedestrians::remove(int id) {
+    if (id < 0 || static_cast<std::size_t>(id) >= m_peds.size())
+        return false;
+    Ped& p = m_peds[static_cast<std::size_t>(id)];
+    if (!p.active || p.path < 0)
+        return false;
+    pathRemove(p.path, id);
+    poolAdd(id);
+    p.scream = false;
+    std::erase_if(m_public, [id](const Pedestrian& q) { return q.id == id; });
+    return true;
+}
+
 // aiMap::AdjustPedestrians for the player leaving the room with road list
 // `from` for the room with `to` (the .bai's second per-room lists).
 void Pedestrians::adjust(const std::vector<std::uint16_t>& from, const std::vector<std::uint16_t>& to) {

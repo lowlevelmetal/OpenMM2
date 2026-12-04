@@ -60,16 +60,23 @@ const asset::PedType* AiRenderer::pedType(const std::string& name) {
     return it->second ? &*it->second : nullptr;
 }
 
-void AiRenderer::drawPed(const ai::Pedestrian& ped, const Mat34& transform, const asset::PedType& type,
-                         const Camera& camera) {
-    const asset::PedAnimation* anim = type.animation(ped.animFile);
+const asset::PedType* AiRenderer::posePed(const ai::Pedestrian& ped, std::vector<Mat34>& bones) {
+    const asset::PedType* type = pedType(ped.typeName);
+    if (!type)
+        return nullptr;
+    const asset::PedAnimation* anim = type->animation(ped.animFile);
     if (!anim)
-        anim = type.animation(ped.state);
+        anim = type->animation(ped.state);
     // pedAnimationInstance::Draw poses the sequence's current frame with the
     // root translations pedAnimation::Load adjusted (normalizePedRoots): the
     // pose starts and ends at the pedestrian's origin, which carries the
     // motion.
-    asset::posePed(type.skeleton, anim, ped.frame, m_bones);
+    asset::posePed(type->skeleton, anim, ped.frame, bones);
+    return type;
+}
+
+void AiRenderer::drawPed(const ai::Pedestrian& ped, const Mat34& transform, const asset::PedType& type,
+                         const Camera& camera) {
     // aiPedestrianInstance::Draw: the posed model within 35 m of the camera,
     // the stick figure (pedAnimation::DrawSkeleton) beyond.
     if (transform.m3.dist2(camera.position()) >= 1225.0f) {
@@ -327,7 +334,7 @@ void AiRenderer::draw(const ai::World& world, const Camera& camera, const Frustu
             continue;
         if (transform.m3.dist2(eye) > sq(detail.noDraw) || !frustum.intersectsSphere(transform.m3, 2.0f))
             continue;
-        if (const asset::PedType* type = pedType(ped.typeName)) {
+        if (const asset::PedType* type = posePed(ped, m_bones)) {
             drawPed(ped, transform, *type, camera);
             ++m_stats.peds;
         }

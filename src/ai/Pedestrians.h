@@ -139,6 +139,13 @@ public:
     // when already populated.
     bool populate(int room);
 
+    // OpenMM2 extra (the PED GIBS option; MM2's pedestrians cannot be hit):
+    // takes pedestrian `id` (Pedestrian::id) off its road and out of peds()
+    // at once, back to the pool's head as aiMap::ClearPeds does, to be placed
+    // again on the next road populated. Draws nothing from the random
+    // stream. Not during a step. False when it is on no road.
+    bool remove(int id);
+
     const std::vector<Pedestrian>& peds() const { return m_public; }
     // The props the roads and intersections list (aiPath / aiIntersection
     // AddBangersToObsMap), which the racers and police also steer round

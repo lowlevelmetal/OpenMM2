@@ -48,6 +48,9 @@ struct Settings {
 
     // [Game]
     bool metricUnits = false;
+    // PED GIBS on the Options > Graphics page: pedestrians the player's car
+    // hits burst (game/fx/PedGibs). Not in MM2, so off by default.
+    bool pedestrianGibs = false;
 
     IniFile ini;
 

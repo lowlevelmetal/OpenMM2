@@ -254,8 +254,8 @@ public:
         // Panel for the options MM2 did not have, on the empty lower-left art.
         f.overlay.rect(30, 192, 242, 188, render::packColor(8, 2, 46, 215));
         const auto font = ui::style::smallFont();
-        const char* labels[] = {"VSYNC", "ANTI-ALIASING", "RENDER SCALE", "UI SCALE", "FIELD OF VIEW"};
-        for (int i = 0; i < 5; ++i)
+        const char* labels[] = {"VSYNC", "ANTI-ALIASING", "RENDER SCALE", "UI SCALE", "FIELD OF VIEW", "PED GIBS"};
+        for (int i = 0; i < 6; ++i)
             f.text.draw(f.overlay, font, labels[i], 38, 200 + 28.0f * static_cast<float>(i) + 4, ui::style::kValueText);
     }
 
@@ -267,6 +267,7 @@ protected:
         for (const char* k : {"FarClip", "LightingQuality", "TextureQuality", "ObjectDetail", "CloudShadows",
                               "TexturedSky", "VehicleReflections", "ShowPedestrians", "SmartRendering"})
             fe.ctx.settings.ini.remove("Graphics", k);
+        fe.ctx.settings.pedestrianGibs = false;
         m_resolutions = resolutions();
     }
 
@@ -368,6 +369,13 @@ private:
             Box{x, row(4), w, h}, [] { return std::vector<std::string>{"Hor+ (wide)", "Vert- (4:3)", "Stretched"}; },
             [this] { return static_cast<int>(m_pending.fovMode); },
             [this](int i) { m_pending.fovMode = static_cast<render::FovMode>(i); });
+        // Pedestrians the player's car hits burst (game/fx/PedGibs); only
+        // while SHOW PEDESTRIANS has any.
+        auto& settings = fe.ctx.settings;
+        menu.add<ui::ValueBox>(
+            Box{x, row(5), w, h}, [] { return std::vector<std::string>{"Off", "On"}; },
+            [&settings] { return settings.pedestrianGibs ? 1 : 0; },
+            [&settings](int i) { settings.pedestrianGibs = i == 1; });
     }
 
     std::vector<Resolution> resolutions() const {

@@ -41,6 +41,7 @@ void Settings::load(const std::filesystem::path& path) {
     port = static_cast<int>(std::clamp<long long>(ini.getInt("Network", "Port", port), 0, 65535));
     upnp = ini.getBool("Network", "UPnP", upnp);
     metricUnits = ini.getBool("Game", "MetricUnits", metricUnits);
+    pedestrianGibs = ini.getBool("Game", "PedestrianGibs", pedestrianGibs);
 }
 
 bool Settings::save(const std::filesystem::path& path) {
@@ -64,6 +65,7 @@ bool Settings::save(const std::filesystem::path& path) {
     ini.setInt("Network", "Port", port);
     ini.setBool("Network", "UPnP", upnp);
     ini.setBool("Game", "MetricUnits", metricUnits);
+    ini.setBool("Game", "PedestrianGibs", pedestrianGibs);
     return ini.save(path);
 }
 

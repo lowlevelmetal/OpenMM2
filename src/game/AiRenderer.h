@@ -75,6 +75,9 @@ public:
     void setInterpolation(const StepHistory* history) { m_history = history; }
     // The paint jobs of a traffic model (its package's), 1 without any.
     int paintJobs(const std::string& model);
+    // A pedestrian's type and its skeleton as drawn this step, in its own
+    // space (its transform places it); null when the type is missing.
+    const asset::PedType* posePed(const ai::Pedestrian& ped, std::vector<Mat34>& bones);
 
     struct Stats {
         int cars = 0;
@@ -91,7 +94,7 @@ private:
     };
     CarModel* carModel(const std::string& name);
     const asset::PedType* pedType(const std::string& name);
-    // `transform`: where the pedestrian is drawn.
+    // `transform`: where the pedestrian is drawn. Poses it in m_bones first.
     void drawPed(const ai::Pedestrian& ped, const Mat34& transform, const asset::PedType& type,
                  const Camera& camera);
     void drawSkeleton(const ai::Pedestrian& ped, const Mat34& transform, const asset::PedType& type,

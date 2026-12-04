@@ -112,6 +112,11 @@ public:
         if (hasSlot())
             lose();
     }
+    void silence() {
+        if (m_creature)
+            m_creature->stop();
+        stop();
+    }
     bool holdsSlot() const { return hasSlot(); }
     bool speaking() const { return m_creature && m_creature->speaking(); }
 
@@ -275,6 +280,11 @@ void PedestrianAudio::update(std::span<const PedestrianSoundInput> peds, const M
 void PedestrianAudio::impact(int id, float force) {
     if (auto it = m_peds.find(id); it != m_peds.end())
         it->second->impact(force);
+}
+
+void PedestrianAudio::silence(int id) {
+    if (auto it = m_peds.find(id); it != m_peds.end())
+        it->second->silence();
 }
 
 void PedestrianAudio::stop() {

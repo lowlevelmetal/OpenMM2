@@ -205,3 +205,49 @@ for some cars' BREAK parts, sirens and fenders, but none for hubs. MM2 still
 registers a part without a file (`dgBangerDataManager::AddBangerDataEntry`
 returns no entry); OpenMM2 leaves such parts on the car (inferred: what MM2
 does when ejecting them is not known).
+
+## Exploding pedestrians (OpenMM2 only)
+
+Nothing in this section is MM2's. Its pedestrians dive out of the way and have
+no collision: a car drives through one that did not get clear. The PED GIBS
+option (Options > Graphics, `[Game] PedestrianGibs`, off by default) makes the
+ones the player's car runs into burst. `fx/PedGibs` (the hits, the pieces, the
+blood), `fx/GibRenderer`, `audio/game/SplatAudio`, `RaceScreen::updateGibs`;
+tests in `tests/game/test_ped_gibs.cpp`.
+
+* **Hit**: once a frame, after the physics: a bone of the pedestrian's posed
+  skeleton in the collision box (`vehCarSim`'s bound) of the player's car or
+  its trailer, or on the box's way there since the last frame. The box is
+  12 cm wider and reaches 0.5 m lower, so that one lying on the ground after
+  a dive is run over. Below 2.5 m/s nothing happens. A reset or a jump of
+  15 m is not swept. The pedestrians' own behaviour is untouched (they brace,
+  run and dive as ever), so many still get away.
+* **Off the streets**: `ai::Pedestrians::remove` puts the pedestrian back at
+  the head of the pool, as `aiMap::ClearPeds` does, so it is placed again on
+  the next road populated. Its scream is cut off (`PedestrianAudio::silence`).
+  The car, the rules and the network feel nothing of it. In a network game
+  each machine has its own pedestrians (as in MM2) and bursts its own. With
+  the option off nothing differs; with it on, a pedestrian that is gone no
+  longer draws on the stream it shares with the ambient traffic, which from
+  then on runs differently.
+* **Pieces**: the pedestrian's own model, as it was posed, in 11 parts (head,
+  chest, pelvis, upper arms, forearms, thighs, calves), every triangle with
+  the part most of its corners belong to and drawn from both sides, the
+  inside as flesh; 14 lumps of meat, 3 bones and 2 eyeballs made in code.
+  They take 0.4-1.1 times the car's velocity (at most 26 m/s of it) with
+  them, and more out and up the harder the hit; gravity 9.8 m/s², a bounce
+  off whatever the world's static probe geometry has, then they lie down on
+  their long side. The car kicks the ones it drives into (one way: the car
+  feels nothing). 10-24 s each, at most 400.
+* **Blood**: 110 drops a burst, more from the flying parts; a drop that lands
+  leaves a stain drawn out along its way, on the ground or a wall, 6 in 10
+  times. A puddle spreads under the hit over a grid laid on the ground, and
+  there is a short cloud. Stains and puddles stay 30-55 s; at most 1200 and
+  40. The pictures are made in code (`makeGibPicture`).
+* **Drawing**: lit and fogged like the pedestrians (unlike MM2's particles,
+  so that it is dark at night); stains after the road decals with their depth
+  bias, pieces after the pedestrians, the spray with the particles.
+* **Sound**: three splats made in code (a thump, closing noise, blips),
+  positioned with the mixer's 3D path on the effects bus.
+* 60 Hz updates (`FixedTicker`), drawn between the last two; its own random
+  stream, reseeded by a restart, which clears everything.

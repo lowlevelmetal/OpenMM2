@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <vector>
 
 using namespace mm2;
@@ -149,6 +150,65 @@ float closestApproach(const city::AiMap& map, const std::vector<ai::PedObstacle>
 // aiPath::AddBangersToObsMap lists a prop on the sidewalk section beside it;
 // Wander's DetectBangerCollision finds it on the way to the target point and
 // AvoidBanger steps round it at its radius + 1 m.
+// OpenMM2's PED GIBS option: a pedestrian taken off the streets is gone from
+// the list at once, its road's others walk on, and it is dealt out again with
+// the pool. It draws nothing from the random stream.
+TEST(OpenMM2AmbientCity, ARemovedPedestrianGoesBackToThePool) {
+    auto map = threeRoads(0, 0);
+    map.roomPathsIn = {{}, {0, 1, 2}, {}};
+    const auto net = ai::RoadNetwork::build(map, {});
+    ai::PedSettings settings;
+    settings.pool = 12; // four a road
+    ai::Random stream(1);
+    ai::Pedestrians peds(net, walker(), settings, stream);
+    const ai::PlayerCar far = ai::PlayerCar::at({5000, 0, 5000}, {});
+    constexpr float kStep = 1.0f / 30.0f;
+    peds.step(kStep, far, 1);
+    ASSERT_EQ(peds.activeCount(), 12u);
+    ASSERT_EQ(peds.peds().size(), 12u);
+    auto listed = [&](int id) {
+        return std::ranges::any_of(peds.peds(), [id](const ai::Pedestrian& p) { return p.id == id; });
+    };
+    // Two of every road's four: its newest and one between (the pool's last
+    // is placed first, two a road).
+    const std::uint32_t before = stream.state();
+    const std::vector<int> gone{0, 1, 2, 7, 9, 11};
+    for (const int id : gone) {
+        ASSERT_TRUE(listed(id));
+        EXPECT_TRUE(peds.remove(id));
+        EXPECT_FALSE(listed(id));
+        EXPECT_FALSE(peds.remove(id)); // it is on no road now
+    }
+    EXPECT_EQ(stream.state(), before);
+    EXPECT_EQ(peds.activeCount(), 6u);
+    EXPECT_EQ(peds.peds().size(), 6u);
+    EXPECT_FALSE(peds.remove(-1));
+    EXPECT_FALSE(peds.remove(12));
+    std::map<int, Vec3> at;
+    for (const auto& p : peds.peds())
+        at[p.id] = p.transform.m3;
+    for (int i = 0; i < 30; ++i)
+        peds.step(kStep, far, 1);
+    ASSERT_EQ(peds.peds().size(), 6u);
+    for (const auto& p : peds.peds()) {
+        ASSERT_TRUE(at.contains(p.id));
+        EXPECT_GT(p.transform.m3.dist(at[p.id]), 0.5f); // still walking
+    }
+    // Out of the rooms and back: all twelve are dealt again, once each.
+    peds.step(kStep, far, 2);
+    EXPECT_EQ(peds.activeCount(), 0u);
+    peds.step(kStep, far, 1);
+    EXPECT_EQ(peds.activeCount(), 12u);
+    for (int id = 0; id < 12; ++id)
+        EXPECT_TRUE(listed(id));
+    // aiMap::Reset finds everyone, whoever was taken off before it.
+    EXPECT_TRUE(peds.remove(1));
+    peds.reset();
+    EXPECT_EQ(peds.activeCount(), 0u);
+    peds.step(kStep, far, 1);
+    EXPECT_EQ(peds.activeCount(), 12u);
+}
+
 TEST(ParityAmbientCity, PedestriansStepRoundProps) {
     city::AiMap map = threeRoads(2, 2); // only road 0 is open to pedestrians
     map.paths[0].rooms = {1};

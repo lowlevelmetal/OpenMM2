@@ -355,7 +355,8 @@ Audio, 4 Graphics, 5 Control, 41 Customize, 34 About), checked against MM2's
   (574–577) and CLOUD SHADOWS (660/661/576). Defaults are the top tier of
   `mmGfxCFG::AutoDetect`: far clip 1000, lighting 3, texture High, object
   detail Very High, shadows High, sky/reflections/pedestrians on. OpenMM2's
-  own VSync, anti-aliasing, render scale, UI scale and field-of-view panel
+  own VSync, anti-aliasing, render scale, UI scale, field-of-view and PED GIBS
+  (`[Game] PedestrianGibs`, off; effects.md, "Exploding pedestrians") panel
   uses the empty art at the lower left.
 * **Audio** (`aud_bk`): SOUND FX / COMMENTARY / MUSIC / CITY SOUNDS toggles
   at y 62/91/125/152 (music and city sounds exclude each other; defaults:
