@@ -40,6 +40,11 @@ bool mountMm1Source(Vfs& vfs, const std::filesystem::path& path, std::string* er
     } else if (str::iendsWith(str::fromPath(path.filename()), ".ar")) {
         core = OsFile::open(path);
         label = str::fromPath(path);
+        // Picking CORE.AR stands for the folder it is in: an installation or a
+        // disc copy keeps UI.AR and AUDIO.AR beside it.
+        DirectoryFs dir(path.has_parent_path() ? path.parent_path() : std::filesystem::path("."), 0);
+        ui = dir.open(std::string_view("ui.ar"));
+        audio = dir.open(std::string_view("audio.ar"));
     } else {
         std::string err;
         auto iso = IsoImage::open(path, &err);

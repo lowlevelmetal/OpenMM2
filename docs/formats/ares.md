@@ -4,12 +4,29 @@ Reader: `src/vfs/AresArchive.{h,cpp}`. Tool: `mm2tool ls <mm1 core.ar>`, `mm2too
 
 Midtown Madness 1 packs its data (`CORE.AR`, `AUDIO.AR`, `UI.AR`) in this
 format. MM2 replaced it with DAVE (`dave.md`) and never reads it. OpenMM2
-reads it only so MM1 content (Chicago) can be converted for the fork.
-`mm2tool` picks the reader by the magic, since both formats use `.ar`.
+reads it for its MM1 cities (Chicago, see `mm1city.md`), straight from the
+player's MM1 disc or installation on every start: nothing is converted or
+copied. `mm2tool` picks the reader by the magic, since both formats use `.ar`.
+
+`vfs::mountMm1Source` (`src/vfs/Mm1Source.{h,cpp}`) mounts the archives
+under the `mm1/` prefix (`mm1/city/chicago.cells`) at priority -100, below
+MM2's archives and any add-on, so no MM1 file can replace an MM2 one. It
+takes an MM1 disc image, a folder holding `CORE.AR` (a disc copy or an
+installation), or `CORE.AR` itself; in each case `UI.AR` (menu pictures,
+city info) and `AUDIO.AR` (sounds) beside `CORE.AR` are mounted too when
+present. `SoundBank` indexes the sounds under `mm1/aud/` with an `mm1:`
+name prefix (`mm1:tireskid1`), so they never replace MM2's samples.
 
 Source: Open1560 `code/midtown/stream/vfsystem.{h,cpp}` (GPL-3.0,
 `VirtualFileSystem`). Verified: the retail MM1 `CORE.AR` (13,872 files) lists
-completely, with every node passing `ValidateNodes`' checks.
+completely, with every node passing `ValidateNodes`' checks (the retail test
+`AresArchive.RetailArchivesListCompletely`, with `OPENMM2_MM1_SOURCE` set).
+
+OpenMM2 also checks that the directories form a tree (every node a root or
+the child of exactly one directory, at most 32 levels deep) and rejects an
+archive where a node is reached twice: shared or self-containing child
+ranges would make the walk revisit them once per path to them. MM1's own
+`ValidateNodes` does not check this; its retail archives pass.
 
 ## Layout (little-endian)
 

@@ -1,7 +1,7 @@
 #pragma once
 
-// Midtown Madness 1 data, for the OpenMM2 Enhanced fork's MM1 cities
-// (Chicago). MM2 has nothing like it.
+// Midtown Madness 1 data, read from the player's own MM1 disc or
+// installation for OpenMM2's MM1 cities (Chicago). Not in MM2.
 
 #include "vfs/Vfs.h"
 
@@ -15,9 +15,10 @@ namespace mm2::vfs {
 inline constexpr std::string_view kMm1Prefix = "mm1/";
 
 // Mounts MM1's CORE.AR (an AngelRes archive, see AresArchive) under
-// kMm1Prefix, below every other mount, and UI.AR beside it when present.
-// `path` is an MM1 disc image, a folder holding CORE.AR (a disc copy or an
-// installation), or CORE.AR itself.
+// kMm1Prefix, below every other mount, and UI.AR (menu pictures, city info)
+// and AUDIO.AR (sounds) beside it when present. `path` is an MM1 disc image,
+// a folder holding CORE.AR (a disc copy or an installation), or CORE.AR
+// itself, in which case UI.AR and AUDIO.AR are looked up in its folder.
 bool mountMm1Source(Vfs& vfs, const std::filesystem::path& path, std::string* error = nullptr);
 
 } // namespace mm2::vfs

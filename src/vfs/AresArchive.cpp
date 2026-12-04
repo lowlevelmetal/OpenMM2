@@ -14,8 +14,8 @@ constexpr std::uint32_t kHeaderSize = 16;
 constexpr std::uint32_t kNodeSize = 12;
 constexpr std::uint32_t kMaxNodes = 1u << 20;
 constexpr std::uint32_t kMaxNameTable = 16u << 20;
-// Directory nesting in the retail archives is shallow; this only stops a
-// corrupt archive whose directories refer back to themselves.
+// Directory nesting in the retail archives is shallow; this bounds the
+// recursion of a corrupt archive that chains directories inside each other.
 constexpr int kMaxDepth = 32;
 
 void setError(std::string* error, std::string msg) {
@@ -132,14 +132,25 @@ bool AresArchive::load(std::string* error) {
     m_entries.clear();
     m_index.clear();
     bool ok = true;
+    // MM1's archives are trees: every node is a root or the child of one
+    // directory. A node reached twice means directories share children or
+    // contain themselves, which would make the walk revisit (exponentially
+    // many) paths, so the archive is rejected and the walk stays linear.
+    std::vector<bool> visited(nodeCount, false);
     auto walk = [&](auto&& self, std::uint32_t first, std::uint32_t count, const std::string& prefix,
                     int depth) -> void {
         if (depth > kMaxDepth) {
-            setError(error, "ARES directories nest too deeply (cycle?)");
+            setError(error, "ARES directories nest too deeply");
             ok = false;
             return;
         }
         for (std::uint32_t i = first; ok && i < first + count; ++i) {
+            if (visited[i]) {
+                setError(error, std::format("ARES node {} is listed twice", i));
+                ok = false;
+                return;
+            }
+            visited[i] = true;
             const Node& n = nodes[i];
             std::string path = prefix + expandName(n, names);
             if (n.isDirectory()) {
