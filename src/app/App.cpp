@@ -311,13 +311,16 @@ int run(const CommandLine& cl) {
             ctx.saveSettings();
         }
         // The counter measures the frames by the clock (dt is held to MM2's 0.1 s at most, and
-        // OPENMM2_DEBUG_FIXED_DT replaces it), from the first frame drawn after a freeze or while minimised.
+        // OPENMM2_DEBUG_FIXED_DT replaces it), from the first frame drawn after a freeze or while minimised
+        // (the frames counted before it are dropped with the time they took).
         {
             const double now = clock.elapsed();
-            if (fpsStart < 0.0)
+            if (fpsStart < 0.0) {
                 fpsStart = now;
-            else
+                fpsFrames = 0;
+            } else {
                 ++fpsFrames;
+            }
             if (fpsFrames > 0 && now - fpsStart >= 0.5) {
                 fpsShown = fpsFrames / (now - fpsStart);
                 msShown = 1000.0 * (now - fpsStart) / fpsFrames;
