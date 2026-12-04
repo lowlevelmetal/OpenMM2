@@ -116,7 +116,7 @@ TEST(Tweaks, LevelsSetTheValues) {
     EXPECT_FLOAT_EQ(tweakLevel(ini, "NoSuchTweak", {3.0f, 1.0f, 2.0f}), 3.0f);
 }
 
-// The Look: Original is nothing set, Remastered exactly its settings,
+// The Look: Original is nothing set, Enhanced exactly its settings,
 // anything else Custom; applying either sets that and only that.
 TEST(Tweaks, LookPresets) {
     IniFile ini;
@@ -137,7 +137,7 @@ TEST(Tweaks, LookPresets) {
     EXPECT_EQ(lookValue(ini), 1);
     setChoice(ini, look, 3); // Custom is not applied
     EXPECT_EQ(lookValue(ini), 1);
-    // Ray traced: Remastered with the shadows and reflections traced.
+    // Enhanced RT: Enhanced with the shadows and reflections traced.
     setChoice(ini, look, 2);
     EXPECT_EQ(lookValue(ini), 2);
     EXPECT_EQ(tweakValue(ini, "SunShadows"), 3);
@@ -149,7 +149,7 @@ TEST(Tweaks, LookPresets) {
     setChoice(ini, look, 0);
     EXPECT_EQ(lookValue(ini), 0);
     EXPECT_FALSE(postProcessFromTweaks(ini).active());
-    // Every setting of the Remastered look names a tweak and lies in range.
+    // Every setting of the Enhanced look (kRemasteredLook) names a tweak and lies in range.
     for (const LookSetting& l : kRemasteredLook) {
         const Tweak* t = findTweak(l.key);
         ASSERT_NE(t, nullptr) << l.key;
