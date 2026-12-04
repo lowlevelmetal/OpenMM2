@@ -187,8 +187,11 @@ void GibRenderer::flush(GibPicture picture, bool decal) {
     call.indexType = render::IndexType::U32;
     call.count = static_cast<std::uint32_t>(m_indices.size());
     call.textures[0] = {texture->handle, texture->sampler};
+    // VertexAlbedo: the vertex colour is the blood's own, so the OpenMM2 night lights tint it red (they
+    // add nothing while they are off).
     call.constants.flags = render::DrawFlag::Texture0 | render::DrawFlag::VertexColor |
-                           render::DrawFlag::Lighting | render::DrawFlag::Fog;
+                           render::DrawFlag::Lighting | render::DrawFlag::Fog |
+                           render::DrawFlag::VertexAlbedo;
     call.state.blend = render::BlendMode::Alpha;
     call.state.depthWrite = false;
     call.state.cull = render::CullMode::None;
@@ -262,7 +265,9 @@ void GibRenderer::drawPieces(const PedGibs& gibs, const Camera& camera, const Fr
         m_device.uploadTransient(render::BufferKind::Index, std::span<const std::uint32_t>(m_indices));
     call.indexType = render::IndexType::U32;
     call.count = static_cast<std::uint32_t>(m_indices.size());
-    call.constants.flags = render::DrawFlag::VertexColor | render::DrawFlag::Lighting | render::DrawFlag::Fog;
+    // VertexAlbedo: the pieces' own colours, as the blood's (flush).
+    call.constants.flags = render::DrawFlag::VertexColor | render::DrawFlag::Lighting |
+                           render::DrawFlag::Fog | render::DrawFlag::VertexAlbedo;
     // As AiRenderer draws the pedestrians.
     call.state.cull = render::CullMode::Back;
     call.state.frontFace = render::FrontFace::CounterClockwise;
