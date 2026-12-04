@@ -1,5 +1,6 @@
 // Which cell of an MM1 city a point is in (city::Mm1CellLocator), from
 // invented footprint sets written as bnd/<city>_hitid.bnd.
+#include "TestData.h"
 #include "asset/AssetTestUtil.h"
 #include "city/Mm1CellLocator.h"
 #include "vfs/DirectoryFs.h"
@@ -51,21 +52,16 @@ std::vector<std::byte> hitId(const std::vector<Square>& squares) {
 
 // Loads the squares through Mm1CellLocator::load, as a city "test".
 std::optional<Mm1CellLocator> locatorOf(const std::vector<Square>& squares, std::string* error = nullptr) {
-    namespace fs = std::filesystem;
-    // A folder of the test's own: ctest runs the tests of this file side by side.
-    const fs::path root = fs::temp_directory_path() /
-                          ("openmm2_test_mm1_locator_" +
-                           std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
-    fs::remove_all(root);
-    fs::create_directories(root / "mm1" / "bnd");
+    // A folder of the test's and process's own, removed when this returns.
+    const test::TempDir dir("mm1_locator");
+    const std::filesystem::path& root = dir.path();
+    std::filesystem::create_directories(root / "mm1" / "bnd");
     const auto bytes = hitId(squares);
     std::ofstream(root / "mm1" / "bnd" / "test_hitid.bnd", std::ios::binary)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     vfs::Vfs v;
     v.mount(std::make_shared<vfs::DirectoryFs>(root));
-    auto loc = Mm1CellLocator::load(v, "test", error);
-    fs::remove_all(root);
-    return loc;
+    return Mm1CellLocator::load(v, "test", error);
 }
 
 } // namespace

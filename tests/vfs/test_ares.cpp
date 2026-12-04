@@ -175,30 +175,17 @@ std::vector<std::byte> oneFileArchive(std::string_view name, std::string_view ex
     return d;
 }
 
-struct TempDir {
-    std::filesystem::path path;
-    TempDir() {
-        const std::string test = ::testing::UnitTest::GetInstance()->current_test_info()->name();
-        path = std::filesystem::temp_directory_path() / ("openmm2_ares_" + test);
-        std::filesystem::remove_all(path);
-        std::filesystem::create_directories(path);
-    }
-    ~TempDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
-};
-
 } // namespace
 
 // Picking CORE.AR itself mounts UI.AR and AUDIO.AR from its folder too, as
 // picking the folder does (whatever the case of their names).
 TEST(Mm1Source, CoreArMountsUiAndAudioBesideIt) {
-    TempDir dir;
-    ASSERT_TRUE(file::writeAtomic(dir.path / "CORE.AR", oneFileArchive("CORE", "TXT", "core")));
-    ASSERT_TRUE(file::writeAtomic(dir.path / "Ui.ar", oneFileArchive("UI", "TXT", "ui")));
-    ASSERT_TRUE(file::writeAtomic(dir.path / "audio.AR", oneFileArchive("AUDIO", "TXT", "audio")));
-    for (const auto& source : {dir.path / "CORE.AR", dir.path}) {
+    const test::TempDir temp("ares");
+    const std::filesystem::path& dir = temp.path();
+    ASSERT_TRUE(file::writeAtomic(dir / "CORE.AR", oneFileArchive("CORE", "TXT", "core")));
+    ASSERT_TRUE(file::writeAtomic(dir / "Ui.ar", oneFileArchive("UI", "TXT", "ui")));
+    ASSERT_TRUE(file::writeAtomic(dir / "audio.AR", oneFileArchive("AUDIO", "TXT", "audio")));
+    for (const auto& source : {dir / "CORE.AR", dir}) {
         vfs::Vfs v;
         std::string err;
         ASSERT_TRUE(vfs::mountMm1Source(v, source, &err)) << err;
@@ -208,11 +195,11 @@ TEST(Mm1Source, CoreArMountsUiAndAudioBesideIt) {
         EXPECT_FALSE(v.exists("ui.txt")); // only under the prefix
     }
     // CORE.AR on its own still mounts.
-    std::filesystem::remove(dir.path / "Ui.ar");
-    std::filesystem::remove(dir.path / "audio.AR");
+    std::filesystem::remove(dir / "Ui.ar");
+    std::filesystem::remove(dir / "audio.AR");
     vfs::Vfs v;
     std::string err;
-    ASSERT_TRUE(vfs::mountMm1Source(v, dir.path / "CORE.AR", &err)) << err;
+    ASSERT_TRUE(vfs::mountMm1Source(v, dir / "CORE.AR", &err)) << err;
     EXPECT_TRUE(v.exists("mm1/core.txt"));
     EXPECT_FALSE(v.exists("mm1/ui.txt"));
 }

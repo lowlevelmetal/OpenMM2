@@ -875,15 +875,14 @@ TEST(CopsAndRobbers, RetailLocations) {
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <random>
 
 // MM1's copswaypoints.csv (made-up places here): fixed sets of three rows,
 // the bank, the gold and the hideout (mmMultiCR::LoadCSV / ResetPositions),
 // a last incomplete set ignored; each new set is a random other one
 // (GetRandomIndex), the first excluded at the start.
 TEST(CopsAndRobbers, Mm1FixedSets) {
-    const auto dir =
-        std::filesystem::temp_directory_path() / std::format("openmm2_crsets_{}", std::random_device{}());
+    const test::TempDir temp("crsets");
+    const std::filesystem::path& dir = temp.path();
     std::filesystem::create_directories(dir / "race" / "testcity");
     {
         std::ofstream f(dir / "race" / "testcity" / "copswaypoints.csv", std::ios::binary);
@@ -894,7 +893,6 @@ TEST(CopsAndRobbers, Mm1FixedSets) {
     vfs::Vfs v;
     v.mount(std::make_shared<vfs::DirectoryFs>(dir));
     const auto loc = loadCrLocationsIn(v, "race/testcity/");
-    std::filesystem::remove_all(dir);
     ASSERT_TRUE(loc);
     EXPECT_TRUE(loc->points.empty());
     ASSERT_EQ(loc->sets.size(), 3u);

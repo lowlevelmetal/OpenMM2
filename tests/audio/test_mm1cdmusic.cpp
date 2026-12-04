@@ -1,5 +1,6 @@
 // MM1's CD music: GetCDTrack's choice, cue sheets and the player, on invented discs written to a temporary
 // folder.
+#include "TestData.h"
 #include "audio/Mm1CdMusic.h"
 
 #include <gtest/gtest.h>
@@ -30,20 +31,6 @@ std::set<int> tracksFor(Mm1CdTrackRequest request) {
     }
     return seen;
 }
-
-// A folder of its own under the system's temporary folder, removed afterwards.
-struct TempDir {
-    std::filesystem::path path;
-    TempDir() {
-        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-        path = std::filesystem::temp_directory_path() / ("openmm2-cd-" + std::to_string(stamp));
-        std::filesystem::create_directories(path);
-    }
-    ~TempDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
-};
 
 constexpr std::size_t kSector = 2352;
 
@@ -158,20 +145,20 @@ TEST(CueSheet, RejectsMalformedSheetsWithoutThrowing) {
 }
 
 TEST(Mm1CdMusic, PlaysRepeatsStopsAndResumesACueSheetsTracks) {
-    TempDir dir;
+    const mm2::test::TempDir dir("mm1cd");
     // Track 1: 10 sectors of data; track 2: 20 sectors of one level; track 3: 15 sectors of another.
     std::vector<std::int16_t> image;
     appendSectors(image, 10, 0x1234, 0x5678);
     appendSectors(image, 20, 1000, -1000);
     appendSectors(image, 15, 2000, -2000);
-    writeFile(dir.path / "invented disc.bin", std::as_bytes(std::span(image)));
+    writeFile(dir.path() / "invented disc.bin", std::as_bytes(std::span(image)));
     const std::string cue = "FILE \"invented disc.bin\" BINARY\n"
                             "TRACK 01 MODE1/2352\nINDEX 01 00:00:00\n"
                             "TRACK 02 AUDIO\nINDEX 01 00:00:10\n"
                             "TRACK 03 AUDIO\nINDEX 01 00:00:30\n";
-    writeFile(dir.path / "invented.cue", bytesOf(cue));
+    writeFile(dir.path() / "invented.cue", bytesOf(cue));
 
-    const auto music = Mm1CdMusic::open(dir.path / "invented.cue", 44100);
+    const auto music = Mm1CdMusic::open(dir.path() / "invented.cue", 44100);
     ASSERT_TRUE(music);
     EXPECT_TRUE(music->scanned());
     EXPECT_EQ(music->trackCount(), 2);
@@ -213,12 +200,12 @@ TEST(Mm1CdMusic, PlaysRepeatsStopsAndResumesACueSheetsTracks) {
 }
 
 TEST(Mm1CdMusic, StopRightAfterPlayStaysSilent) {
-    TempDir dir;
+    const mm2::test::TempDir dir("mm1cd");
     std::vector<std::int16_t> image;
     appendSectors(image, 600, 3000, 3000);
-    writeFile(dir.path / "a.bin", std::as_bytes(std::span(image)));
-    writeFile(dir.path / "a.cue", bytesOf("FILE a.bin BINARY\nTRACK 02 AUDIO\nINDEX 01 00:00:00\n"));
-    const auto music = Mm1CdMusic::open(dir.path / "a.cue", 48000);
+    writeFile(dir.path() / "a.bin", std::as_bytes(std::span(image)));
+    writeFile(dir.path() / "a.cue", bytesOf("FILE a.bin BINARY\nTRACK 02 AUDIO\nINDEX 01 00:00:00\n"));
+    const auto music = Mm1CdMusic::open(dir.path() / "a.cue", 48000);
     ASSERT_TRUE(music);
     for (int i = 0; i < 20; ++i) {
         ASSERT_TRUE(music->play(2));
@@ -232,19 +219,19 @@ TEST(Mm1CdMusic, StopRightAfterPlayStaysSilent) {
 }
 
 TEST(Mm1CdMusic, RejectsWhatIsNotACdImage) {
-    TempDir dir;
-    EXPECT_FALSE(Mm1CdMusic::open(dir.path / "missing.bin", 48000));
-    EXPECT_FALSE(Mm1CdMusic::open(dir.path / "missing.cue", 48000));
+    const mm2::test::TempDir dir("mm1cd");
+    EXPECT_FALSE(Mm1CdMusic::open(dir.path() / "missing.bin", 48000));
+    EXPECT_FALSE(Mm1CdMusic::open(dir.path() / "missing.cue", 48000));
     const std::vector<std::byte> small(kSector * 200, std::byte{0});
-    writeFile(dir.path / "zeros.bin", small);
-    EXPECT_FALSE(Mm1CdMusic::open(dir.path / "zeros.bin", 48000)); // no ISO volume descriptor
+    writeFile(dir.path() / "zeros.bin", small);
+    EXPECT_FALSE(Mm1CdMusic::open(dir.path() / "zeros.bin", 48000)); // no ISO volume descriptor
     // A cue sheet whose only audio track's file is missing.
-    writeFile(dir.path / "b.cue", bytesOf("FILE nothere.bin BINARY\nTRACK 02 AUDIO\nINDEX 01 00:00:00\n"));
-    EXPECT_FALSE(Mm1CdMusic::open(dir.path / "b.cue", 48000));
+    writeFile(dir.path() / "b.cue", bytesOf("FILE nothere.bin BINARY\nTRACK 02 AUDIO\nINDEX 01 00:00:00\n"));
+    EXPECT_FALSE(Mm1CdMusic::open(dir.path() / "b.cue", 48000));
 }
 
 TEST(Mm1CdMusic, ScansARawImageForItsTracks) {
-    TempDir dir;
+    const mm2::test::TempDir dir("mm1cd");
     // A 200-sector data track (an ISO volume descriptor in sector 16 giving its size), then 1600 sectors of
     // sound, 100 silent, 1700 of sound and 1200 nearly silent.
     constexpr std::size_t kData = 200;
@@ -259,9 +246,9 @@ TEST(Mm1CdMusic, ScansARawImageForItsTracks) {
     appendSectors(image, 100, 0, 0);
     appendSectors(image, 1700, 5000, -5000);
     appendSectors(image, 1200, 3, -3);
-    writeFile(dir.path / "raw.bin", std::as_bytes(std::span(image)));
+    writeFile(dir.path() / "raw.bin", std::as_bytes(std::span(image)));
 
-    const auto music = Mm1CdMusic::open(dir.path / "raw.bin", 44100);
+    const auto music = Mm1CdMusic::open(dir.path() / "raw.bin", 44100);
     ASSERT_TRUE(music);
     for (int i = 0; i < 500 && !music->scanned(); ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -277,6 +264,6 @@ TEST(Mm1CdMusic, ScansARawImageForItsTracks) {
 
     // Destroyed while it scans: the scan stops rather than holding it up.
     const auto start = std::chrono::steady_clock::now();
-    Mm1CdMusic::open(dir.path / "raw.bin", 44100).reset();
+    Mm1CdMusic::open(dir.path() / "raw.bin", 44100).reset();
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
 }

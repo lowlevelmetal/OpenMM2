@@ -1,22 +1,15 @@
 // MM1's drawbridges (mmBridgeSet / mmAnimDOF) in game::world::Mm1Bridges.
+#include "TestData.h"
 #include "game/world/Mm1Bridges.h"
-
 #include "vfs/DirectoryFs.h"
 
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <filesystem>
-#include <format>
 #include <fstream>
 #include <limits>
 #include <numbers>
-
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <unistd.h>
-#endif
 
 using namespace mm2;
 using namespace mm2::game::world;
@@ -57,26 +50,9 @@ city::Mm1City cityWithOneBridge() {
 // A tune folder of its own for each test and process (two build trees may
 // run the tests at once), removed when the test ends however it ends.
 struct TempTune {
-    std::filesystem::path dir;
-    TempTune() {
-#ifdef _WIN32
-        const auto pid = static_cast<unsigned long>(_getpid());
-#else
-        const auto pid = static_cast<unsigned long>(getpid());
-#endif
-        dir = std::filesystem::temp_directory_path() /
-              std::format("openmm2_mm1bridges_{}_{}",
-                          ::testing::UnitTest::GetInstance()->current_test_info()->name(), pid);
-        std::error_code ec;
-        std::filesystem::remove_all(dir, ec);
-        std::filesystem::create_directories(dir / "mm1" / "tune");
-    }
-    ~TempTune() {
-        std::error_code ec;
-        std::filesystem::remove_all(dir, ec);
-    }
-    TempTune(const TempTune&) = delete;
-    TempTune& operator=(const TempTune&) = delete;
+    test::TempDir temp{"mm1bridges"};
+    std::filesystem::path dir = temp.path();
+    TempTune() { std::filesystem::create_directories(dir / "mm1" / "tune"); }
 };
 
 // One room everywhere, counting the lookups.

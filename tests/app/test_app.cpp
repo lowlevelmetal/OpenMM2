@@ -1,3 +1,4 @@
+#include "TestData.h"
 #include "app/CommandLine.h"
 #include "app/Context.h"
 #include "app/GameData.h"
@@ -51,7 +52,8 @@ TEST(CommandLine, Errors) {
 }
 
 TEST(Settings, RoundTripKeepsUnknownSections) {
-    const auto path = std::filesystem::temp_directory_path() / "openmm2_settings_test.ini";
+    const test::TempDir dir("settings");
+    const auto path = dir.path() / "settings.ini";
     {
         app::Settings s;
         s.ini.parse("[Display]\nWidth=3440\n");
@@ -66,12 +68,12 @@ TEST(Settings, RoundTripKeepsUnknownSections) {
     EXPECT_FLOAT_EQ(t.musicVolume, 0.25f);
     EXPECT_FALSE(t.upnp);
     EXPECT_EQ(t.ini.getInt("Display", "Width", 0), 3440);
-    std::filesystem::remove(path);
 }
 
 // OpenMM2's PED GIBS is an extra: off unless the player turns it on.
 TEST(Settings, PedestrianGibsAreOffByDefaultAndKept) {
-    const auto path = std::filesystem::temp_directory_path() / "openmm2_settings_gibs.ini";
+    const test::TempDir dir("settings");
+    const auto path = dir.path() / "settings.ini";
     app::Settings s;
     EXPECT_FALSE(s.pedestrianGibs);
     s.ini.parse("[Game]\nMetricUnits=true\n"); // a file from before the option
@@ -88,13 +90,13 @@ TEST(Settings, PedestrianGibsAreOffByDefaultAndKept) {
     ASSERT_TRUE(t.save(path));
     s.load(path);
     EXPECT_FALSE(s.pedestrianGibs);
-    std::filesystem::remove(path);
 }
 
 // Saving drops the [Tweaks] keys no row reads, matching them as IniFile reads
 // them: whatever their case.
 TEST(Settings, SaveDropsOnlyUnknownTweaks) {
-    const auto path = std::filesystem::temp_directory_path() / "openmm2_settings_tweaks.ini";
+    const test::TempDir dir("settings");
+    const auto path = dir.path() / "settings.ini";
     app::Settings s;
     s.ini.parse("[Tweaks]\nsunshadows=2\nNoSuchTweak=1\nFREELOOK=1\n");
     ASSERT_EQ(app::tweakValue(s.ini, "SunShadows"), 2);
@@ -104,13 +106,13 @@ TEST(Settings, SaveDropsOnlyUnknownTweaks) {
     EXPECT_EQ(app::tweakValue(t.ini, "SunShadows"), 2);
     EXPECT_TRUE(app::tweakOn(t.ini, "FreeLook"));
     EXPECT_FALSE(t.ini.get(app::kTweaksSection, "NoSuchTweak").has_value());
-    std::filesystem::remove(path);
 }
 
 // OpenMM2's MM1 source: kept while set, and gone from the file once the
 // Options page unlinks it.
 TEST(Settings, Mm1SourceIsRemovedWhenUnlinked) {
-    const auto path = std::filesystem::temp_directory_path() / "openmm2_settings_mm1.ini";
+    const test::TempDir dir("settings");
+    const auto path = dir.path() / "settings.ini";
     app::Settings s;
     s.mm1Source = "/discs/mm1-copy.iso";
     ASSERT_TRUE(s.save(path));
@@ -123,7 +125,6 @@ TEST(Settings, Mm1SourceIsRemovedWhenUnlinked) {
     u.load(path);
     EXPECT_TRUE(u.mm1Source.empty());
     EXPECT_FALSE(u.ini.get("GameData", "MM1Source").has_value());
-    std::filesystem::remove(path);
 }
 
 TEST(Settings, AudioOptionsFollowMM2) {
@@ -136,7 +137,8 @@ TEST(Settings, AudioOptionsFollowMM2) {
     EXPECT_FLOAT_EQ(d.musicVolume, 1.0f);
     EXPECT_FLOAT_EQ(d.balance, 0.0f);
 
-    const auto path = std::filesystem::temp_directory_path() / "openmm2_settings_audio.ini";
+    const test::TempDir dir("settings");
+    const auto path = dir.path() / "settings.ini";
     {
         app::Settings s;
         s.music = true;
@@ -166,7 +168,6 @@ TEST(Settings, AudioOptionsFollowMM2) {
     EXPECT_EQ(u.soundQuality, 0);
     // MM2 plays the 22 kHz sounds at every quality (InitAudioManager).
     EXPECT_TRUE(u.audioHighQuality);
-    std::filesystem::remove(path);
 }
 
 TEST(GameData, RejectsNonGameFolder) {
