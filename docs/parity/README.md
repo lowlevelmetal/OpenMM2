@@ -167,8 +167,8 @@ audited in [openmm2-only.md](openmm2-only.md).
 
 The 59 files the merge of the enhancements into 0.5.0 added (2026-12-04:
 the F2 panel's tweaks, the render extras and ray tracing, the frame timing
-aids, MM1's Chicago and its tools) are class O, with their lines as of the
-merge's fixes. The Chicago files (`Mm1*`, `Bms`, `Dlp`, `AresArchive`,
+aids, MM1's Chicago and its tools) are class O, with their lines counted at
+commit 2f67fc6. The Chicago files (`Mm1*`, `Bms`, `Dlp`, `AresArchive`,
 `PrefixFs`) read MM1's data and run only for an MM1 city; where they follow
 MM1's code it is Open1560's (Copyright (C) 2020 Brick, GPL-3.0-or-later), as
 each such file says. The others run only with a `[Tweaks]` row or a debug
@@ -251,15 +251,15 @@ Chicago (MM1)".
 | `src/app/frontend/Showroom.h` | 78 | P | mm2-frontend |
 | `src/app/main.cpp` | 104 | O | - |
 | `src/asset/Bms.cpp` | 245 | O | - |
-| `src/asset/Bms.h` | 85 | O | - |
+| `src/asset/Bms.h` | 86 | O | - |
 | `src/asset/Bound.cpp` | 304 | F | phys-bounds |
 | `src/asset/Bound.h` | 100 | F | phys-bounds |
 | `src/asset/Dlp.cpp` | 147 | O | - |
-| `src/asset/Dlp.h` | 47 | O | - |
+| `src/asset/Dlp.h` | 48 | O | - |
 | `src/asset/Image.cpp` | 389 | F | formats |
 | `src/asset/Image.h` | 100 | F | formats |
 | `src/asset/Mm1Bound.cpp` | 151 | O | - |
-| `src/asset/Mm1Bound.h` | 67 | O | - |
+| `src/asset/Mm1Bound.h` | 68 | O | - |
 | `src/asset/Mm1TexSheet.cpp` | 167 | O | - |
 | `src/asset/Mm1TexSheet.h` | 89 | O | - |
 | `src/asset/Mtx.cpp` | 24 | F | formats |
@@ -326,13 +326,13 @@ Chicago (MM1)".
 | `src/city/Inst.cpp` | 46 | F | ai-ambient-city |
 | `src/city/Inst.h` | 29 | F | ai-ambient-city |
 | `src/city/Mm1AiMap.cpp` | 495 | O | - |
-| `src/city/Mm1AiMap.h` | 130 | O | - |
+| `src/city/Mm1AiMap.h` | 131 | O | - |
 | `src/city/Mm1CellLocator.cpp` | 159 | O | - |
 | `src/city/Mm1CellLocator.h` | 57 | O | - |
 | `src/city/Mm1City.cpp` | 484 | O | - |
-| `src/city/Mm1City.h` | 196 | O | - |
+| `src/city/Mm1City.h` | 197 | O | - |
 | `src/city/Mm1Instances.cpp` | 153 | O | - |
-| `src/city/Mm1Instances.h` | 97 | O | - |
+| `src/city/Mm1Instances.h` | 98 | O | - |
 | `src/city/PathSet.cpp` | 45 | F | ai-ambient-city |
 | `src/city/PathSet.h` | 36 | F | ai-ambient-city |
 | `src/city/Psdl.cpp` | 320 | F | ai-ambient-city |
@@ -405,12 +405,12 @@ Chicago (MM1)".
 | `src/game/Interpolation.h` | 160 | O | - |
 | `src/game/MeshDraw.cpp` | 88 | P | rendering-fx |
 | `src/game/MeshDraw.h` | 53 | P | rendering-fx |
-| `src/game/Mm1CityRenderer.cpp` | 541 | O | - |
-| `src/game/Mm1CityRenderer.h` | 138 | O | - |
+| `src/game/Mm1CityRenderer.cpp` | 499 | O | - |
+| `src/game/Mm1CityRenderer.h` | 139 | O | - |
 | `src/game/Mm1Level.cpp` | 1044 | O | - |
 | `src/game/Mm1Level.h` | 142 | O | - |
-| `src/game/Mm1Props.cpp` | 299 | O | - |
-| `src/game/Mm1Props.h` | 77 | O | - |
+| `src/game/Mm1Props.cpp` | 290 | O | - |
+| `src/game/Mm1Props.h` | 82 | O | - |
 | `src/game/ModelLibrary.cpp` | 131 | P | rendering-fx |
 | `src/game/ModelLibrary.h` | 68 | P | rendering-fx |
 | `src/game/PlayerVehicle.cpp` | 200 | P | vehicle |
@@ -516,9 +516,9 @@ Chicago (MM1)".
 | `src/game/world/Gizmos.cpp` | 885 | P | mm2-world-objects |
 | `src/game/world/Gizmos.h` | 289 | P | mm2-world-objects |
 | `src/game/world/Mm1Anim.cpp` | 355 | O | - |
-| `src/game/world/Mm1Anim.h` | 131 | O | - |
+| `src/game/world/Mm1Anim.h` | 132 | O | - |
 | `src/game/world/Mm1Bridges.cpp` | 421 | O | - |
-| `src/game/world/Mm1Bridges.h` | 151 | O | - |
+| `src/game/world/Mm1Bridges.h` | 152 | O | - |
 | `src/game/world/PathSpline.cpp` | 146 | P | mm2-world-objects |
 | `src/game/world/PathSpline.h` | 72 | P | mm2-world-objects |
 | `src/net/AmbientState.cpp` | 23 | O | - |
@@ -682,7 +682,7 @@ Chicago (MM1)".
 | `src/ui/Widgets.cpp` | 920 | M | frontend-ui |
 | `src/ui/Widgets.h` | 429 | M | frontend-ui |
 | `src/vfs/AresArchive.cpp` | 193 | O | - |
-| `src/vfs/AresArchive.h` | 58 | O | - |
+| `src/vfs/AresArchive.h` | 59 | O | - |
 | `src/vfs/DaveArchive.cpp` | 163 | M | formats |
 | `src/vfs/DaveArchive.h` | 63 | M | formats |
 | `src/vfs/DirectoryFs.cpp` | 63 | O | - |
