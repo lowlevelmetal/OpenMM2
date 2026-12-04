@@ -436,17 +436,20 @@ void AiRenderer::draw(const ai::World& world, const Camera& camera, const Frustu
     // Pedestrians are dynamic objects too: nothing beyond NoDraw (inferred:
     // MM2 draws them through lvlInstance::IsVisible like the cars).
     for (const auto& ped : world.peds()) {
-        if (!m_showPedestrians)
-            break;
         // Between the AI's last two steps; one put on a road in the last
         // step (aiPedestrian::Reset) is drawn where it is.
         const Mat34 transform =
             m_history ? m_history->transform(drawnKey(Drawn::Pedestrian, static_cast<std::uint64_t>(ped.id)),
                                              ped.transform, ped.placed ? 1u : 0u)
                       : ped.transform;
-        if (transform.m3.dist2(eye) > sq(detail.noDraw) || !frustum.intersectsSphere(transform.m3, 2.0f))
-            continue;
+        // Its room first, whether or not it is drawn: aiPedestrian::Update
+        // moves every pedestrian to its room (lvlLevel::MoveToRoom), and the
+        // room found depends on the last one.
         if (rooms && !roomPasses(m_pedRooms, ped.id, transform.m3).objects)
+            continue;
+        if (!m_showPedestrians) // (OpenMM2 Enhanced's SHOW PEDESTRIANS: the rooms are still followed)
+            continue;
+        if (transform.m3.dist2(eye) > sq(detail.noDraw) || !frustum.intersectsSphere(transform.m3, 2.0f))
             continue;
         if (const asset::PedType* type = pedType(ped.typeName)) {
             float share = m_fades ? limitShare(std::sqrt(transform.m3.dist2(eye)), detail.noDraw) : 1.0f;
