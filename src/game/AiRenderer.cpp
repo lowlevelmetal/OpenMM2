@@ -448,8 +448,6 @@ void AiRenderer::draw(const ai::World& world, const Camera& camera, const Frustu
         // room found depends on the last one.
         if (rooms && !roomPasses(m_pedRooms, ped.id, transform.m3).objects)
             continue;
-        if (!m_showPedestrians) // (OpenMM2's SHOW PEDESTRIANS: the rooms are still followed)
-            continue;
         if (transform.m3.dist2(eye) > sq(detail.noDraw) || !frustum.intersectsSphere(transform.m3, 2.0f))
             continue;
         if (const asset::PedType* type = pedType(ped.typeName)) {
