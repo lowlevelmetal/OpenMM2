@@ -232,6 +232,72 @@ TEST(GameAudio, SurfaceAndSkidSounds) {
     EXPECT_EQ(mixer.activeVoices(), 0);
 }
 
+// MM1's surfaces (an MM1 city's table, as loadSurfaces builds it in clear weather): grass (2) rolls, cobble
+// (3) thumps. mmSurfaceAudio::PlayCobble stops the rolling sound on the way onto cobbles, so grass, then
+// cobbles, then the road leaves nothing playing.
+TEST(GameAudio, Mm1CobblesStopTheGrassLoop) {
+    FakeData data({}, {"surfacegrass", "caroncobble"});
+    SoundBank bank(data.vfs);
+    Mixer mixer(48000);
+    SurfaceTable table;
+    table.surfaces.resize(6);
+    for (auto& d : table.surfaces) {
+        d.mm1 = true;
+        d.wave = "NOSOUND";
+    }
+    auto& grass = table.surfaces[2];
+    grass.wave = "surfacegrass";
+    grass.minVolume = 0.35f, grass.maxVolume = 0.77f, grass.mm1VolumeMultiplier = 0.0529f;
+    grass.minPitch = 0.85f, grass.maxPitch = 1.25f, grass.mm1PitchMultiplier = 1.25f / 60.0f;
+    auto& cobble = table.surfaces[3];
+    cobble.wave = "caroncobble";
+    cobble.mm1Cobble = true;
+    cobble.minVolume = 0.75f, cobble.maxVolume = 0.84f, cobble.mm1VolumeMultiplier = 0.0594f;
+    SurfaceSounds s;
+    s.load(mixer, bank, table, Bus::Effects);
+
+    CarAudioInputs in = grounded();
+    in.speed = 10.0f;
+    for (auto& w : in.wheels)
+        w.surface = 2;
+    s.update(in, 0.1f);
+    EXPECT_EQ(s.currentSurface(), 2);
+    EXPECT_TRUE(s.surfacePlaying(2));
+
+    // A rear wheel on cobbles: the thump takes over (any wheel counts) and the grass stops.
+    in.wheels[3].surface = 3;
+    s.update(in, 0.1f); // 10 m/s for 0.1 s: past PlayCobble's distance of 1
+    EXPECT_FALSE(s.surfacePlaying(2));
+    EXPECT_TRUE(s.surfacePlaying(3));
+    EXPECT_EQ(mixer.activeVoices(), 1);
+
+    // Both front wheels on cobbles, then all four on the road (sound 0, no rolling sound).
+    in.wheels[0].surface = in.wheels[1].surface = 3;
+    s.update(in, 0.1f);
+    EXPECT_EQ(s.currentSurface(), 3);
+    EXPECT_FALSE(s.surfacePlaying(2));
+    for (auto& w : in.wheels)
+        w.surface = 0;
+    s.update(in, 0.1f);
+    EXPECT_EQ(s.currentSurface(), 0);
+    EXPECT_FALSE(s.surfacePlaying(2));
+    EXPECT_FALSE(s.surfacePlaying(3));
+    EXPECT_EQ(mixer.activeVoices(), 0);
+
+    // Grass again, then straight onto cobbles with the front wheels: the same.
+    for (auto& w : in.wheels)
+        w.surface = 2;
+    s.update(in, 0.1f);
+    EXPECT_TRUE(s.surfacePlaying(2));
+    in.wheels[0].surface = in.wheels[1].surface = 3;
+    s.update(in, 0.1f);
+    EXPECT_FALSE(s.surfacePlaying(2));
+    for (auto& w : in.wheels)
+        w.surface = 0;
+    s.update(in, 0.1f);
+    EXPECT_EQ(mixer.activeVoices(), 0);
+}
+
 TEST(GameAudio, AirborneNeedsGroundThreeMetresBelow) {
     FakeData data({}, {"tireskid1"});
     SoundBank bank(data.vfs);

@@ -193,6 +193,8 @@ public:
     bool skidding() const { return m_skidding; }
     // Whether skid sample k of the current surface is playing.
     bool skidPlaying(int k) const;
+    // Whether the rolling (or MM1 cobble) sample of surface entry `index` is playing.
+    bool surfacePlaying(int index) const;
     // vehSurfaceAudio::UpdateAir: all four wheels off the ground with ground
     // 3 to 33 m below (the "big air" the music reacts to); cleared on landing.
     bool airborne() const { return m_airborne; }
@@ -238,6 +240,7 @@ private:
     float m_wobbleDistance = 0.0f;
     float m_dt = 0.0f;           // the frame time of the current update
     float m_cobbleDistance = 0.0f; // MM1 PlayCobble's accumulator
+    bool m_onCobbles = false;      // MM1: PlayCobble made cobble (3) the surface of the shared sound
     bool m_mm1 = false;
 };
 

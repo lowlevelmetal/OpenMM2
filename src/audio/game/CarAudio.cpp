@@ -525,6 +525,7 @@ void SurfaceSounds::load(Mixer& mixer, SoundBank& bank, const SurfaceTable& tabl
     for (const auto& d : table.surfaces)
         m_mm1 = m_mm1 || d.mm1;
     m_cobbleDistance = 0.0f;
+    m_onCobbles = false;
     m_surface = 0;
     m_previous = -1;
     m_skidding = false;
@@ -573,6 +574,11 @@ bool SurfaceSounds::skidPlaying(int k) const {
         return false;
     const auto& skids = m_entries[static_cast<std::size_t>(m_surface)].skids;
     return k >= 0 && static_cast<std::size_t>(k) < skids.size() && skids[static_cast<std::size_t>(k)].playing();
+}
+
+bool SurfaceSounds::surfacePlaying(int index) const {
+    return index >= 0 && static_cast<std::size_t>(index) < m_entries.size() &&
+           m_entries[static_cast<std::size_t>(index)].surface.playing();
 }
 
 bool SurfaceSounds::surfaceChanged(const CarAudioInputs& in) const {
@@ -637,10 +643,24 @@ void SurfaceSounds::stop() {
     m_suspension.stop();
     m_wobble.stop();
     m_skidding = false;
+    m_onCobbles = false;
 }
 
 void SurfaceSounds::updateSurface(const CarAudioInputs& in, bool positioned, float attenuation, float pan) {
     const int grounded = groundedWheels(in);
+    const bool rolling = 2 <= grounded && kSurfaceMinSpeed < in.speed && !skidPlayingOn(m_surface);
+    // MM1 (UpdateSurface -> PlayCobble): while rolling, any wheel on cobblestone (sound 3) thumps once per
+    // distance travelled instead. (Not in snow: UpdateSurfaceSnow has no cobble thump.)
+    bool cobble = false;
+    if (m_mm1 && !positioned && rolling)
+        for (const auto& w : in.wheels)
+            cobble = cobble || (surfaceSoundIndex({}, w.surface) == 3 && entry(3) && entry(3)->def.mm1Cobble);
+    if (m_onCobbles && !cobble) {
+        // MM1's surfaces share one AudSound, so whatever follows the cobbles (another surface, a skid, too
+        // slow, in the air) stops the thump.
+        stopSurface(3);
+        m_onCobbles = false;
+    }
     if (grounded < 2) {
         stopSurface(m_surface);
         if (positioned)
@@ -657,25 +677,25 @@ void SurfaceSounds::updateSurface(const CarAudioInputs& in, bool positioned, flo
     }
     if (!positioned)
         m_airborne = false;
-    if (kSurfaceMinSpeed < in.speed && !skidPlayingOn(m_surface)) {
-        // MM1 (UpdateSurface -> PlayCobble): any wheel on cobblestone (sound 3)
-        // thumps once per distance travelled.
-        if (m_mm1 && !positioned) {
-            // (Not in snow: UpdateSurfaceSnow has no cobble thump.)
-            bool cobble = false;
-            for (const auto& w : in.wheels)
-                cobble = cobble || (surfaceSoundIndex({}, w.surface) == 3 && entry(3) && entry(3)->def.mm1Cobble);
-            if (cobble) {
-                if (Entry* c = entry(3)) {
-                    m_cobbleDistance += in.speed * 5280.0f * std::bit_cast<float>(0x3991A2B4u) * m_dt;
-                    if (1.0f <= m_cobbleDistance && c->surface.valid() && !c->surface.playing()) {
-                        c->surface.setVolume(surfaceVolumeFor(c->def, in.speed) * attenuation);
-                        c->surface.playOnce();
-                        m_cobbleDistance = 0.0f;
-                    }
-                }
-                return;
+    if (rolling) {
+        if (cobble) {
+            // PlayCobble: on the way onto the cobbles the shared sound stops, whichever surface it was
+            // rolling on (the surface tracked here may have moved on already: UpdateSkid follows the front
+            // wheels).
+            if (!m_onCobbles) {
+                for (Entry& e : m_entries)
+                    e.surface.stop();
+                m_onCobbles = true;
             }
+            if (Entry* c = entry(3)) {
+                m_cobbleDistance += in.speed * 5280.0f * std::bit_cast<float>(0x3991A2B4u) * m_dt;
+                if (1.0f <= m_cobbleDistance && c->surface.valid() && !c->surface.playing()) {
+                    c->surface.setVolume(surfaceVolumeFor(c->def, in.speed) * attenuation);
+                    c->surface.playOnce();
+                    m_cobbleDistance = 0.0f;
+                }
+            }
+            return;
         }
         selectSurface(in, positioned);
         Entry* e = entry(m_surface);
