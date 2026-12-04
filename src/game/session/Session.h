@@ -386,6 +386,7 @@ private:
     RaceSetup m_setup;
     const Strings* m_strings = nullptr;
     std::string m_city;
+    bool m_mm1City = false; // OpenMM2: the city is MM1's (CityData::mm1)
     SessionOptions m_options;
 
     std::vector<Checkpoint> m_checkpoints;

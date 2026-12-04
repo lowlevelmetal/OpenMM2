@@ -1,3 +1,8 @@
+/*
+    OpenMM2 - the race rules. What a wrecked checkpoint race asks of the
+    audio in an MM1 city (mmGameSingle::UpdateGame) is derived from Open1560
+    (code/midtown/game.asm), Copyright (C) 2020 Brick, GPL-3.0-or-later.
+*/
 #include "game/session/Session.h"
 
 #include "core/Log.h"
@@ -145,6 +150,7 @@ std::unique_ptr<Session> Session::create(const RaceConfig& config, const city::C
     s->m_setup = std::move(*setup);
     s->m_strings = &strings;
     s->m_city = str::lower(city.info.mapName);
+    s->m_mm1City = city.mm1.has_value();
     s->m_options = options;
     s->m_opponents.resize(s->m_setup.opponents.size());
     s->m_oppEnabled.assign(s->m_setup.opponents.size(), 0);
@@ -1402,8 +1408,11 @@ void Session::updateRace(float dt, const PlayerState& player) {
             m_wp.stopped = true;
             push(EventType::Wrecked);
             sound(GameSound::DamageLose);
-            if (mode() == GameMode::Blitz)
-                speech(SpeechCue::DamagePenalty); // mmSingleBlitz::UpdateGame
+            // MM2's mmSingleRace has no damage line here (its QueueInCopVoice is empty). In an MM1 city,
+            // MM1's mmGameSingle::UpdateGame (Open1560's game.asm) queues the police line, or else plays
+            // the announcer's damage line, as a blitz wreck does: the race screen does both on this cue.
+            if (m_mm1City)
+                speech(SpeechCue::DamagePenalty);
             m_damagedOut = m_engineSilenced = true; // StopSegment(1), SilenceEngine(1)
             setMessage(mt.wreck, "Game over!", 5.0f, false);
             endRace(false, false, kPostRace, PlayerHold::Undrivable);

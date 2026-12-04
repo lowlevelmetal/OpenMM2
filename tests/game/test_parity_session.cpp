@@ -476,6 +476,41 @@ TEST(ParitySession, ModesCueTheAnnouncer) {
     EXPECT_EQ(cues(SpeechCue::PreRace), 2);
 }
 
+// A wreck's damage line: mmSingleBlitz::UpdateGame plays it, mmSingleRace::UpdateGame does not. In an MM1
+// city (OpenMM2's Chicago; here London's race files with the MM1 flag set) a checkpoint wreck asks for it
+// too, as MM1's mmGameSingle::UpdateGame queues the police line or else plays PlayEndRaceDamage (the race
+// screen picks between them on the cue).
+TEST(ParitySession, WreckDamageLineFollowsTheModeAndTheCity) {
+    MM2_REQUIRE_GAME_DATA();
+    ASSERT_TRUE(parityRetail());
+    for (const bool mm1 : {false, true}) {
+        for (const GameMode mode : {GameMode::Checkpoint, GameMode::Blitz}) {
+            city::CityData data = parityRetail()->london;
+            if (mm1)
+                data.mm1.emplace();
+            RaceConfig cfg;
+            cfg.mode = mode;
+            cfg.city = "london";
+            cfg.raceIndex = 0;
+            SessionOptions options;
+            options.seed = 11;
+            std::string error;
+            auto s = Session::create(cfg, data, *test::gameData(), parityRetail()->strings, &error, options);
+            ASSERT_TRUE(s) << error;
+            RaceRun r(*s);
+            r.countdown();
+            r.player.wrecked = true;
+            r.tick();
+            ASSERT_EQ(s->phase(), Phase::PostRace);
+            int lines = 0;
+            for (const auto& e : r.events)
+                lines += e.type == EventType::Speech && e.index == static_cast<int>(SpeechCue::DamagePenalty);
+            EXPECT_EQ(lines, mode == GameMode::Blitz || mm1 ? 1 : 0)
+                << (mm1 ? "MM1 city, " : "MM2 city, ") << (mode == GameMode::Blitz ? "blitz" : "checkpoint");
+        }
+    }
+}
+
 // aiMap::Update runs the light sets after the racers and police: the race
 // defers them, and they then advance by the steps the update took.
 TEST(ParitySession, DeferredLightsCatchUp) {
