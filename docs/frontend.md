@@ -236,7 +236,10 @@ Positions come from `tune/widget.csv` by the widget's creation index in MM2's me
   shown only for circuits and read-only until the race is passed. In other
   modes `race_cov.jpg` covers them at 290,93.
 * LOCALE 9–11: San Francisco first (`mmCityList::LoadAll`), clamping arrows.
-  A city change goes back to the first race and its defaults.
+  A city change goes back to the first race and its defaults. OpenMM2: with
+  MM1's disc linked (Options, below) MM1's Chicago is listed too; the cities
+  after San Francisco are in map-name order, so it comes before London
+  (formats/mm1city.md, "In the game").
 * TIME 12–14 (strings 629–632) and WEATHER 15–17 (strings 625–628).
 * Density sliders 18–20 at 450,316/350/384, 183 wide.
 * Map 22 at 22,194, 242×184: `<RaceDir>_map<roam|race<n>|circuit<n>|blitz<n>>.jpg`.
@@ -334,14 +337,21 @@ Audio, 4 Graphics, 5 Control, 41 Customize, 34 About), checked against MM2's
   GRAPHICS 439,415, then the strip's PREV; OPTIONS on the strip is lit. Help
   pictures `opt_tabt/taud/tctl/tgfx` follow the focus. OpenMM2 adds a disc
   panel (`DiscsPanel`, not in MM2) on the art's upper left, 32–408 × 50–242
-  and translucent: a line on the race's F2 panel, where MM2's data was
-  found, and MM1's disc for its Chicago (`[GameData] MM1Source`): LINKED
-  when Chicago is in the city list, NEXT START or REMOVED after a change
-  (applied at the next start), NOT FOUND with the reason when the start-up
-  mount failed or the source holds no MM1 city, else NOT LINKED; a file the
-  dialog refuses is reported on the card. Its Choose disc... and Remove
-  buttons take only the mouse: the panel is no focus stop, so MM2's keyboard
-  order above is unchanged (a gamepad's A does not press them).
+  and translucent: a line on the race's F2 panel ("F2 in a race: OpenMM2's
+  graphics options and enhancements."), a card for MM2's data (FOUND, with
+  the file and folder start-up mounted, else NOT FOUND) and a card for
+  MM1's disc for its Chicago (`[GameData] MM1Source`): LINKED when Chicago
+  is in the city list, NEXT START or REMOVED after a change (applied at the
+  next start), NOT FOUND with the reason when the start-up mount failed or
+  the source holds no MM1 city, else NOT LINKED. Choose disc... links one:
+  a file dialog for an MM1 disc image or `CORE.AR` (`.iso`, `.img`, `.bin`,
+  `.cue`, `.mdf`, `.ar`, or any file), keeping the pick only when it mounts
+  and holds MM1's Chicago (`vfs::mountMm1Source`, `city::hasMm1City`; a
+  refused file is reported on the card); Remove, shown while a disc is
+  chosen, unlinks it. `OPENMM2_MM1_SOURCE` overrides the choice, and the
+  card says so. Both buttons take only the mouse: the panel is no focus
+  stop, so MM2's keyboard order above is unchanged (a gamepad's A does not
+  press them).
 * **Sub-pages** start with DEFAULTS (347,379; 346,379 on Control/Customize),
   CANCEL (290,415) and DONE (439,415). DEFAULTS asks with `odef_dlg` and
   applies the defaults without saving; CANCEL and Escape restore the
@@ -367,17 +377,25 @@ Audio, 4 Graphics, 5 Control, 41 Customize, 34 About), checked against MM2's
   (574–577) and CLOUD SHADOWS (660/661/576). Defaults are the top tier of
   `mmGfxCFG::AutoDetect`: far clip 1000, lighting 3, texture High, object
   detail Very High, shadows High, sky/reflections/pedestrians on. OpenMM2's
-  own VSync, anti-aliasing, render scale, UI scale, field-of-view and PED GIBS
-  (`[Game] PedestrianGibs`, off; effects.md, "Exploding pedestrians") panel
-  uses the empty art at the lower left; the race's F2 panel has these too,
-  with OpenMM2's other display options and graphics extras (rendering.md).
+  own panel uses the empty art at the lower left (30–272 × 192–380): VSYNC
+  (Off, On, Adaptive, Fast (Mailbox)), ANTI-ALIASING (the device's
+  multisample counts up to 8x), RENDER SCALE (50%, 75%, 100%, 125%, 150%,
+  200%), UI SCALE (Fit (4:3), Stretch, Pixel Exact), FIELD OF VIEW (Hor+
+  (wide), Vert- (4:3), Stretched) and PED GIBS (`[Game] PedestrianGibs`,
+  off; effects.md, "Exploding pedestrians"); the display rows apply on DONE
+  with the display mode. The race's F2 panel has these too, with OpenMM2's
+  other display options and graphics extras (rendering.md, "The F2
+  panel"); a view distance above 1000 m set there shows as 1000 on
+  VISIBILITY and stays until the slider moves.
   DEFAULTS resets what the page shows (MM2's options, the window mode and
   size, and OpenMM2's panel, PED GIBS off) and keeps the renderer and what
   only the F2 panel or the settings file set (frame cap, texture filtering,
   the display, the GPU).
 * **Audio** (`aud_bk`): SOUND FX / COMMENTARY / MUSIC / CITY SOUNDS toggles
-  at y 62/91/125/152 (music and city sounds exclude each other; defaults:
-  music off, city on, `mmStatePack::SetDefaults`), DEVICE, STEREO FX
+  at y 62/91/125/152 (music and city sounds exclude each other: turning one
+  on turns the other off, and both may be off, `AudioOptions::ToggleMusic`
+  / `ToggleAmbient`; defaults: music off, city on,
+  `mmStatePack::SetDefaults`), DEVICE, STEREO FX
   (326/327), SOUND QUALITY (574–576), and the SOUND FX
   VOLUME, MUSIC/CITY VOLUME (both default 1) and BALANCE (−1..1, normal
   arrows) sliders at 450,212/246/280. STEREO FX lists Mono, Stereo and
@@ -504,6 +522,36 @@ results are a frontend page (see Results above).
 `open:<main|options|audio|control|graphics|keymap|quit|roster>`,
 `nav:<up|down|left|right|accept|back>`, `wait:<frames>`.
 
+## Function keys
+
+MM2's (`mmGame::UpdateDebugInput`, `mmPopup`): F1 the key map (PUKey, from
+the game, the paused game and the menu; not in OpenMM2's photo mode), F4
+restarts a single-player race (in the game, and in PUMain), F6 the roster
+in a network race, Ctrl+Alt+Shift+F7 the chat line in single player. MM2's
+F2 pause is not ported (docs/parity/mm2/game-flow.md). MM2 refuses F1–F10
+as control bindings; OpenMM2 refuses F11 and F12 too (Customize, above).
+
+OpenMM2's, none in MM2:
+
+* F2 in a race: the enhancements panel (rendering.md, "The F2 panel"). With
+  `[Tweaks] GamepadMenus` on (the panel's Controls tab), a gamepad's Back
+  opens it and Start the race's menu (closing it again as Escape does),
+  each only while the race's controller binds no action to that button;
+  the left stick then moves the menu pointer instead of stepping the focus,
+  in the frontend's menus too (docs/parity/openmm2-only.md, "menu
+  gamepad").
+* F3 in a race: a debug panel (frame rate, position and room, what is
+  drawn, the player car's speed, gear and damage; the time of day and the
+  weather as on the F2 panel's World tab, the visibility culling and the
+  object detail).
+* F8 in a single-player race: the photo mode, F9 in a race: the original
+  look against the tweaks (rendering.md, "The F2 panel").
+* F10 anywhere: a frame rate counter in the top right corner (`[Display]
+  ShowFps`, off by default).
+* F11 anywhere: a window or full screen (the desktop's); F12 anywhere: a
+  screenshot in `<user data>/screenshots`. In a race both are left to an
+  action the controller binds to them.
+
 ## Drivers and unlocks
 
 Driver profiles are OpenMM2's own INI files in `<user data>/players/`
@@ -600,8 +648,10 @@ OPENMM2_FRONTEND_SCRIPT="profile:Test;page:races;mode:blitz;nav:down;wait:3" \
 Commands: `profile:<name>`, `page:<title|driver|newdriver|stats|records|races|
 vehicle|showcase|options|graphics|audio|control|customize|about|crashintro|
 crashlondon|crashsf|sessions|quit|message|delete>`,
-`mode:<cruise|blitz|circuit|race|crash>` and `city:<map>` (both apply the race
-defaults), `vehicle:<name>`, `go` (start the race), `result:<position>`,
+`mode:<cruise|blitz|circuit|race|crash>`, `index:<race, from 0>`, `pro:<1|0>`
+(professional or amateur) and `city:<map>` (each applies the race
+defaults), `time:<morning|noon|evening|night>` (after those, which reset it),
+`vehicle:<name>`, `go` (start the race), `result:<position>`,
 `nav:<up|down|left|right|accept|back|tab>`, `wait:<frames>`, `wait:race`
 (until a race has been driven). Consecutive `nav:` commands need a `wait:1`
 between them. The script runs once per process: after a race the menus carry
