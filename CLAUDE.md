@@ -16,7 +16,9 @@ with UPnP).
   MM2Recomp reference below.
 - **No game data in git.** Original files, extracted assets and anything
   derived from them stay under the gitignored `local/` directory. Tests that
-  need retail data read `$OPENMM2_GAME_DATA` and skip when it is unset.
+  need retail data read `$OPENMM2_GAME_DATA` and skip when it is unset; those
+  that need Midtown Madness 1's data (for Chicago) read `$OPENMM2_MM1_SOURCE`
+  (an MM1 disc image, a folder holding `CORE.AR`, or `CORE.AR`) the same way.
 - Reference projects: Open1560 (GPL-3.0, Midtown Madness 1 reimplementation on
   the same Angel engine) may be ported with attribution. Its C++ covers only
   what has been rewritten so far; everything else (including the full MM1 car
@@ -45,7 +47,8 @@ with UPnP).
   `src/CMakeLists.txt`; the list itself is `OPENMM2_MODULES` in the root
   CMakeLists.txt.
 - `tests/<module>/test_*.cpp` — gtest executable `test_<module>`.
-  `tests/TestData.h` provides `MM2_REQUIRE_GAME_DATA()` / `test::gameData()`.
+  `tests/TestData.h` provides `MM2_REQUIRE_GAME_DATA()` / `test::gameData()`,
+  and `MM2_REQUIRE_MM1_DATA()` / `test::mm1Data()` for MM1's data.
 - `tools/mm2tool/cmd_*.cpp` — self-registering subcommands (see `Command.h`).
 - `docs/formats/*.md` — file format notes, written as formats are verified.
 - `packaging/` — Windows installer (NSIS) and Linux desktop integration.
@@ -69,7 +72,8 @@ with UPnP).
 ```
 cmake -S . -B build -G Ninja
 cmake --build build
-OPENMM2_GAME_DATA=/path/to/midtown2.iso ctest --test-dir build
+OPENMM2_GAME_DATA=/path/to/midtown2.iso OPENMM2_MM1_SOURCE=/path/to/midtown.iso \
+    ctest --test-dir build
 ```
 
 `mm2tool` inspects game data, e.g. `mm2tool ls midtown2.iso 'tune/*'`.
