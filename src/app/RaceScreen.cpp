@@ -1510,7 +1510,9 @@ public:
             m_detail.fades = false;
         }
         m_roadDecals.draw(dev, *m_textures);
-        const bool gibs = m_gibs && m_gibRenderer && !m_gibs->empty(); // OpenMM2
+        // OpenMM2 PED GIBS, while the option is on (turned off in the paused photo mode, before updateGibs
+        // clears them).
+        const bool gibs = ctx.settings.pedestrianGibs && m_gibs && m_gibRenderer && !m_gibs->empty();
         if (gibs && translucent)
             m_gibRenderer->drawStains(*m_gibs, camera, frustum);
         if (m_ai && m_aiRenderer) {
