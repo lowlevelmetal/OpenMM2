@@ -39,8 +39,8 @@ std::vector<CityInfo> listCities(const vfs::Vfs& v) {
                 out.push_back(std::move(info));
         }
     }
-    // OpenMM2: MM1's cities, when MM1's data is mounted (MM1 has
-    // no .cinfo; the name is the map's, capitalised).
+    // OpenMM2: MM1's cities, when MM1's data is mounted: one per
+    // mm1/city/<map>.cells whose map MM2's list does not already hold.
     const std::string mm1City = std::string(vfs::kMm1Prefix) + "city/";
     for (const auto& e : v.listFiles()) {
         if (!e.path.starts_with(mm1City) || !e.path.ends_with(".cells") ||
