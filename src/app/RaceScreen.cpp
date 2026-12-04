@@ -2326,6 +2326,24 @@ private:
         return m_result.config.timeOfDay == game::TimeOfDay::Night ? 0.75f : 0.8f;
     }
 
+    // OpenMM2: the World tab (or the F3 panel) changed the weather or the time of day of a single-player
+    // race: every car's tyres take the new WeatherFriction at once, as in a race begun in that weather (the
+    // trailers follow their tractors). Network races do not offer the change: every machine keeps the
+    // session's conditions.
+    void applyWeatherFriction() {
+        const float f = weatherFriction();
+        if (m_player)
+            m_player->sim().options.weatherFriction = f;
+        for (auto& o : m_opponents)
+            if (o.sim)
+                o.sim->sim().options.weatherFriction = f;
+        for (auto& c : m_cops)
+            if (c.sim)
+                c.sim->sim().options.weatherFriction = f;
+        if (m_trafficBodies)
+            m_trafficBodies->setWeatherFriction(f);
+    }
+
     std::unique_ptr<audio::game::OpponentCarAudio> loadAiCarAudio(Context& ctx, const std::string& vehicle,
                                                                    bool police) {
         if (!m_bank || !ctx.mixer)
@@ -9063,22 +9081,31 @@ private:
     bool drawWorldTab(Context& ctx) {
         bool changed = false;
         sectionHeader("Sky");
+        // Not in network games: every machine keeps the session's time and weather (what fog and night hide,
+        // and the tyres' WeatherFriction of the cars each machine simulates).
+        const bool inNetGame = multiplayer(ctx);
+        const char* skyHelp =
+            inNetGame ? "Network games keep the session's time and weather."
+                      : "Changes at once, the tyres' grip in rain too. A race changed here is not recorded.";
+        ImGui::BeginDisabled(inNetGame);
         int tod = static_cast<int>(m_result.config.timeOfDay);
-        if (rowButtons("Time of day", "##tod", tod, {"Morning", "Noon", "Evening", "Night"},
-                       "Changes at once. A race changed here is not recorded.")) {
+        if (rowButtons("Time of day", "##tod", tod, {"Morning", "Noon", "Evening", "Night"}, skyHelp)) {
             m_result.config.timeOfDay = static_cast<game::TimeOfDay>(tod);
             applyEnvironment();
+            applyWeatherFriction();
             m_worldChanged = true;
             changed = true;
         }
         int weather = static_cast<int>(m_result.config.weather);
         if (rowButtons("Weather", "##weather", weather, {"Clear", "Cloudy", "Fog", "Rain", "Snow"},
-                       "Changes at once. A race changed here is not recorded.")) {
+                       skyHelp)) {
             m_result.config.weather = static_cast<game::Weather>(weather);
             changeWeatherNow();
+            applyWeatherFriction();
             m_worldChanged = true;
             changed = true;
         }
+        ImGui::EndDisabled();
         // Traffic: the ambient cars, built again at the new density and placed round the car (none when Off).
         // Not in network games, where the traffic is shared.
         if (m_ai && !multiplayer(ctx)) {
@@ -9408,12 +9435,15 @@ private:
                         sim.engine.rpm, sim.damage.damage * 100.0f);
         }
         int tod = static_cast<int>(m_result.config.timeOfDay), weather = static_cast<int>(m_result.config.weather);
+        ImGui::BeginDisabled(m_result.config.multiplayer); // as the World tab's Sky rows
         bool changed = ImGui::Combo("Time", &tod, "Morning\0Noon\0Evening\0Night\0");
         changed |= ImGui::Combo("Weather", &weather, "Clear\0Cloudy\0Fog\0Rain\0Snow\0");
+        ImGui::EndDisabled();
         if (changed) {
             m_result.config.timeOfDay = static_cast<game::TimeOfDay>(tod);
             m_result.config.weather = static_cast<game::Weather>(weather);
             changeWeatherNow();
+            applyWeatherFriction();
             m_worldChanged = true; // as the World tab's
         }
         ImGui::Checkbox("PVS", &m_detail.usePvs);
