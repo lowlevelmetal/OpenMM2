@@ -62,8 +62,8 @@ struct BangerData {
 std::optional<BangerData> parseBangerData(std::string_view name, std::string_view text, std::string* error = nullptr);
 
 // OpenMM2 Enhanced: Midtown Madness 1's tune/<model>.mmbangerdata, the
-// format MM2's grew from. Its object headers ("mmBangerData :05e1f360 {",
-// "BirthRule asBirthRule :05e1f3ec {") lose their names and addresses and its
+// format MM2's grew from. Its object headers ("mmBangerData :<address> {",
+// "BirthRule asBirthRule :<address> {") lose their names and addresses and its
 // PartNames list is dropped (MM2 names the parts "<model>_breakNN"), then
 // parseBangerData reads the rest: the fields are MM2's.
 std::optional<BangerData> parseMm1BangerData(std::string_view name, std::string_view text,
