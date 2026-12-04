@@ -114,7 +114,6 @@ private:
     TextureLibrary& m_textures;
     ModelLibrary& m_models;
     const vfs::Vfs& m_vfs;
-    const city::Mm1City& m_city;
     std::optional<asset::Mm1TexSheet> m_sheet;
     std::unordered_map<std::string, std::unique_ptr<Mesh>> m_meshes; // by path; null = missing
     std::vector<Cell> m_cells;

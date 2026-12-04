@@ -43,12 +43,12 @@ bool hitchesOn() {
 }
 // The fixed threshold (ms), 0 for the relative one.
 double hitchThreshold() {
-    static const double ms = [] {
+    static const double threshold = [] {
         const char* v = std::getenv("OPENMM2_DEBUG_HITCHES");
         const double ms = v && *v ? std::atof(v) : 0.0;
         return ms >= 2.0 ? ms : 0.0; // "1" (or anything else) only turns it on
     }();
-    return ms;
+    return threshold;
 }
 
 void endHitchFrame() {

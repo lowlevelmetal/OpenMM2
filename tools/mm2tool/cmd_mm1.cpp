@@ -497,10 +497,10 @@ int cmdMm1CityInfo(std::span<char* const> args) {
                         if (auto bb = v.readAll(std::format("{}bnd/{}_bnd.bnd", vfs::kMm1Prefix, part.model)))
                             if (auto bound = asset::parseMm1Bound(*bb))
                                 decks.push_back({part.matrix(), bound->box});
-            if (const char* bn = std::getenv("MM1BND"))
+            if (const char* bn = std::getenv("MM1BND")) {
                 if (auto bb = v.readAll(std::string_view(bn).find('/') != std::string_view::npos
                                             ? std::format("{}{}", vfs::kMm1Prefix, bn)
-                                            : std::format("{}bnd/{}_bnd.bnd", vfs::kMm1Prefix, bn)))
+                                            : std::format("{}bnd/{}_bnd.bnd", vfs::kMm1Prefix, bn))) {
                     if (auto bound = asset::parseMm1Bound(*bb)) {
                         if (std::getenv("MM1BND_POLYS"))
                             for (const auto& pl : bound->polygons) {
@@ -515,10 +515,13 @@ int cmdMm1CityInfo(std::span<char* const> args) {
                         std::println("{} box ({:.2f},{:.2f},{:.2f})..({:.2f},{:.2f},{:.2f}) polys {}", bn, bound->box.min.x,
                                      bound->box.min.y, bound->box.min.z, bound->box.max.x, bound->box.max.y,
                                      bound->box.max.z, bound->polygons.size());
-                    } else
+                    } else {
                         std::println("{}: unparsable", bn);
-                else
+                    }
+                } else {
                     std::println("{}: no bound", bn);
+                }
+            }
             if (const char* tn = std::getenv("MM1TUNE"))
                 if (auto tb = v.readAll(std::format("{}tune/{}", vfs::kMm1Prefix, tn)))
                     std::println("{}", std::string(reinterpret_cast<const char*>(tb->data()), tb->size()));
@@ -914,9 +917,9 @@ int cmdMm1LaneCheck(std::span<char* const> args) {
             const int k = poly.vertexCount();
             bool pos = true, neg = true;
             for (int i = 0; i < k; ++i) {
-                const Vec3& a = out.vertices[poly.v[static_cast<std::size_t>(i)]];
-                const Vec3& b = out.vertices[poly.v[static_cast<std::size_t>((i + 1) % k)]];
-                const float cross = (b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x);
+                const Vec3& e0 = out.vertices[poly.v[static_cast<std::size_t>(i)]];
+                const Vec3& e1 = out.vertices[poly.v[static_cast<std::size_t>((i + 1) % k)]];
+                const float cross = (e1.x - e0.x) * (p.z - e0.z) - (e1.z - e0.z) * (p.x - e0.x);
                 pos = pos && cross <= 0.01f;
                 neg = neg && cross >= -0.01f;
             }
@@ -997,12 +1000,12 @@ int cmdMm1LaneCheck(std::span<char* const> args) {
     // Walls with nothing drawn: generated building walls with no facade or
     // building front within 4 m of their middle.
     if (args.size() >= 2 && std::string_view(args[1]) == "walls") {
-        auto segDist = [](const Vec3& p, const Vec3& a, const Vec3& b) {
-            const float dx = b.x - a.x, dz = b.z - a.z;
+        auto segDist = [](const Vec3& p, const Vec3& s0, const Vec3& s1) {
+            const float dx = s1.x - s0.x, dz = s1.z - s0.z;
             const float l2 = dx * dx + dz * dz;
-            float t = l2 > 0 ? ((p.x - a.x) * dx + (p.z - a.z) * dz) / l2 : 0.0f;
+            float t = l2 > 0 ? ((p.x - s0.x) * dx + (p.z - s0.z) * dz) / l2 : 0.0f;
             t = std::clamp(t, 0.0f, 1.0f);
-            return std::hypot(p.x - (a.x + dx * t), p.z - (a.z + dz * t));
+            return std::hypot(p.x - (s0.x + dx * t), p.z - (s0.z + dz * t));
         };
         // The cells' vertical triangles (their H meshes), in a 16 m grid.
         struct Tri {
@@ -1092,11 +1095,11 @@ int cmdMm1LaneCheck(std::span<char* const> args) {
     // Facades across a lane: a facade's front line crossing a lane segment
     // with the lane between its foot and 10 m above it.
     if (args.size() >= 2 && std::string_view(args[1]) == "facades") {
-        auto crosses = [](const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d) {
+        auto crosses = [](const Vec3& a0, const Vec3& a1, const Vec3& b0, const Vec3& b1) {
             auto side = [](const Vec3& p, const Vec3& q, const Vec3& r) {
                 return (q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x);
             };
-            return side(a, b, c) * side(a, b, d) < 0.0f && side(c, d, a) * side(c, d, b) < 0.0f;
+            return side(a0, a1, b0) * side(a0, a1, b1) < 0.0f && side(b0, b1, a0) * side(b0, b1, a1) < 0.0f;
         };
         int hits = 0;
         std::set<std::size_t> seen;

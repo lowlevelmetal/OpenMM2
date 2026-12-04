@@ -65,7 +65,7 @@ bool clipMm1MeshBelow(asset::BmsMesh& m, float clip) {
 
 Mm1CityRenderer::Mm1CityRenderer(render::Device& device, TextureLibrary& textures, ModelLibrary& models,
                                  const vfs::Vfs& vfs, const city::Mm1City& city)
-    : m_device(device), m_textures(textures), m_models(models), m_vfs(vfs), m_city(city) {
+    : m_device(device), m_textures(textures), m_models(models), m_vfs(vfs) {
     if (auto b = m_vfs.readAll(std::string(vfs::kMm1Prefix) + "mtl/global.tsh")) {
         std::string err;
         m_sheet = asset::Mm1TexSheet::parse(std::string_view(reinterpret_cast<const char*>(b->data()), b->size()),

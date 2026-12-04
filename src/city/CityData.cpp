@@ -192,8 +192,8 @@ std::optional<CityData> loadCity(const vfs::Vfs& v, std::string_view city, std::
                 lt.fill2Heading = row.fill2Heading + kHalfTurn;
                 lt.fill2Pitch = -row.fill2Pitch;
                 lt.fill2Color = row.fill2Color;
-                auto channel = [](float v) {
-                    return static_cast<std::uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+                auto channel = [](float value) {
+                    return static_cast<std::uint32_t>(std::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f);
                 };
                 lt.ambient = 0xFF000000u | channel(row.ambient.x) << 16 | channel(row.ambient.y) << 8 |
                              channel(row.ambient.z);

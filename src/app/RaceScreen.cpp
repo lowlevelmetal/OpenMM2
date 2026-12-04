@@ -334,9 +334,10 @@ public:
         }
         postIncomingChat(ctx);
         updateNetPlayers(ctx);
-        if (m_hud)
+        if (m_hud) {
             m_hud->updateChat(static_cast<float>(dt));
             m_hud->tick(static_cast<float>(dt));
+        }
         // Development aid: OPENMM2_DEBUG_NET_SHOT_MS=<session ms> ends a
         // network race at that session time (with --screenshot: every
         // machine's picture of the same moment); "+<ms>" counts from the
