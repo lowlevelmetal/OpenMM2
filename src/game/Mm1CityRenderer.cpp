@@ -95,27 +95,9 @@ Mm1CityRenderer::Mm1CityRenderer(render::Device& device, TextureLibrary& texture
             if (m)
                 box.expand(m->model->bounds);
         }
-        if (std::getenv("OPENMM2_DEBUG_WATER_CELLS"))
-            for (std::size_t g = 0; g < cell.groups.size(); ++g)
-                if (cell.groups[g])
-                    for (const auto& t : cell.groups[g]->textures)
-                        if (str::iequals(t, "t_water"))
-                            log::info("mm1 water cell {} group {}: y {:.2f}..{:.2f}, x {:.0f}..{:.0f}, z {:.0f}..{:.0f}", c.index, g,
-                                      cell.groups[g]->model->bounds.min.y, cell.groups[g]->model->bounds.max.y,
-                                      cell.groups[g]->model->bounds.min.x, cell.groups[g]->model->bounds.max.x,
-                                      cell.groups[g]->model->bounds.min.z, cell.groups[g]->model->bounds.max.z);
         if (!box.valid())
             continue;
         cell.centre = (box.min + box.max) * 0.5f;
-        cell.radius = (box.max - box.min).mag() * 0.5f;
-        // Development aid: OPENMM2_DEBUG_FACADES_AT="x,z,radius" also lists the cells whose box covers the point.
-        if (static const char* at = std::getenv("OPENMM2_DEBUG_FACADES_AT"); at) {
-            float x = 0, z = 0, r = 0;
-            if (std::sscanf(at, "%f,%f,%f", &x, &z, &r) == 3 && box.min.x - r <= x && x <= box.max.x + r && box.min.z - r <= z &&
-                z <= box.max.z + r)
-                log::info("mm1 cell at point: {} box ({:.0f},{:.1f},{:.0f})..({:.0f},{:.1f},{:.0f})", c.index, box.min.x, box.min.y,
-                          box.min.z, box.max.x, box.max.y, box.max.z);
-        }
         cell.radius = (box.max - box.min).mag() * 0.5f;
         m_cells.push_back(cell);
     }
@@ -226,9 +208,7 @@ Mm1CityRenderer::Mm1CityRenderer(render::Device& device, TextureLibrary& texture
                     }
             }
             for (auto* m : lods)
-
                 if (m) {
-
                     box.expand(fac.transform.transform(m->model->bounds.min));
                     box.expand(fac.transform.transform(m->model->bounds.max));
                 }
@@ -238,14 +218,6 @@ Mm1CityRenderer::Mm1CityRenderer(render::Device& device, TextureLibrary& texture
             continue;
         fac.centre = (box.min + box.max) * 0.5f;
         fac.radius = (box.max - box.min).mag() * 0.5f;
-        // Development aid: OPENMM2_DEBUG_FACADES_AT="x,z,radius" lists the facades whose box covers that point.
-        if (static const char* at = std::getenv("OPENMM2_DEBUG_FACADES_AT"); at) {
-            float x = 0, z = 0, r = 0;
-            if (std::sscanf(at, "%f,%f,%f", &x, &z, &r) == 3 && box.min.x - r <= x && x <= box.max.x + r && box.min.z - r <= z &&
-                z <= box.max.z + r)
-                log::info("mm1 facade at point: {} flags {:x} start ({:.1f},{:.1f},{:.1f}) end ({:.1f},{:.1f},{:.1f}) width {:.1f} sides ({:.1f},{:.1f}) box ({:.0f},{:.1f},{:.0f})..({:.0f},{:.1f},{:.0f})", name, f.flags, f.start.x, f.start.y, f.start.z, f.end.x, f.end.y, f.end.z, f.width, f.sides.x, f.sides.y, box.min.x,
-                          box.min.y, box.min.z, box.max.x, box.max.y, box.max.z);
-        }
         // OpenMM2: a roof piece of at most four triangles (the caps of towers whose walls the data lacks:
         // dt41_roof, dt07_roof) that floats more than 15 m above the tallest of its building's other
         // facades hangs in the air over the street; it is not drawn (inferred; MM1 may draw it).
@@ -263,11 +235,6 @@ Mm1CityRenderer::Mm1CityRenderer(render::Device& device, TextureLibrary& texture
             if (cut != std::string::npos)
                 bodyTop[name.substr(0, cut)] = std::max(bodyTop[name.substr(0, cut)], box.max.y);
         }
-        // Development aid: OPENMM2_DEBUG_HIDE_FACADES="name,name" hides the facades of those names (to find which
-        // one draws a stray surface).
-        if (static const char* hide = std::getenv("OPENMM2_DEBUG_HIDE_FACADES");
-            hide && (std::string(hide) == "*" || (std::string(",") + hide + ",").find("," + name + ",") != std::string::npos))
-            fac.hidden = true;
         m_facades.push_back(std::move(fac));
     }
     for (const auto& r : floatingRoofs)
@@ -412,15 +379,6 @@ void Mm1CityRenderer::resolveMaterials(bool night) {
                 resolved = raw;
             m->materials[i].texture = std::string(kMm1TexturePrefix) + str::lower(resolved);
         }
-    }
-    if (std::getenv("OPENMM2_DEBUG_SNOWTEX")) {
-        std::map<std::string, int> uses;
-        for (auto& [path, m] : m_meshes)
-            if (m)
-                for (std::size_t i = 0; i < m->textures.size(); ++i)
-                    ++uses[m->textures[i] + " -> " + m->materials[i].texture];
-        for (const auto& [k, n] : uses)
-            log::info("mm1 texture {} x{}", k, n);
     }
     m_night = night;
     m_weather = m_textures.mm1Weather();
