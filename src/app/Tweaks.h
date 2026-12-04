@@ -435,14 +435,4 @@ inline const IniFile& drawnTweaks(const IniFile& settings, bool originalLook) {
     return originalLook ? none : settings;
 }
 
-// Copies every tweak of `from` into `to` (a key `from` lacks is removed).
-inline void copyTweaks(const IniFile& from, IniFile& to) {
-    for (const Tweak& t : kTweaks) {
-        if (auto v = from.get(kTweaksSection, t.key))
-            to.set(kTweaksSection, t.key, *v);
-        else
-            to.remove(kTweaksSection, t.key);
-    }
-}
-
 } // namespace mm2::app

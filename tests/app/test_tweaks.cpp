@@ -23,7 +23,7 @@ TEST(Tweaks, TableDefaultsToTheOriginal) {
         EXPECT_FALSE(tweakOn(empty, t.key)) << t.key;
 }
 
-TEST(Tweaks, ReadsClampsAndCopies) {
+TEST(Tweaks, ReadsAndClamps) {
     IniFile ini;
     ini.parse("[Tweaks]\nEnhancedCarLighting=1\n");
     EXPECT_TRUE(tweakOn(ini, "EnhancedCarLighting"));
@@ -32,15 +32,6 @@ TEST(Tweaks, ReadsClampsAndCopies) {
     ini.parse("[Tweaks]\nEnhancedCarLighting=-3\n");
     EXPECT_EQ(tweakValue(ini, "EnhancedCarLighting"), 0);
     EXPECT_EQ(tweakValue(ini, "NoSuchTweak"), 0);
-
-    IniFile from, to;
-    from.setInt(kTweaksSection, "EnhancedCarLighting", 1);
-    to.set("Graphics", "FarClip", "500");
-    copyTweaks(from, to);
-    EXPECT_TRUE(tweakOn(to, "EnhancedCarLighting"));
-    EXPECT_EQ(to.getString("Graphics", "FarClip"), "500"); // other sections untouched
-    copyTweaks(IniFile{}, to);
-    EXPECT_FALSE(to.get(kTweaksSection, "EnhancedCarLighting").has_value()); // removed, so the default
 }
 
 // All image-filter tweaks off is no filtering at all (composite.frag's plain
