@@ -5452,8 +5452,8 @@ private:
         m_audioSlots.setTunnel(m_tunnel);
         // MMDMusicManager::UpdateAmbientSFX: the city's ambience segment stops
         // underground (StopSegment(0)) and starts again outside (PlaySegment).
-        const timing::Scope ta("a.music");
         if (auto* music = ctx.music(); music && !ctx.commandLine.noMusic && m_tunnel != m_ambienceStopped) {
+            const timing::Scope ta("a.music");
             music->setAmbience(m_tunnel ? std::string_view{} : std::string_view(m_result.config.city));
             m_ambienceStopped = m_tunnel;
         }
@@ -8194,10 +8194,9 @@ private:
                 }
             }
         }
-        // Development aid for MM1 cities (always on, to the log file): a note, at most twice a second, while the
-        // player's car leans over 0.05 (the roll is the right axis' height) or has a wheel off the ground, with
-        // where, how fast and which wheels touch (the ramp lift reports).
-        // Development aid: OPENMM2_DEBUG_LIFT notes where the car's wheels leave the ground or it tilts (an MM1 city).
+        // Development aid for MM1 cities, with OPENMM2_DEBUG_LIFT set: a log note, at most twice a second,
+        // while the player's car leans over 0.05 (the roll is the right axis' height) or has a wheel off the
+        // ground, with where, how fast and which wheels touch (the ramp lift reports).
         if (static const bool liftLog = std::getenv("OPENMM2_DEBUG_LIFT") != nullptr;
             liftLog && m_player && m_city && m_city->mm1) {
             m_liftLogTime += dt;
@@ -8612,8 +8611,8 @@ private:
                 yawIn += in.mouseDelta().x * 0.005f;
                 pitchIn += in.mouseDelta().y * 0.004f;
             }
-            // Development aid: a fixed "yaw,pitch" in radians.
-            if (const char* fixed = std::getenv("OPENMM2_DEBUG_FREELOOK")) {
+            // Development aid: OPENMM2_DEBUG_FREELOOK, a fixed "yaw,pitch" in radians (read once).
+            if (static const char* fixed = std::getenv("OPENMM2_DEBUG_FREELOOK"); fixed) {
                 const auto parts = str::split(fixed, ',');
                 if (parts.size() == 2) {
                     m_lookYaw = static_cast<float>(str::parseDouble(parts[0]).value_or(0.0));
