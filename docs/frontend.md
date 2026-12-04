@@ -542,6 +542,9 @@ index 12 on and lessons from 13 on are never recorded.
   after everything else (`ResolveCrashProgress`).
 * Blitz and circuit races are all open; without a driver, or in a city
   other than San Francisco and London, everything is.
+* OpenMM2 (MM1 cities): MM1's own `CitySetupCB` gates Chicago's checkpoint
+  races in the same groups of three (`ResolveCheckpointProgress`, Open1560's
+  game.asm) and nothing else; it has no crash course.
 
 **Rewards** (`race/<city>/<city>_rewards.csv`, `mmRewardList`). At most 32
 rows per city; the message ends at the next comma. A row's condition, on that

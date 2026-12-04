@@ -338,6 +338,30 @@ TEST(Progress, RetailRewards) {
         EXPECT_EQ(r.message.find(','), std::string::npos);
 }
 
+// MM1's mmInterface::CitySetupCB gates "chicago"'s checkpoint races in groups
+// of three and nothing else; an MM2 city of that name keeps MM2's rule.
+TEST(Progress, Mm1ChicagoGatesItsCheckpointRaces) {
+    CityProgressInfo c;
+    c.name = "chicago";
+    c.mm1 = true;
+    c.blitzCount = 10;
+    c.circuitCount = 10;
+    c.checkpointCount = 12;
+    c.crashCount = 0;
+    const Progress prog({c}, {});
+    Profile p;
+    EXPECT_EQ(prog.openMask(&p, "chicago", "race"), 0x7u);
+    for (int i = 0; i < 3; ++i)
+        p.races[Profile::raceKey("chicago", "race", i)].passed = true;
+    EXPECT_EQ(prog.openMask(&p, "chicago", "race"), 0x3fu);
+    EXPECT_TRUE(prog.raceOpen(&p, "chicago", "blitz", 9));
+    EXPECT_TRUE(prog.raceOpen(&p, "chicago", "circuit", 9));
+    EXPECT_TRUE(prog.raceOpen(nullptr, "chicago", "race", 11));
+    c.mm1 = false;
+    const Progress other({c}, {});
+    EXPECT_EQ(other.openMask(&p, "chicago", "race"), ~RaceMask{0});
+}
+
 // MM1's Chicago beside MM2's cities (OPENMM2_MM1_SOURCE): no crash course.
 TEST(Progress, Mm1CityHasNoLessons) {
     MM2_REQUIRE_GAME_DATA();

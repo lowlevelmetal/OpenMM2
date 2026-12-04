@@ -45,6 +45,15 @@ bool isProgressCity(std::string_view name) {
     return false;
 }
 
+// OpenMM2 (MM1 cities): MM1's own mmInterface::CitySetupCB, in "chicago"
+// only, hands the race menu the driver's checkpoint progress mask, kept in
+// the same groups of three (mmPlayerData::ResolveCheckpointProgress;
+// Open1560's game.asm); its blitz and circuit masks only mark the races
+// passed, and MM1 has no crash course.
+bool isMm1ProgressCity(const CityProgressInfo& c) {
+    return c.mm1 && str::iequals(c.name, "chicago");
+}
+
 // Merges a finish into a record (MM2 `mmPlayerCityRecord::NewRecord`): a
 // record without a time (none yet) takes the result as it is; afterwards the
 // lower time is kept with the car that set it (an equal time keeps the old
@@ -454,8 +463,10 @@ int Progress::passedCount(const Profile& p, std::string_view cityName, std::stri
 
 RaceMask Progress::openMask(const Profile* p, std::string_view cityName, std::string_view mode) const {
     // mmInterface::CitySetupCB: without a driver, or in a city other than
-    // San Francisco and London, every mask is all ones.
-    if (!p || !city(cityName) || !isProgressCity(cityName))
+    // San Francisco and London, every mask is all ones. MM1's Chicago has
+    // its checkpoint races gated (isMm1ProgressCity) and nothing else.
+    const CityProgressInfo* c = city(cityName);
+    if (!p || !c || !(isProgressCity(cityName) || (isMm1ProgressCity(*c) && mode == "race")))
         return ~RaceMask{0};
     const RaceMask passed = passedMask(*p, cityName, mode);
     auto all = [&](RaceMask bits) { return (passed & bits) == bits; };

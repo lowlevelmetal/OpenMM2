@@ -237,7 +237,9 @@ public:
     // crash course lessons open, each midterm after its three lessons and the
     // final after everything else (`ResolveCrashProgress`); blitz and circuit
     // races all open. Without a driver everything is open.
-    // (mmPlayerData::GetProgress, GetCheckpointProgress.)
+    // (mmPlayerData::GetProgress, GetCheckpointProgress.) OpenMM2 (MM1 cities):
+    // MM1's CitySetupCB gates Chicago's checkpoint races in the same groups
+    // of three and nothing else.
     RaceMask openMask(const Profile* p, std::string_view city, std::string_view mode) const;
     bool raceOpen(const Profile* p, std::string_view city, std::string_view mode, int index) const;
 
