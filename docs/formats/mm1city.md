@@ -737,9 +737,15 @@ f32     velocity[2], ptxColor[3]
 ```
 
 `asset::parseMm1PhysicsDb` reads every field; only the names are used so
-far (`Mm1Level` maps them to MM2's materials). The names confirm the
-1-based indexing: cell 1000's polygons use 73, 74 and 75, `RINTER`,
-`RWALK` and `SDWLK`, the textures of its mesh.
+far (`Mm1Level` maps them to MM2's materials). `sound` is what MM1's
+wheels report to its surface audio (`mmWheel::GetSurfaceSound`): 0 and 1
+for the streets, pavements and other hard ground, 2 grass, 3 cobble, 4
+flagstone, 5 one road. No polygon of any bound file uses a material with
+3, 4 or 5, so the mapped MM2 materials' sounds (0 but for grass, 2) pick
+the same samples (docs/audio.md, "Midtown Madness 1's sounds (Chicago,
+OpenMM2)"). The names confirm the 1-based indexing: cell 1000's polygons
+use 73, 74 and 75, `RINTER`, `RWALK` and `SDWLK`, the textures of its
+mesh.
 
 ## Verification
 

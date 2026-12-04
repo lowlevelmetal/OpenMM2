@@ -650,7 +650,8 @@ void SurfaceSounds::updateSurface(const CarAudioInputs& in, bool positioned, flo
     const int grounded = groundedWheels(in);
     const bool rolling = 2 <= grounded && kSurfaceMinSpeed < in.speed && !skidPlayingOn(m_surface);
     // MM1 (UpdateSurface -> PlayCobble): while rolling, any wheel on cobblestone (sound 3) thumps once per
-    // distance travelled instead. (Not in snow: UpdateSurfaceSnow has no cobble thump.)
+    // distance travelled instead. (Not in snow: UpdateSurfaceSnow has no cobble thump. No polygon of MM1's
+    // bounds has a cobble material, so Chicago never thumps, in MM1 either: docs/audio.md.)
     bool cobble = false;
     if (m_mm1 && !positioned && rolling)
         for (const auto& w : in.wheels)
