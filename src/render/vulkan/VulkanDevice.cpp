@@ -473,6 +473,7 @@ private:
     VkFramebuffer m_shadowFramebuffer = VK_NULL_HANDLE;
     VkDescriptorSet m_shadowSet = VK_NULL_HANDLE; // the map, point sampled
     std::uint32_t m_shadowSize = 0;
+    std::uint32_t m_shadowFailedSize = 0; // a size that could not be made (not tried every frame)
     std::uint64_t m_shadowUsed = 0; // m_frameCount of the last shadow pass
     bool m_shadowThisFrame = false; // the map holds this frame's shadows
     VkDescriptorSet m_boundShadowSet = VK_NULL_HANDLE;
@@ -2276,6 +2277,7 @@ VkPipeline VulkanDevice::fullscreenPipeline(VkShaderModule fs, VkRenderPass pass
 
 void VulkanDevice::destroySceneTargets() {
     destroyPostTargets();
+    m_shadowFailedSize = 0;
     for (VkDescriptorSet* set : {&m_sceneSet, &m_sceneSetLinear})
         if (*set) {
             vkFreeDescriptorSets(m_device, m_sceneSetPool, 1, set);
@@ -3247,8 +3249,29 @@ void VulkanDevice::createShadowRenderPass() {
 bool VulkanDevice::ensureShadowMap(std::uint32_t size) {
     if (m_shadowSize == size && m_shadowFramebuffer)
         return true;
+    // A size this device cannot make is not tried again every frame (until
+    // the scene targets are made again), as on OpenGL. One past the device's
+    // limits is not even asked for: such an image or framebuffer is invalid
+    // usage (VUID-VkImageCreateInfo-extent-02252,
+    // VUID-VkFramebufferCreateInfo-width-00886), not merely a failure.
+    if (size == m_shadowFailedSize)
+        return false;
+    const VkPhysicalDeviceLimits& limits = m_gpuProps.limits;
+    const std::uint32_t maxSize =
+        std::min({limits.maxImageDimension2D, limits.maxFramebufferWidth, limits.maxFramebufferHeight});
+    if (size > maxSize) {
+        m_shadowFailedSize = size;
+        log::warn("vulkan: a {}x{} shadow map is larger than this device allows ({})", size, size, maxSize);
+        return false;
+    }
     if (m_shadowFramebuffer)
         destroyShadowMap(true); // the previous frame may still read the old map
+    // Each failure below remembers the size, with a warning.
+    auto failed = [&](const char* what) {
+        m_shadowFailedSize = size;
+        log::warn("vulkan: the {}x{} shadow map could not be made ({})", size, size, what);
+        return false;
+    };
     VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ii.imageType = VK_IMAGE_TYPE_2D;
     ii.format = m_depthFormat;
@@ -3262,7 +3285,7 @@ bool VulkanDevice::ensureShadowMap(std::uint32_t size) {
     VmaAllocationCreateInfo ai{};
     ai.usage = VMA_MEMORY_USAGE_AUTO;
     if (vmaCreateImage(m_allocator, &ii, &ai, &m_shadowTex.image, &m_shadowTex.alloc, nullptr) != VK_SUCCESS)
-        return false;
+        return failed("vmaCreateImage");
     setDebugName(VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(m_shadowTex.image), "shadow map");
     m_shadowTex.width = m_shadowTex.height = size;
     VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
@@ -3275,7 +3298,7 @@ bool VulkanDevice::ensureShadowMap(std::uint32_t size) {
     if (vkCreateImageView(m_device, &vi, nullptr, &m_shadowTex.view) != VK_SUCCESS) {
         m_shadowTex.view = VK_NULL_HANDLE;
         destroyShadowMap();
-        return false;
+        return failed("vkCreateImageView");
     }
     VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
     fi.renderPass = m_shadowPass;
@@ -3287,7 +3310,7 @@ bool VulkanDevice::ensureShadowMap(std::uint32_t size) {
     if (vkCreateFramebuffer(m_device, &fi, nullptr, &m_shadowFramebuffer) != VK_SUCCESS) {
         m_shadowFramebuffer = VK_NULL_HANDLE;
         destroyShadowMap();
-        return false;
+        return failed("vkCreateFramebuffer");
     }
     VkDescriptorSetAllocateInfo si{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     si.descriptorSetCount = 1;
@@ -3295,11 +3318,8 @@ bool VulkanDevice::ensureShadowMap(std::uint32_t size) {
     if (!ensurePostSetPool() || (si.descriptorPool = m_postSetPool,
                                  vkAllocateDescriptorSets(m_device, &si, &m_shadowSet) != VK_SUCCESS)) {
         m_shadowSet = VK_NULL_HANDLE;
-        destroyShadowMap(); // not half made (it was made again every frame)
-        static bool warned = false;
-        if (!std::exchange(warned, true))
-            log::warn("vulkan: no descriptor set for the {}x{} shadow map", size, size);
-        return false;
+        destroyShadowMap(); // not half made
+        return failed("no descriptor set");
     }
     VkDescriptorImageInfo img{sampler({Filter::Point, AddressMode::Clamp, AddressMode::Clamp}), m_shadowTex.view,
                               VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
