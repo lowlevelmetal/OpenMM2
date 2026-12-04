@@ -17,8 +17,21 @@ namespace {
 constexpr float kPi = std::numbers::pi_v<float>;
 // mmBridgeMgr::Init: a race's open angle (0.1 pi).
 constexpr float kRaceOnGoal = 0.314159274f;
-// The cells a part covers are sampled this far apart, half a metre above it.
+// The cells a part covers are sampled at most this far apart, half a metre
+// above it. A Size (from the part's .mmbangerdata) that is not finite or is
+// past a kilometre is not sampled beyond the hinge, so bad data can neither
+// hang the loader nor exhaust its memory.
 constexpr float kRoomStep = 4.0f;
+constexpr float kMaxPartSize = 1000.0f;
+
+// Positions from `from` to `to`, both included, at most kRoomStep apart.
+std::vector<float> samplesBetween(float from, float to) {
+    const int n = static_cast<int>(std::ceil(std::abs(to - from) / kRoomStep));
+    std::vector<float> out{from};
+    for (int i = 1; i <= n; ++i)
+        out.push_back(from + (to - from) * (static_cast<float>(i) / static_cast<float>(n)));
+    return out;
+}
 
 std::string_view textOf(const std::vector<std::byte>& b) {
     return {reinterpret_cast<const char*>(b.data()), b.size()};
@@ -163,14 +176,19 @@ Mm1Bridges::Mm1Bridges(const city::Mm1City& city, const vfs::Vfs& vfs, const ban
             for (auto& p : set.parts) {
                 if (!p.body || !p.body->data)
                     continue;
-                const Vec3 size = p.body->data->size;
+                Vec3 size = p.body->data->size;
+                auto plausible = [](float v) { return std::isfinite(v) && v >= 0.0f && v <= kMaxPartSize; };
+                if (!plausible(size.x) || !plausible(size.z)) {
+                    log::warn("mm1 bridges: {} has an implausible Size, sampled at its hinge only", p.model);
+                    size = {};
+                }
                 std::vector<Vec3> samples;
                 if (p.kind == Part::Kind::Leaf) {
-                    for (float x = -size.x * 0.5f; x <= size.x * 0.5f; x += kRoomStep)
-                        for (float z = 0.0f; z >= -size.z; z -= kRoomStep)
+                    for (float x : samplesBetween(-size.x * 0.5f, size.x * 0.5f))
+                        for (float z : samplesBetween(0.0f, -size.z))
                             samples.push_back({x, 0.5f, z});
                 } else {
-                    for (float x = 0.0f; x >= -size.x; x -= kRoomStep)
+                    for (float x : samplesBetween(0.0f, -size.x))
                         samples.push_back({x, 0.0f, 0.0f});
                 }
                 // The leaves are down at the reset when they start up, so

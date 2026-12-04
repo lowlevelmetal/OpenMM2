@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <numbers>
 
 #ifdef _WIN32
@@ -77,6 +78,36 @@ struct TempTune {
     TempTune(const TempTune&) = delete;
     TempTune& operator=(const TempTune&) = delete;
 };
+
+// One room everywhere, counting the lookups.
+class CountingLevel final : public phys::Level {
+public:
+    mutable int lookups = 0;
+    int findRoom(const Vec3&, int) const override {
+        ++lookups;
+        return 7;
+    }
+    int touchedNeighbors(int*, int, int, const Vec3&, float) const override { return 0; }
+    void collect(const int*, int, const Vec3&, float, phys::LevelBound& out) const override { out.clear(); }
+    void instances(int, std::vector<phys::Instance*>&) const override {}
+};
+
+// The leaves' cell sampling with a leaf of the given Size.
+int leafLookups(const Vec3& size) {
+    const auto city = cityWithOneBridge();
+    vfs::Vfs vfs;
+    game::bangers::BangerDataLibrary data(vfs);
+    game::bangers::BangerData leafData;
+    leafData.size = size;
+    data.add("tpdrawbridge06", leafData);
+    game::bangers::BangerSet bounds(data);
+    const CountingLevel level;
+    Mm1Bridges b(city, vfs, data, bounds, &level, Mm1Bridges::Options{});
+    std::vector<phys::Instance*> listed;
+    b.instancesIn(7, listed);
+    EXPECT_EQ(listed.size(), 2u); // both leaves
+    return level.lookups;
+}
 
 } // namespace
 
@@ -183,6 +214,15 @@ TEST(Mm1Bridges, CruiseAndNetworkStartUp) {
     t = Mm1Bridges::tuningFor(city, vfs, o);
     EXPECT_EQ(t.sets[0].initialPos, 1);
     EXPECT_TRUE(std::isinf(t.sets[0].upInterval));
+}
+
+// A leaf's deck sampled at most 4 m apart, both edges included (40 x 32.5 m:
+// 11 x 10 points); a Size that is not finite or is absurd only at the hinge.
+TEST(Mm1Bridges, LeafCellsAreSampledWithinBounds) {
+    EXPECT_EQ(leafLookups({40.0f, 1.0f, 32.5f}), 2 * 11 * 10);
+    EXPECT_EQ(leafLookups({1e9f, 1.0f, 1e9f}), 2);
+    EXPECT_EQ(leafLookups({std::numeric_limits<float>::infinity(), 1.0f, 10.0f}), 2);
+    EXPECT_EQ(leafLookups({std::numeric_limits<float>::quiet_NaN(), 1.0f, 10.0f}), 2);
 }
 
 TEST(Mm1Bridges, SetCyclesAndTriggers) {
