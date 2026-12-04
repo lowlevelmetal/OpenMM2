@@ -118,6 +118,8 @@ public:
     virtual void drawOverlay(Context&) {}
     // The window was activated again after another application had it.
     virtual void activated(Context&) {}
+    // OpenMM2: the screen's controls bind the key (app::run then leaves F11 and F12 to them).
+    virtual bool bindsKey(platform::Key) const { return false; }
 };
 
 // Mounts `source` and loads the catalog and strings. Returns null (and sets

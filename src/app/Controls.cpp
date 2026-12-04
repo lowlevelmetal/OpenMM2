@@ -389,6 +389,10 @@ std::string describe(Binding b, const std::function<std::string(std::uint32_t, c
 
 // --- Rebinding ---------------------------------------------------------------------------------
 
+bool reservedKey(platform::Key k) {
+    return k >= platform::Key::F1 && k <= platform::Key::F12;
+}
+
 int axisCaptured(float rest, float value) {
     // mmJaxis::ResetCapture keeps the resting value and the thresholds
     // -0.125 / 0.125; mmJaxis::Capture compares the travel with them.

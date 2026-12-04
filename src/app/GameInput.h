@@ -97,7 +97,7 @@ public:
     // that started the capture is waited out (UICWArray::Update).
     void begin(const InputFrame& f);
     // PollStates: one newly pressed key (none when several went down
-    // together; Escape cancels and F1-F10 are refused by the page), else a
+    // together; Escape cancels and F1-F12 are refused by the page), else a
     // mouse button alone (left 1, right 2; not both), else for the joystick
     // types the lowest of the first sixteen joystick buttons, else an axis
     // that moved 0.125 from rest (X and Y by halves, Z, Rz).

@@ -215,6 +215,10 @@ public:
         openPopup(ctx, true);
     }
 
+    // OpenMM2: the race's controls bind the key, so app::run leaves F11 and F12 to the binding (one made
+    // before OpenMM2 refused them in Options > Controls, or written in the settings file).
+    bool bindsKey(platform::Key k) const override { return m_gameInput.bound(controls::Binding::key(k)); }
+
     // The loading picture covers the screen until the race is loaded.
     bool usesScene() const override { return m_city != nullptr && m_state == State::Running; }
 
@@ -222,12 +226,6 @@ public:
         m_time += dt;
         m_frameDt = static_cast<float>(dt);
         m_frameSteps = 0;
-        // F12 (App) saves the screenshot; the log says where the car was, for a bug report.
-        if (ctx.input.keyPressed(platform::Key::F12) && m_player) {
-            const Mat34& m = m_player->sim().modelMatrix();
-            log::info("screenshot at: car {:.1f} {:.1f} {:.1f} facing {:.2f} {:.2f}", m.m3.x, m.m3.y, m.m3.z, -m.m2.x,
-                      -m.m2.z);
-        }
         if (m_state == State::ShowLoading) {
             // BeginPhase: the loading picture with the bar at 10 %, drawn
             // once before the loading blocks.
@@ -287,7 +285,7 @@ public:
         m_popupGraveyard.clear();
         // OpenMM2: F12 (App saves the picture) logs where this is, so a spot
         // can be found again: OPENMM2_DEBUG_START puts the car back there.
-        if (ctx.input.keyPressed(platform::Key::F12) && m_player) {
+        if (ctx.input.keyPressed(platform::Key::F12) && !bindsKey(platform::Key::F12) && m_player) {
             const Mat34& body = m_pose.body;
             const Vec3 fwd = body.m2 * -1.0f;
             const float angle = std::atan2(-fwd.x, -fwd.z);

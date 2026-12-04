@@ -269,12 +269,13 @@ int run(const CommandLine& cl) {
             screen->update(ctx, dt);
         }
         // OpenMM2: F10 toggles a frame rate counter in the top right corner ([Display] ShowFps; not in MM2),
-        // averaged over half a second. F11 switches between a window and full screen (desktop).
+        // averaged over half a second. F11 switches between a window and full screen (desktop), unless the
+        // race binds it to an action (MM2 refused only F1-F10 as bindings; OpenMM2 refuses F11 and F12 too).
         if (ctx.input.keyPressed(platform::Key::F10)) {
             ctx.settings.ini.setBool("Display", "ShowFps", !ctx.settings.ini.getBool("Display", "ShowFps", false));
             ctx.saveSettings();
         }
-        if (ctx.input.keyPressed(platform::Key::F11)) {
+        if (ctx.input.keyPressed(platform::Key::F11) && !screen->bindsKey(platform::Key::F11)) {
             render::DisplaySettings next = ctx.display;
             next.windowMode = next.windowMode == platform::WindowMode::Windowed ? platform::WindowMode::Borderless
                                                                                 : platform::WindowMode::Windowed;
@@ -329,8 +330,9 @@ int run(const CommandLine& cl) {
             static_cast<long long>(frame) >= range.first && static_cast<long long>(frame) <= range.second)
             ctx.captureTag = static_cast<int>(frame);
         const int tag = std::exchange(ctx.captureTag, -1);
-        // OpenMM2: F12 saves a screenshot to <user data>/screenshots.
-        const bool userShot = ctx.input.keyPressed(platform::Key::F12);
+        // OpenMM2: F12 saves a screenshot to <user data>/screenshots (as F11, unless the race binds it).
+        const bool userShot =
+            ctx.input.keyPressed(platform::Key::F12) && !screen->bindsKey(platform::Key::F12);
         if (((lastFrame || tag >= 0) && cl.screenshot) || userShot)
             dev.requestCapture();
         // The enhancements panel (F2) can change the cap during a race (a new target restarts the pacing, so

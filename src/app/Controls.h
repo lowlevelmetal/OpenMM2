@@ -215,6 +215,11 @@ private:
 // from where it rested when the capture began: -1, 0 or 1.
 int axisCaptured(float rest, float value);
 
+// The keys the customize page refuses to bind (ControlCustom::BadAssignCB,
+// xasn_dlg): MM2's F1-F10, and OpenMM2's F11 and F12, its window mode and
+// screenshot keys (app::run).
+bool reservedKey(platform::Key k);
+
 // The [Controls] options (mmPlayerConfig::DefaultControls defaults).
 struct Options {
     Controller controller = Controller::Keyboard;

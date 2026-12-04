@@ -1215,8 +1215,8 @@ private:
             const auto k = static_cast<Key>(what.value);
             if (k == Key::Escape)
                 return; // ResetCapture
-            // F1-F10 are reserved (xasn_dlg).
-            if (k >= Key::F1 && k <= Key::F10) {
+            // F1-F10 are reserved (xasn_dlg); OpenMM2 also refuses F11 and F12 (controls::reservedKey).
+            if (controls::reservedKey(k)) {
                 if (onRefused)
                     onRefused();
                 return;

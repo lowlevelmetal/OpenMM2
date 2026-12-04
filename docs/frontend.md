@@ -410,10 +410,11 @@ Audio, 4 Graphics, 5 Control, 41 Customize, 34 About), checked against MM2's
   (`mmIODev::GetDescription`: "Left Mouse Button", "Joy Button 3", "Joy
   Y-Axis Up"). Enter or a click waits for a key, a mouse button or (for the
   joystick types) a joystick button or axis (`mmInput::PollStates`); Escape
-  cancels; F1–F10 and controls the slot cannot take are refused
-  (`xasn_dlg`, OK); a control already in use asks with `ctrl_dlg` and unbinds
-  the other action (`mmInput::BuildCaptureIO`). Bindings are stored per
-  controller as `[Controls] Bind.<string id>` (keyboard) or
+  cancels; F1–F10 (OpenMM2: F1–F12, as F11 and F12 are its window-mode
+  and screenshot keys; `controls::reservedKey`) and controls the slot cannot
+  take are refused (`xasn_dlg`, OK); a control already in use asks with
+  `ctrl_dlg` and unbinds the other action (`mmInput::BuildCaptureIO`).
+  Bindings are stored per controller as `[Controls] Bind.<string id>` (keyboard) or
   `Bind.<Mouse|Joystick|GamePad|Wheel>.<string id>`; the page and the race
   share the tables (`app::controls`), and the race reads the bindings, the
   dead zone and the other `[Controls]` options from it (`app/GameInput`).

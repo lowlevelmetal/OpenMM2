@@ -72,3 +72,14 @@ TEST(OpenMM2Input, BoundControlsAreFound) {
     g.configure(Controller::Keyboard, set, o, false);
     EXPECT_TRUE(g.bound(Binding::key(Key::F12)));
 }
+
+// The customize page refuses MM2's F1-F10 (xasn_dlg) and OpenMM2's F11 and F12
+// (the window mode and screenshot keys); the keys after them bind as in MM2.
+TEST(OpenMM2Input, FunctionKeysAreRefusedAsBindings) {
+    for (int k = static_cast<int>(Key::F1); k <= static_cast<int>(Key::F12); ++k)
+        EXPECT_TRUE(reservedKey(static_cast<Key>(k))) << k;
+    EXPECT_FALSE(reservedKey(Key::Escape));
+    EXPECT_FALSE(reservedKey(Key::CapsLock));    // just before F1
+    EXPECT_FALSE(reservedKey(Key::PrintScreen)); // just after F12
+    EXPECT_FALSE(reservedKey(Key::A));
+}
