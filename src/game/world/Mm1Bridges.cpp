@@ -319,12 +319,11 @@ void Mm1Bridges::reset() {
     m_time = 0.0f;
     for (auto& s : m_sets) {
         // mmBridgeSet::Reset: the switch at the initial position, waiting
-        // for the trigger when it has one; every part at rest there.
+        // for the trigger when it has one; every part at rest there. The
+        // down and up timers (+0x404, +0x408) are left as they were, so
+        // after a restart the next switch comes when the time left runs out.
         s.switchOn = s.tuning.initialPos;
         s.state = s.tuning.triggered ? 3 : s.tuning.initialPos;
-        // OpenMM2: the timers start over too (MM1's Reset leaves them).
-        s.downTimer = 0.0f;
-        s.upTimer = 0.0f;
         if (s.audio) {
             s.audio->reset();
             s.sounding = false;

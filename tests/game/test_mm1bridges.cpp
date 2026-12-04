@@ -216,6 +216,38 @@ TEST(Mm1Bridges, CruiseAndNetworkStartUp) {
     EXPECT_TRUE(std::isinf(t.sets[0].upInterval));
 }
 
+// mmBridgeSet::Reset leaves the down and up timers: 15 s into a 20 s down
+// phase, a restart raises the bridge 5 s later, not 20.
+TEST(Mm1Bridges, ResetKeepsTheTimers) {
+    const auto city = cityWithOneBridge();
+    const TempTune tune;
+    {
+        std::ofstream f(tune.dir / "mm1" / "tune" / "roam.mmbridgemgr");
+        f << "mmBridgeMgr :0 {\n    Bridges [\n        mmBridgeSet :0 {\n"
+             "            InitialPos 0\n            DownInterval 20\n            UpInterval 10\n"
+             "        }\n    ]\n}\n";
+    }
+    vfs::Vfs vfs;
+    vfs.mount(std::make_shared<vfs::DirectoryFs>(tune.dir));
+    game::bangers::BangerDataLibrary data(vfs);
+    game::bangers::BangerSet bounds(data);
+    Mm1Bridges b(city, vfs, data, bounds, nullptr, Mm1Bridges::Options{});
+    ASSERT_EQ(b.sets().size(), 1u);
+    for (int i = 0; i < 150; ++i)
+        b.update(0.1f, std::nullopt);
+    EXPECT_EQ(b.sets()[0].state, 0);
+    b.reset();
+    EXPECT_EQ(b.sets()[0].state, 0);
+    EXPECT_NEAR(b.sets()[0].downTimer, 15.0f, 0.05f);
+    for (int i = 0; i < 49; ++i)
+        b.update(0.1f, std::nullopt);
+    EXPECT_EQ(b.sets()[0].switchOn, 0);
+    for (int i = 0; i < 3; ++i)
+        b.update(0.1f, std::nullopt);
+    EXPECT_EQ(b.sets()[0].switchOn, 1);
+    EXPECT_EQ(b.sets()[0].state, 2);
+}
+
 // A leaf's deck sampled at most 4 m apart, both edges included (40 x 32.5 m:
 // 11 x 10 points); a Size that is not finite or is absurd only at the hinge.
 TEST(Mm1Bridges, LeafCellsAreSampledWithinBounds) {

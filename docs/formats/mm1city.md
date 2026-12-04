@@ -320,7 +320,9 @@ two crossing gates, the other leaf, two gates.
   The set is 2 while any part turns, else the switch's value. A triggered
   set (3) waits for the player within sqrt(TriggerDist2) of TriggerPos
   (`mmAnimTrigger::CheckObjectDistance`, the player is the only tracked
-  object) or TriggerTimeout, then switches up.
+  object) or TriggerTimeout, then switches up. `mmBridgeSet::Reset` (a
+  restart) puts the switch and the parts back at the initial position but
+  leaves the down and up timers running from where they were.
 - **Tuning** (`mmBridgeMgr::Init`): the manager is named "roam", "race<N>",
   "circuit<N>", "blitz<N>" or "copsnrobbers" ("m" appended in a network
   game) and loads `tune/<name>.mmbridgemgr` (Chicago has default, roam,
