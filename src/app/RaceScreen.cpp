@@ -2764,7 +2764,8 @@ private:
             ++c.controlFrames;
         }
         // Development aid: OPENMM2_DEBUG_AI logs the AI cars once a second.
-        if (std::getenv("OPENMM2_DEBUG_AI") && std::floor(m_time) != std::floor(m_time - dt)) {
+        static const bool dbgAi = std::getenv("OPENMM2_DEBUG_AI") != nullptr; // read once
+        if (dbgAi && std::floor(m_time) != std::floor(m_time - dt)) {
             const Vec3 p = m_player->sim().modelMatrix().m3;
             log::info("ai: t {:.0f} player ({:.0f},{:.0f}) {:.0f} mph", m_time, p.x, p.z, m_player->sim().speedMph());
             for (const auto& o : m_opponents) {
@@ -8228,7 +8229,8 @@ private:
                         wheels += w.hit ? 'H' : '-';
                 log::info("trace: pos {:.2f} {:.2f} {:.2f} mph {:.1f} roll {:.3f} pitch {:.3f} wheels {}", tm.m3.x,
                           tm.m3.y, tm.m3.z, m_playerState.speedMph, tm.m0.y, tm.m2.y, wheels);
-                if (std::getenv("OPENMM2_DEBUG_TRACE_STATE") && m_player) {
+                static const bool traceState = std::getenv("OPENMM2_DEBUG_TRACE_STATE") != nullptr;
+                if (traceState && m_player) {
                     const auto& ics = m_player->sim().body.ics;
                     log::info("trace-state2: room {} matrix m0 {:.3f} {:.3f} {:.3f} m3 {:.3f} {:.3f} {:.3f}", m_player->sim().body.room,
                               ics.matrix.m0.x, ics.matrix.m0.y, ics.matrix.m0.z, ics.matrix.m3.x, ics.matrix.m3.y, ics.matrix.m3.z);
@@ -8236,7 +8238,8 @@ private:
                               ics.linearMomentum.x, ics.linearMomentum.y, ics.linearMomentum.z, ics.angularMomentum.x,
                               ics.angularMomentum.y, ics.angularMomentum.z, m_time, m_paused ? 1 : 0, static_cast<int>(m_popup));
                 }
-                if (std::getenv("OPENMM2_DEBUG_TRACE_WHEELS") && m_player) {
+                static const bool traceWheels = std::getenv("OPENMM2_DEBUG_TRACE_WHEELS") != nullptr;
+                if (traceWheels && m_player) {
                     std::string d;
                     for (const auto& w : m_player->sim().wheels)
                         d += std::format(" [{} y {:.2f} n ({:.2f},{:.2f},{:.2f}) susp {:.3f}]", w.hit ? 'H' : '-',
