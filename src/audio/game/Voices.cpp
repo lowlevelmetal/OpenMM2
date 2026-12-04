@@ -1,7 +1,13 @@
+/*
+    OpenMM2 - spoken lines. MM1's commentary (mmVoiceCommentary: its groups
+    and their line ranges from CatName, GetRandomPreRace) and police line
+    (aiAudioManager::LoadCopVoice, CatName) are derived from Open1560
+    (code/midtown/game.asm), Copyright (C) 2020 Brick, GPL-3.0-or-later.
+*/
 // Announcer and creature voices, ported from MM2 (mmSpeechContainer,
 // mmRaceSpeech, mmCNRSpeech, mmCCSpeech, AudSpeech, AudSpeechData,
 // mmPlayer::InitSpeechAudio, AudCreature, AudCreatureAvoid,
-// AudCreatureImpact). See docs/audio.md.
+// AudCreatureImpact), and MM1's commentary (above). See docs/audio.md.
 #include "audio/game/Voices.h"
 
 #include "audio/AngelRandom.h"

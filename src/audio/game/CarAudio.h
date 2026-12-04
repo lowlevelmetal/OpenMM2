@@ -1,3 +1,10 @@
+/*
+    OpenMM2 - car sounds. The MM1 sounds of an MM1 city (its tune files and
+    samples: mmEngineAudio::UpdateRPM, mmSurfaceAudio, mmImpactAudio with
+    mmGame's SetBangerVolumeRange calls, mmPoliceCarAudio's sirens and
+    voice) are derived from Open1560 (code/midtown/game.asm),
+    Copyright (C) 2020 Brick, GPL-3.0-or-later.
+*/
 #pragma once
 
 // Car sounds: engine, gear change, horn, siren, tyres on surfaces, skids,
@@ -6,7 +13,8 @@
 // vehSurfaceAudio, vehSurfaceAudioData, vehPoliceCarAudio, vehSemiCarAudio,
 // AudImpact, AudImpactData, aiAmbientVehicleAudio, aiEngineAudio, vehHornAudio
 // and vehHornAudioTiming, driven by the CSV tables in aud/cardata (see
-// docs/audio.md).
+// docs/audio.md); MM1's counterparts (above) replace parts of them in an MM1
+// city (CarAudioOptions::mm1Sounds).
 
 #include "audio/game/AudioTables.h"
 #include "audio/game/Object3D.h"

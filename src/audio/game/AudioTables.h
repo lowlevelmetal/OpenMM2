@@ -1,3 +1,9 @@
+/*
+    OpenMM2 - the in-game sound tables. The readers of MM1's tune files
+    (mmPlayerCarAudio, mmOpponentCarAudio and their EngineAudio blocks, as
+    mmEngineAudio::UpdateRPM uses them) are derived from Open1560
+    (code/midtown/game.asm), Copyright (C) 2020 Brick, GPL-3.0-or-later.
+*/
 #pragma once
 
 // Data tables for the in-game sound effects (aud/cardata, aud/ambient,

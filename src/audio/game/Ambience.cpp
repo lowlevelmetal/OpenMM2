@@ -1,6 +1,13 @@
+/*
+    OpenMM2 - positioned ambient sounds and rain. MM1's city loop
+    (mmAmbientAudio) and its use of MM1's rain samples are derived from
+    Open1560 (code/midtown/game.asm, mmgame/game.cpp),
+    Copyright (C) 2020 Brick, GPL-3.0-or-later.
+*/
 // Positioned ambient sounds and rain, ported from MM2 (Aud3DAmbientObject,
 // Aud3DAmbObjContainer, mmBridgeAudio, aiSubwayAudio, aiCableCarAudio,
-// aiCableCarAudioData, mmRainAudio). See docs/audio.md.
+// aiCableCarAudioData, mmRainAudio), and MM1's mmAmbientAudio (above). See
+// docs/audio.md.
 #include "audio/game/Ambience.h"
 
 #include "audio/AngelRandom.h"
