@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -51,7 +52,10 @@ std::vector<std::byte> hitId(const std::vector<Square>& squares) {
 // Loads the squares through Mm1CellLocator::load, as a city "test".
 std::optional<Mm1CellLocator> locatorOf(const std::vector<Square>& squares, std::string* error = nullptr) {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "openmm2_test_mm1_locator";
+    // A folder of the test's own: ctest runs the tests of this file side by side.
+    const fs::path root = fs::temp_directory_path() /
+                          ("openmm2_test_mm1_locator_" +
+                           std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
     fs::remove_all(root);
     fs::create_directories(root / "mm1" / "bnd");
     const auto bytes = hitId(squares);
