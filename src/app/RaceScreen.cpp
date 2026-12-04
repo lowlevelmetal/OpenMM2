@@ -1525,8 +1525,9 @@ public:
         if (gibs && translucent)
             m_gibRenderer->drawStains(*m_gibs, camera, frustum);
         if (m_ai && m_aiRenderer) {
-            // OpenMM2 fades: the main view; the fading cars stand still while the race is paused.
-            m_aiRenderer->setFades(fades, m_paused ? 0.0f : dt);
+            // OpenMM2 fades: the main view; the fading cars stand still while the race is paused, by the menu
+            // or the photo mode (which stands still as when paused, but is not m_paused).
+            m_aiRenderer->setFades(fades, (m_paused || m_photo) ? 0.0f : dt);
             m_aiRenderer->draw(*m_ai, camera, frustum, m_result.config.timeOfDay, carLights(), m_detail.objects,
                                [this](int id) { return physicalTrafficCar(id); });
             m_aiRenderer->setFades(false);
