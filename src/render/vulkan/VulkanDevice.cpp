@@ -279,14 +279,17 @@ private:
     // OpenMM2 sun shadows: the shadow map and its render pass.
     void createShadowRenderPass();
     bool ensureShadowMap(std::uint32_t size);
-    void destroyShadowMap();
+    void destroyShadowMap(bool deferred = false);
     // Set 3 for mesh draws: the shadow map in a scene pass after this
     // frame's shadow pass, the white texture otherwise.
     void bindShadowSet(VkCommandBuffer cmd);
     // OpenMM2 live reflections: the probe's render pass and targets.
     void createProbeRenderPass();
     bool ensureProbe(std::uint32_t width, std::uint32_t height);
-    void destroyProbe();
+    // `deferred`: freed once the frames that may use it are done (this
+    // frame's commands may have bound it already: the shadow pass draws
+    // the player's car with last frame's probe).
+    void destroyProbe(bool deferred = true);
     // OpenMM2 ray traced shadows: a draw kept as ray scene geometry, and the
     // frame's top level structure bound for the mesh shaders (set 4).
     void captureRay(const DrawCall& call);
@@ -1093,7 +1096,7 @@ VulkanDevice::~VulkanDevice() {
         vmaDestroyBuffer(m_allocator, m_captureBuffer.buffer, m_captureBuffer.alloc);
     vkDestroyFence(m_device, m_loadFence, nullptr);
     vkDestroyCommandPool(m_device, m_loadPool, nullptr);
-    destroyProbe(); // its colour image leaves m_textures
+    destroyProbe(false); // its colour image leaves m_textures (the GPU is idle)
     m_textures.forEach([&](std::uint32_t, VkTex& t) {
         vkDestroyImageView(m_device, t.view, nullptr);
         vmaDestroyImage(m_allocator, t.image, t.alloc);
@@ -2834,10 +2837,8 @@ void VulkanDevice::createShadowRenderPass() {
 bool VulkanDevice::ensureShadowMap(std::uint32_t size) {
     if (m_shadowSize == size && m_shadowFramebuffer)
         return true;
-    if (m_shadowFramebuffer) {
-        vkDeviceWaitIdle(m_device); // the previous frame may still read the old map
-        destroyShadowMap();
-    }
+    if (m_shadowFramebuffer)
+        destroyShadowMap(true); // the previous frame may still read the old map
     VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ii.imageType = VK_IMAGE_TYPE_2D;
     ii.format = m_depthFormat;
@@ -2903,17 +2904,24 @@ bool VulkanDevice::ensureShadowMap(std::uint32_t size) {
     return true;
 }
 
-void VulkanDevice::destroyShadowMap() {
-    if (m_shadowSet)
-        vkFreeDescriptorSets(m_device, m_postSetPool, 1, &m_shadowSet);
+void VulkanDevice::destroyShadowMap(bool deferred) {
+    auto free = [this, set = m_shadowSet, pool = m_postSetPool, framebuffer = m_shadowFramebuffer,
+                 tex = m_shadowTex] {
+        if (set)
+            vkFreeDescriptorSets(m_device, pool, 1, &set);
+        if (framebuffer)
+            vkDestroyFramebuffer(m_device, framebuffer, nullptr);
+        if (tex.view)
+            vkDestroyImageView(m_device, tex.view, nullptr);
+        if (tex.image)
+            vmaDestroyImage(m_allocator, tex.image, tex.alloc);
+    };
+    if (deferred)
+        deferDelete(free);
+    else
+        free();
     m_shadowSet = VK_NULL_HANDLE;
-    if (m_shadowFramebuffer)
-        vkDestroyFramebuffer(m_device, m_shadowFramebuffer, nullptr);
     m_shadowFramebuffer = VK_NULL_HANDLE;
-    if (m_shadowTex.view)
-        vkDestroyImageView(m_device, m_shadowTex.view, nullptr);
-    if (m_shadowTex.image)
-        vmaDestroyImage(m_allocator, m_shadowTex.image, m_shadowTex.alloc);
     m_shadowTex = {};
     m_shadowSize = 0;
     m_shadowDrawn = false;
@@ -3039,10 +3047,8 @@ void VulkanDevice::createProbeRenderPass() {
 bool VulkanDevice::ensureProbe(std::uint32_t width, std::uint32_t height) {
     if (m_probeExtent.width == width && m_probeExtent.height == height && m_probeFramebuffer)
         return true;
-    if (m_probeFramebuffer) {
-        vkDeviceWaitIdle(m_device); // the previous frame may still read the old image
-        destroyProbe();
-    }
+    if (m_probeFramebuffer)
+        destroyProbe(); // deferred: this and the previous frame may still use it
     auto image = [&](VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, VkTex& out,
                      const char* name) {
         VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
@@ -3101,24 +3107,31 @@ bool VulkanDevice::ensureProbe(std::uint32_t width, std::uint32_t height) {
     return true;
 }
 
-void VulkanDevice::destroyProbe() {
-    if (m_probeFramebuffer)
-        vkDestroyFramebuffer(m_device, m_probeFramebuffer, nullptr);
-    m_probeFramebuffer = VK_NULL_HANDLE;
+void VulkanDevice::destroyProbe(bool deferred) {
+    VkTex color;
     if (m_probeId) {
         forgetTextureSets(m_probeId);
-        if (auto t = m_textures.remove(m_probeId)) {
-            if (t->view)
-                vkDestroyImageView(m_device, t->view, nullptr);
-            if (t->image)
-                vmaDestroyImage(m_allocator, t->image, t->alloc);
-        }
+        if (auto t = m_textures.remove(m_probeId))
+            color = *t;
+        for (auto& set : m_boundTexSet)
+            set = VK_NULL_HANDLE; // a new set may reuse a freed one's handle
     }
     m_probeId = 0;
-    if (m_probeDepth.view)
-        vkDestroyImageView(m_device, m_probeDepth.view, nullptr);
-    if (m_probeDepth.image)
-        vmaDestroyImage(m_allocator, m_probeDepth.image, m_probeDepth.alloc);
+    auto free = [this, framebuffer = m_probeFramebuffer, color, depth = m_probeDepth] {
+        if (framebuffer)
+            vkDestroyFramebuffer(m_device, framebuffer, nullptr);
+        for (const VkTex& t : {color, depth}) {
+            if (t.view)
+                vkDestroyImageView(m_device, t.view, nullptr);
+            if (t.image)
+                vmaDestroyImage(m_allocator, t.image, t.alloc);
+        }
+    };
+    if (deferred)
+        deferDelete(free);
+    else
+        free();
+    m_probeFramebuffer = VK_NULL_HANDLE;
     m_probeDepth = {};
     m_probeExtent = {};
     m_probeThisFrame = false;
