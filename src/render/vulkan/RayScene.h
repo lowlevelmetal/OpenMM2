@@ -131,13 +131,9 @@ public:
     void forgetBuffer(std::uint32_t bufferId);
 
     // Records the builds (outside any render pass) and returns the
-    // capture's slot's top level structure.
+    // capture's slot's top level structure (one with no instances when the
+    // slot's could not be made).
     VkAccelerationStructureKHR build(VkCommandBuffer cmd);
-    // A top level structure with no instances, for the frames without a
-    // capture (the shaders' descriptor must name one). Built by the first
-    // build() or buildEmpty().
-    VkAccelerationStructureKHR empty() const { return m_empty.accel.as; }
-    void buildEmpty(VkCommandBuffer cmd);
 
     // Slot `slot`'s material table (the shaders' set 4 binding 1); it
     // changes when it had to grow.
@@ -253,6 +249,9 @@ private:
     bool m_partial = false;     // this capture's statics go to the back layer
     bool m_finishPartial = false; // and it is the last part: swap at build()
     void dropBack();
+    // The top level structure with no instances (and its one-entry table),
+    // build()'s fallback.
+    void buildEmpty(VkCommandBuffer cmd);
     std::vector<Pending> m_pending;
     std::vector<VkAccelerationStructureInstanceKHR> m_instanceData;
     Layer m_layer = Layer::Static;

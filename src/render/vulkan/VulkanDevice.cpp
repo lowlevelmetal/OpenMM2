@@ -281,7 +281,7 @@ private:
     bool ensureBloomTargets();
     void destroyPostTargets();
     // The images of OpenMM2 options unused for kIdleFrames frames (turned
-    // off): the post targets, the shadow map, the probe.
+    // off): the post targets, the shadow map, the probe, the ray scene.
     void freeIdleTargets();
     VkPipeline fullscreenPipeline(VkShaderModule fs, VkRenderPass pass, const char* name);
     // One full-screen pass into `dst` with textures `set1` / `set2` (either
@@ -308,7 +308,19 @@ private:
     // OpenMM2 ray traced shadows: a draw kept as ray scene geometry, and the
     // frame's top level structure bound for the mesh shaders (set 4).
     void captureRay(const DrawCall& call);
-    void bindRaySet(VkCommandBuffer cmd);
+    // Binds this frame's ray scene (m_rayTop) as set 4 at the start of a
+    // scene or probe pass; false (the pass draws without rays) when there
+    // is none.
+    bool bindRaySet(VkCommandBuffer cmd);
+    // The ray pipelines' layout, set 4's pool and sets and the ray query
+    // mesh shader: made the first time a ray scene is captured (none of it
+    // while no ray traced option is on). A failure turns ray tracing off.
+    bool ensureRayInfrastructure();
+    void destroyRayInfrastructure();
+    // The layout descriptor sets and push constants are bound with: the
+    // ray layout while a ray pass is open (compatible with the plain one
+    // for sets 0-3 and the push constants, so plain pipelines still work).
+    VkPipelineLayout drawLayout() const { return m_rayPass ? m_rayPipelineLayout : m_pipelineLayout; }
     VkDeviceAddress bufferAddress(VkBuffer buffer) const;
     Extent2D passExtent() const;
     // The scene image the post passes and the composite read: the shaded
@@ -465,6 +477,8 @@ private:
     // GPU, its driver and the instance have it).
     bool m_rayTracing = false;
     vk::RayScene m_rayScene;
+    VkPipelineLayout m_rayPipelineLayout = VK_NULL_HANDLE; // sets 0-3 and set 4
+    bool m_rayPass = false; // the open scene or probe pass has set 4 bound (ray pipelines)
     VkDescriptorSetLayout m_raySetLayout = VK_NULL_HANDLE;
     VkDescriptorPool m_rayPool = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, kFramesInFlight> m_raySets{};
@@ -501,6 +515,7 @@ private:
     std::array<std::vector<std::uint32_t>, kFramesInFlight> m_rayTexturesDirty{}; // slots to write again
     std::uint32_t rayTextureSlot(const TextureBinding& binding);
     VkAccelerationStructureKHR m_rayTop = VK_NULL_HANDLE; // this frame's (null: none built)
+    std::uint64_t m_rayUsed = 0; // m_frameCount of the last ray scene (0: the scene holds nothing)
     VkShaderModule m_meshFsRay = VK_NULL_HANDLE;
     std::uint32_t m_probeId = 0;
     bool m_probeDrawn = false; // the image holds an earlier frame's probe
@@ -807,9 +822,25 @@ bool VulkanDevice::createLogicalDevice(std::string* error) {
         vkGetPhysicalDeviceProperties2(m_gpu, &p2);
         const bool quads = (sub.supportedOperations & VK_SUBGROUP_FEATURE_QUAD_BIT) != 0 &&
                            (sub.supportedStages & VK_SHADER_STAGE_FRAGMENT_BIT) != 0;
-        m_rayTracing = quads && v12.bufferDeviceAddress && asf.accelerationStructure && rqf.rayQuery &&
-                       f2.features.shaderInt64 && v12.runtimeDescriptorArray &&
-                       v12.shaderSampledImageArrayNonUniformIndexing && v12.descriptorBindingPartiallyBound;
+        const bool features = quads && v12.bufferDeviceAddress && asf.accelerationStructure && rqf.rayQuery &&
+                              f2.features.shaderInt64 && v12.runtimeDescriptorArray &&
+                              v12.shaderSampledImageArrayNonUniformIndexing &&
+                              v12.descriptorBindingPartiallyBound;
+        // Set 4 (ensureRayInfrastructure) is a fifth set (only four are
+        // guaranteed) holding kRayTextures samplers, not update-after-bind:
+        // the fragment stage's plain limits must take them with the three
+        // texture sets (and the frame's buffer, the alpha table and the
+        // colour attachment as resources).
+        const VkPhysicalDeviceLimits& lim = m_gpuProps.limits;
+        const std::uint32_t samplers = kRayTextures + 3;
+        const bool limits =
+            lim.maxBoundDescriptorSets >= 5 && lim.maxPerStageDescriptorSamplers >= samplers &&
+            lim.maxPerStageDescriptorSampledImages >= samplers && lim.maxPerStageResources >= samplers + 3 &&
+            lim.maxDescriptorSetSamplers >= samplers && lim.maxDescriptorSetSampledImages >= samplers;
+        if (features && !limits)
+            log::info(
+                "vulkan: ray tracing off: the GPU's descriptor limits are too small for its texture table");
+        m_rayTracing = features && limits;
     }
     VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     if (m_rayTracing) {
@@ -841,7 +872,21 @@ bool VulkanDevice::createLogicalDevice(std::string* error) {
         ci.pNext = &features;
     else
         ci.pEnabledFeatures = &enabled;
-    VK_CHECK_INIT(vkCreateDevice(m_gpu, &ci, nullptr, &m_device));
+    VkResult created = vkCreateDevice(m_gpu, &ci, nullptr, &m_device);
+    if (created != VK_SUCCESS && m_rayTracing) {
+        // OpenMM2 ray tracing is optional: the device without it.
+        log::warn("vulkan: device creation with ray tracing failed ({}); ray tracing is off",
+                  vkResultName(created));
+        m_rayTracing = false;
+        exts.resize(exts.size() - 3);
+        enabled.shaderInt64 = VK_FALSE;
+        ci.enabledExtensionCount = static_cast<std::uint32_t>(exts.size());
+        ci.pNext = nullptr;
+        ci.pEnabledFeatures = &enabled;
+        m_device = VK_NULL_HANDLE;
+        created = vkCreateDevice(m_gpu, &ci, nullptr, &m_device);
+    }
+    VK_CHECK_INIT(created);
     volkLoadDevice(m_device);
     vkGetDeviceQueue(m_device, m_queueFamily, 0, &m_queue);
     vkGetDeviceQueue(m_device, m_presentFamily, 0, &m_presentQueue);
@@ -900,47 +945,11 @@ bool VulkanDevice::createLayouts(std::string* error) {
     li.pBindings = &tex;
     VK_CHECK_INIT(vkCreateDescriptorSetLayout(m_device, &li, nullptr, &m_texSetLayout));
 
-    // OpenMM2 ray traced shadows: set 4, the frame's top level acceleration
-    // structure (the mesh shaders' uScene).
-    if (m_rayTracing) {
-        // 0: the structure; 1: the alpha table (vk::RayAlpha); 2: the alpha
-        // tested casters' textures (partly bound: slots fill as they come).
-        VkDescriptorSetLayoutBinding rb[3]{};
-        rb[0] = {0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-        rb[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-        rb[2] = {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kRayTextures, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-        const VkDescriptorBindingFlags rf[3] = {0, 0, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT};
-        VkDescriptorSetLayoutBindingFlagsCreateInfo bf{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
-        bf.bindingCount = 3;
-        bf.pBindingFlags = rf;
-        VkDescriptorSetLayoutCreateInfo rli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        rli.pNext = &bf;
-        rli.bindingCount = 3;
-        rli.pBindings = rb;
-        VK_CHECK_INIT(vkCreateDescriptorSetLayout(m_device, &rli, nullptr, &m_raySetLayout));
-        const VkDescriptorPoolSize sizes[3] = {
-            {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, kFramesInFlight},
-            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kFramesInFlight},
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kFramesInFlight * kRayTextures}};
-        VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        dpi.maxSets = kFramesInFlight;
-        dpi.poolSizeCount = 3;
-        dpi.pPoolSizes = sizes;
-        VK_CHECK_INIT(vkCreateDescriptorPool(m_device, &dpi, nullptr, &m_rayPool));
-        for (auto& set : m_raySets) {
-            VkDescriptorSetAllocateInfo sa{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-            sa.descriptorPool = m_rayPool;
-            sa.descriptorSetCount = 1;
-            sa.pSetLayouts = &m_raySetLayout;
-            VK_CHECK_INIT(vkAllocateDescriptorSets(m_device, &sa, &set));
-        }
-    }
-    const VkDescriptorSetLayout sets[5] = {m_frameSetLayout, m_texSetLayout, m_texSetLayout, m_texSetLayout,
-                                           m_raySetLayout};
+    const VkDescriptorSetLayout sets[4] = {m_frameSetLayout, m_texSetLayout, m_texSetLayout, m_texSetLayout};
     VkPushConstantRange push{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                              sizeof(detail::GpuTaaConstants)}; // the largest: taa.frag's
     VkPipelineLayoutCreateInfo pi{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    pi.setLayoutCount = m_rayTracing ? 5 : 4;
+    pi.setLayoutCount = 4;
     pi.pSetLayouts = sets;
     pi.pushConstantRangeCount = 1;
     pi.pPushConstantRanges = &push;
@@ -955,22 +964,135 @@ bool VulkanDevice::createLayouts(std::string* error) {
     };
     VK_CHECK_INIT(module(MM2_SHADER_SPV(mesh_vert), m_meshVs));
     VK_CHECK_INIT(module(MM2_SHADER_SPV(mesh_frag), m_meshFs));
-    if (m_rayTracing)
-        VK_CHECK_INIT(module(MM2_SHADER_SPV(mesh_ray_frag), m_meshFsRay));
     VK_CHECK_INIT(module(MM2_SHADER_SPV(overlay_vert), m_overlayVs));
     VK_CHECK_INIT(module(MM2_SHADER_SPV(overlay_frag), m_overlayFs));
     VK_CHECK_INIT(module(MM2_SHADER_SPV(composite_vert), m_compVs));
     VK_CHECK_INIT(module(MM2_SHADER_SPV(composite_frag), m_compFs));
-    VK_CHECK_INIT(module(MM2_SHADER_SPV(bloom_frag), m_bloomFs));
-    VK_CHECK_INIT(module(MM2_SHADER_SPV(depthcopy_frag), m_depthCopyFs));
-    VK_CHECK_INIT(module(MM2_SHADER_SPV(depthcopy_ms_frag), m_depthCopyMsFs));
-    VK_CHECK_INIT(module(MM2_SHADER_SPV(ao_frag), m_aoFs));
-    VK_CHECK_INIT(module(MM2_SHADER_SPV(aoblur_frag), m_aoBlurFs));
-    VK_CHECK_INIT(module(MM2_SHADER_SPV(ssr_frag), m_ssrFs));
-    VK_CHECK_INIT(module(MM2_SHADER_SPV(shafts_frag), m_shaftsFs));
-    VK_CHECK_INIT(module(MM2_SHADER_SPV(motionblur_frag), m_blurFs));
-    VK_CHECK_INIT(module(MM2_SHADER_SPV(taa_frag), m_taaFs));
+    // OpenMM2 post-processing: an effect whose shader cannot be made is
+    // off (fullscreenPipeline makes no pipeline for it), the game runs.
+    auto optional = [&](std::span<const std::uint8_t> spv, VkShaderModule& out, const char* name) {
+        if (const VkResult r = module(spv, out); r != VK_SUCCESS) {
+            out = VK_NULL_HANDLE;
+            log::warn("vulkan: the {} shader could not be made ({}); that effect is off", name,
+                      vkResultName(r));
+        }
+    };
+    optional(MM2_SHADER_SPV(bloom_frag), m_bloomFs, "bloom");
+    optional(MM2_SHADER_SPV(depthcopy_frag), m_depthCopyFs, "depth copy");
+    optional(MM2_SHADER_SPV(depthcopy_ms_frag), m_depthCopyMsFs, "depth copy (MSAA)");
+    optional(MM2_SHADER_SPV(ao_frag), m_aoFs, "ambient occlusion");
+    optional(MM2_SHADER_SPV(aoblur_frag), m_aoBlurFs, "ambient occlusion blur");
+    optional(MM2_SHADER_SPV(ssr_frag), m_ssrFs, "wet roads");
+    optional(MM2_SHADER_SPV(shafts_frag), m_shaftsFs, "sun shafts");
+    optional(MM2_SHADER_SPV(motionblur_frag), m_blurFs, "motion blur");
+    optional(MM2_SHADER_SPV(taa_frag), m_taaFs, "TAA");
     return true;
+}
+
+bool VulkanDevice::ensureRayInfrastructure() {
+    if (m_rayPipelineLayout)
+        return true;
+    if (!m_rayTracing)
+        return false;
+    auto made = [&] {
+        // OpenMM2 ray traced shadows: set 4. 0: the frame's top level
+        // acceleration structure (the mesh shaders' uScene); 1: the alpha
+        // table (vk::RayAlpha); 2: the alpha tested casters' textures
+        // (partly bound: slots fill as they come).
+        VkDescriptorSetLayoutBinding rb[3]{};
+        rb[0] = {0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        rb[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        rb[2] = {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kRayTextures, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        const VkDescriptorBindingFlags rf[3] = {0, 0, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT};
+        VkDescriptorSetLayoutBindingFlagsCreateInfo bf{
+            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
+        bf.bindingCount = 3;
+        bf.pBindingFlags = rf;
+        VkDescriptorSetLayoutCreateInfo rli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        rli.pNext = &bf;
+        rli.bindingCount = 3;
+        rli.pBindings = rb;
+        if (vkCreateDescriptorSetLayout(m_device, &rli, nullptr, &m_raySetLayout) != VK_SUCCESS) {
+            m_raySetLayout = VK_NULL_HANDLE;
+            return false;
+        }
+        const VkDescriptorPoolSize sizes[3] = {
+            {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, kFramesInFlight},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kFramesInFlight},
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kFramesInFlight * kRayTextures}};
+        VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        dpi.maxSets = kFramesInFlight;
+        dpi.poolSizeCount = 3;
+        dpi.pPoolSizes = sizes;
+        if (vkCreateDescriptorPool(m_device, &dpi, nullptr, &m_rayPool) != VK_SUCCESS) {
+            m_rayPool = VK_NULL_HANDLE;
+            return false;
+        }
+        for (auto& set : m_raySets) {
+            VkDescriptorSetAllocateInfo sa{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+            sa.descriptorPool = m_rayPool;
+            sa.descriptorSetCount = 1;
+            sa.pSetLayouts = &m_raySetLayout;
+            if (vkAllocateDescriptorSets(m_device, &sa, &set) != VK_SUCCESS) {
+                set = VK_NULL_HANDLE;
+                return false;
+            }
+        }
+        m_rayWritten = {};
+        m_rayTableWritten = {};
+        m_rayTexturesWritten = {};
+        for (auto& d : m_rayTexturesDirty)
+            d.clear();
+        const VkDescriptorSetLayout sets[5] = {m_frameSetLayout, m_texSetLayout, m_texSetLayout,
+                                               m_texSetLayout, m_raySetLayout};
+        // The plain layout's push constants exactly (compatibility).
+        VkPushConstantRange push{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                                 sizeof(detail::GpuTaaConstants)};
+        VkPipelineLayoutCreateInfo pi{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        pi.setLayoutCount = 5;
+        pi.pSetLayouts = sets;
+        pi.pushConstantRangeCount = 1;
+        pi.pPushConstantRanges = &push;
+        const auto spv = MM2_SHADER_SPV(mesh_ray_frag);
+        const auto words = toWords(spv);
+        VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        mi.codeSize = spv.size();
+        mi.pCode = words.data();
+        if (vkCreateShaderModule(m_device, &mi, nullptr, &m_meshFsRay) != VK_SUCCESS) {
+            m_meshFsRay = VK_NULL_HANDLE;
+            return false;
+        }
+        if (vkCreatePipelineLayout(m_device, &pi, nullptr, &m_rayPipelineLayout) != VK_SUCCESS) {
+            m_rayPipelineLayout = VK_NULL_HANDLE;
+            return false;
+        }
+        return true;
+    };
+    if (made()) {
+        log::info("vulkan: ray tracing in use");
+        return true;
+    }
+    destroyRayInfrastructure();
+    m_rayTracing = false; // rayTracingSupported(): the race draws without rays
+    log::warn("vulkan: could not set up ray tracing; it is off");
+    return false;
+}
+
+void VulkanDevice::destroyRayInfrastructure() {
+    if (m_rayPipelineLayout)
+        vkDestroyPipelineLayout(m_device, m_rayPipelineLayout, nullptr);
+    m_rayPipelineLayout = VK_NULL_HANDLE;
+    if (m_meshFsRay)
+        vkDestroyShaderModule(m_device, m_meshFsRay, nullptr);
+    m_meshFsRay = VK_NULL_HANDLE;
+    if (m_rayPool)
+        vkDestroyDescriptorPool(m_device, m_rayPool, nullptr); // frees m_raySets
+    m_rayPool = VK_NULL_HANDLE;
+    m_raySets = {};
+    if (m_raySetLayout)
+        vkDestroyDescriptorSetLayout(m_device, m_raySetLayout, nullptr);
+    m_raySetLayout = VK_NULL_HANDLE;
+    m_rayPass = false;
 }
 
 void VulkanDevice::loadPipelineCache() {
@@ -1115,12 +1237,6 @@ VulkanDevice::~VulkanDevice() {
     flushLoadUploads();
     savePipelineCache();
     m_rayScene.destroy();
-    if (m_rayPool)
-        vkDestroyDescriptorPool(m_device, m_rayPool, nullptr);
-    if (m_raySetLayout)
-        vkDestroyDescriptorSetLayout(m_device, m_raySetLayout, nullptr);
-    if (m_meshFsRay)
-        vkDestroyShaderModule(m_device, m_meshFsRay, nullptr);
     for (Frame& f : m_frames) {
         for (auto& d : f.deletions)
             d();
@@ -1143,6 +1259,7 @@ VulkanDevice::~VulkanDevice() {
     });
     m_buffers.forEach([&](std::uint32_t, VkBuf& b) { vmaDestroyBuffer(m_allocator, b.buffer, b.alloc); });
     destroyPipelines(false);
+    destroyRayInfrastructure(); // after the ray pipelines
     destroySceneTargets();
     destroySwapchainResources();
     if (m_swapchain)
@@ -1896,6 +2013,15 @@ void VulkanDevice::freeIdleTargets() {
         destroyShadowMap(true);
     if (m_probeFramebuffer && idle(m_probeUsed))
         destroyProbe();
+    if (m_rayUsed && idle(m_rayUsed)) {
+        // Nothing has traced it for kIdleFrames frames, far more than the
+        // frames in flight (whose fences beginFrame waited for): freed now.
+        m_rayScene.destroy();
+        m_rayWritten = {};
+        m_rayTableWritten = {};
+        m_rayUsed = 0;
+        log::debug("vulkan: ray scene freed (unused)");
+    }
 }
 
 void VulkanDevice::drawPostPass(VkCommandBuffer cmd, const PostTarget& dst, VkPipeline pipeline, VkDescriptorSet set1,
@@ -2085,6 +2211,8 @@ void VulkanDevice::runBloom(VkCommandBuffer cmd) {
 }
 
 VkPipeline VulkanDevice::fullscreenPipeline(VkShaderModule fs, VkRenderPass pass, const char* name) {
+    if (!fs || !pass)
+        return VK_NULL_HANDLE; // its shader or render pass could not be made: the effect is off
     // composite.vert's full-screen triangle with `fs`, no blending, depth or
     // culling; viewport and scissor dynamic.
     VkPipelineShaderStageCreateInfo stages[2]{};
@@ -2220,7 +2348,7 @@ void VulkanDevice::applySettings(const DisplaySettings& settings) {
 
 void VulkanDevice::destroyPipelines(bool sceneOnly) {
     for (auto it = m_pipelines.begin(); it != m_pipelines.end();) {
-        const bool isScene = (it->first >> 32) == static_cast<std::uint64_t>(Pass::Scene);
+        const bool isScene = ((it->first >> 32) & 0xFFu) == static_cast<std::uint64_t>(Pass::Scene);
         if (!sceneOnly || isScene) {
             vkDestroyPipeline(m_device, it->second, nullptr);
             it = m_pipelines.erase(it);
@@ -2248,11 +2376,16 @@ void VulkanDevice::destroyPipelines(bool sceneOnly) {
 }
 
 VkPipeline VulkanDevice::pipeline(const PipelineState& s, Pass pass) {
-    const std::uint64_t key = (static_cast<std::uint64_t>(pass) << 32) | s.key();
+    const bool mesh = s.vertexFormat == VertexFormat::Mesh;
+    // In a pass with this frame's ray scene bound (bindRaySet), the mesh
+    // draws use the shader that can trace rays; otherwise (every ray traced
+    // option off: always) the plain one, as in 0.5.0.
+    const bool rays = mesh && m_rayPass && (pass == Pass::Scene || pass == Pass::Probe);
+    const std::uint64_t key =
+        (static_cast<std::uint64_t>(pass) << 32) | (rays ? std::uint64_t{1} << 40 : 0) | s.key();
     if (auto it = m_pipelines.find(key); it != m_pipelines.end())
         return it->second;
 
-    const bool mesh = s.vertexFormat == VertexFormat::Mesh;
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
@@ -2260,10 +2393,6 @@ VkPipeline VulkanDevice::pipeline(const PipelineState& s, Pass pass) {
     stages[0].pName = "main";
     stages[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-    // With ray tracing the scene's and the probe's mesh draws use the
-    // shader that can trace their sun shadows (it reads the shadow map when
-    // the frame does not ask for rays).
-    const bool rays = m_rayTracing && (pass == Pass::Scene || pass == Pass::Probe);
     stages[1].module = mesh ? (rays ? m_meshFsRay : m_meshFs) : m_overlayFs;
     stages[1].pName = "main";
 
@@ -2389,7 +2518,7 @@ VkPipeline VulkanDevice::pipeline(const PipelineState& s, Pass pass) {
     ci.pDepthStencilState = &ds;
     ci.pColorBlendState = &cb;
     ci.pDynamicState = &dy;
-    ci.layout = m_pipelineLayout;
+    ci.layout = rays ? m_rayPipelineLayout : m_pipelineLayout;
     ci.renderPass = pass == Pass::Scene    ? m_scenePass
                     : pass == Pass::Shadow ? m_shadowPass
                     : pass == Pass::Probe  ? m_probePass
@@ -2983,6 +3112,7 @@ bool VulkanDevice::beginFrame() {
     m_shadowThisFrame = false;
     m_probeThisFrame = false;
     m_rayTop = VK_NULL_HANDLE;
+    m_rayPass = false;
     m_boundShadowSet = VK_NULL_HANDLE;
     m_pass = Pass::None;
     return true;
@@ -3036,8 +3166,6 @@ void VulkanDevice::beginScene(const ClearValues& cv) {
     rb.renderArea = {{0, 0}, {m_sceneExtent.width, m_sceneExtent.height}};
     rb.clearValueCount = msaa ? 3 : 2;
     rb.pClearValues = clears;
-    if (m_rayTracing)
-        m_rayScene.buildEmpty(f.cmd); // the set needs a structure to name
     vkCmdBeginRenderPass(f.cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);
     bindRaySet(f.cmd);
     m_pass = Pass::Scene;
@@ -3052,6 +3180,7 @@ void VulkanDevice::endScene() {
     if (m_pass != Pass::Scene)
         return;
     vkCmdEndRenderPass(m_frames[m_frameIndex].cmd);
+    m_rayPass = false;
     m_pass = Pass::None;
     m_sceneRendered = true;
 }
@@ -3246,7 +3375,7 @@ void VulkanDevice::bindShadowSet(VkCommandBuffer cmd) {
         set = textureSet(m_white.id, white->view, SamplerDesc{});
     }
     if (set && set != m_boundShadowSet) {
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 3, 1, &set, 0, nullptr);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, drawLayout(), 3, 1, &set, 0, nullptr);
         m_boundShadowSet = set;
     }
 }
@@ -3428,8 +3557,6 @@ bool VulkanDevice::beginProbePass(std::uint32_t width, std::uint32_t height, boo
     rb.renderArea = {{0, 0}, {width, height}};
     rb.clearValueCount = 2;
     rb.pClearValues = clears;
-    if (m_rayTracing)
-        m_rayScene.buildEmpty(f.cmd);
     vkCmdBeginRenderPass(f.cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);
     bindRaySet(f.cmd);
     m_pass = Pass::Probe;
@@ -3447,6 +3574,7 @@ void VulkanDevice::endProbePass() {
     if (m_pass != Pass::Probe)
         return;
     vkCmdEndRenderPass(m_frames[m_frameIndex].cmd);
+    m_rayPass = false;
     m_pass = Pass::None;
     m_probeThisFrame = true;
     m_boundShadowSet = VK_NULL_HANDLE;
@@ -3689,7 +3817,8 @@ void VulkanDevice::setFrameConstants(const FrameConstants& fc) {
         return;
     std::memcpy(chunk->mapped + offset, &g, sizeof(g));
     const std::uint32_t dyn = static_cast<std::uint32_t>(offset);
-    vkCmdBindDescriptorSets(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 0, 1, &chunk->uboSet, 1, &dyn);
+    vkCmdBindDescriptorSets(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, drawLayout(), 0, 1, &chunk->uboSet, 1,
+                            &dyn);
     m_frameSetBound = true;
 }
 
@@ -3702,8 +3831,9 @@ VkDeviceAddress VulkanDevice::bufferAddress(VkBuffer buffer) const {
 }
 
 bool VulkanDevice::beginRayScene(bool statics, bool first, bool last) {
-    if (!m_rayTracing || !m_inFrame || m_pass != Pass::None)
+    if (!m_rayTracing || !m_inFrame || m_pass != Pass::None || !ensureRayInfrastructure())
         return false;
+    m_rayUsed = m_frameCount;
     // A kept layer that cannot be used is captured whole now.
     if (m_rayScene.staticsStale())
         m_rayScene.beginCapture(true, m_frameIndex);
@@ -3877,12 +4007,14 @@ void VulkanDevice::endRayScene() {
     m_rayTop = m_rayScene.build(m_frames[m_frameIndex].cmd);
 }
 
-void VulkanDevice::bindRaySet(VkCommandBuffer cmd) {
-    if (!m_rayTracing)
-        return;
-    const VkAccelerationStructureKHR top = m_rayTop ? m_rayTop : m_rayScene.empty();
-    if (!top)
-        return;
+bool VulkanDevice::bindRaySet(VkCommandBuffer cmd) {
+    m_rayPass = false;
+    // Only a frame that captured a ray scene binds one (none while every
+    // ray traced option is off).
+    const VkAccelerationStructureKHR top = m_rayTop;
+    const VkBuffer table = top ? m_rayScene.alphaTable(m_frameIndex) : VK_NULL_HANDLE;
+    if (!top || !table || !m_rayPipelineLayout)
+        return false;
     VkDescriptorSet set = m_raySets[m_frameIndex];
     // The set is this frame's: the frame that used it last has finished.
     // It changes only between passes (the ray scene comes before them).
@@ -3899,8 +4031,7 @@ void VulkanDevice::bindRaySet(VkCommandBuffer cmd) {
         vkUpdateDescriptorSets(m_device, 1, &w, 0, nullptr);
         m_rayWritten[m_frameIndex] = top;
     }
-    const VkBuffer table = m_rayScene.alphaTable(m_frameIndex);
-    if (table && m_rayTableWritten[m_frameIndex] != table) {
+    if (m_rayTableWritten[m_frameIndex] != table) {
         VkDescriptorBufferInfo bi{table, 0, VK_WHOLE_SIZE};
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w.dstSet = set;
@@ -3911,8 +4042,6 @@ void VulkanDevice::bindRaySet(VkCommandBuffer cmd) {
         vkUpdateDescriptorSets(m_device, 1, &w, 0, nullptr);
         m_rayTableWritten[m_frameIndex] = table;
     }
-    if (!table)
-        return;
     // The textures this set does not have yet, and those rewritten since.
     std::vector<std::uint32_t>& dirty = m_rayTexturesDirty[m_frameIndex];
     for (auto i = m_rayTexturesWritten[m_frameIndex]; i < m_rayTextures.size(); ++i)
@@ -3941,7 +4070,10 @@ void VulkanDevice::bindRaySet(VkCommandBuffer cmd) {
             vkUpdateDescriptorSets(m_device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
         dirty.clear();
     }
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 4, 1, &set, 0, nullptr);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_rayPipelineLayout, 4, 1, &set, 0,
+                            nullptr);
+    m_rayPass = true;
+    return true;
 }
 
 void VulkanDevice::draw(const DrawCall& drawn) {
@@ -4003,7 +4135,8 @@ void VulkanDevice::draw(const DrawCall& drawn) {
             t = m_textures.get(m_white.id);
         const VkDescriptorSet set = textureSet(id, t->view, tb.sampler);
         if (set != m_boundTexSet[stage]) {
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 1 + stage, 1, &set, 0, nullptr);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, drawLayout(), 1 + stage, 1, &set, 0,
+                                    nullptr);
             m_boundTexSet[stage] = set;
         }
     }
@@ -4013,7 +4146,8 @@ void VulkanDevice::draw(const DrawCall& drawn) {
     detail::GpuDrawConstants dc = detail::toGpu(call.constants);
     if (m_pass == Pass::Scene || m_pass == Pass::Probe)
         dc.flags = sceneFlags(call);
-    vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(dc), &dc);
+    vkCmdPushConstants(cmd, drawLayout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                       sizeof(dc), &dc);
 
     if (ib)
         vkCmdDrawIndexed(cmd, call.count, 1, call.first, call.baseVertex, 0);

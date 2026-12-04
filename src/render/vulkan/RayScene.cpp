@@ -96,6 +96,15 @@ void RayScene::destroy() {
     m_pending.clear();
     m_static.clear();
     m_dynamic.clear();
+    // Empty again, so it can be used anew (VulkanDevice frees an unused one).
+    m_staticAlpha.clear();
+    m_dynamicAlpha.clear();
+    m_instanceData.clear();
+    m_partial = false;
+    m_finishPartial = false;
+    m_capturingStatics = false;
+    m_staticsStale = true;
+    m_layer = Layer::Static;
 }
 
 VkDeviceAddress RayScene::bufferAddress(VkBuffer b) const {
