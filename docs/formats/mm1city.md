@@ -19,7 +19,7 @@ ground and landmarks are prebuilt meshes per cell, and the buildings are
 |---|---|---|
 | `city/<city>.cells` | `asRenderWeb::LoadCells` | text: cell count, max id, then `id,cullFlags[,roomFlags,tagCount,tags...]` |
 | `city/<city>.ptl` | `asRenderWeb::LoadPortals` | portals between cells (`PtlPortal`, 0x24 bytes) |
-| `city/<city>.ext` | | text: x min, z min, x max, z max of the city (Chicago: −1428 −1480 1301 1420), separated by white space; the city's bounds and the HUD map's scale (`Mm1City::extent`) |
+| `city/<city>.ext` | | text: x min, z min, x max, z max of the city (Chicago: −1428 −1480 1301 1420), separated by white space; the city's bounds and the HUD map's scale (`Mm1City::extent`). OpenMM2 drops, with a warning, a rectangle less than 100 m across either way, which would send the map's float-to-int conversions out of range |
 | `city/<city>.bng` | `mmCullCity::LoadBangers` | props and other placed objects; see below |
 | `city/<city>.fcd` | `mmCullCity::LoadFacades` | facades and buildings; see below |
 | `city/<city>.gizmo` | | text: drawbridges (`DrawBridgeN` blocks of `mesh,flag,x0,y0,z0,x1,y1,z1`) |
@@ -250,6 +250,19 @@ nothing or by something invisible; the load log counts most of them.
   so a ramp wall facing away from the road still holds the car; past 256
   polygons it keeps those whose planes lie nearest the sphere's centre.
   Probes (`collectProbe`) take every polygon near them.
+
+Limits on corrupt data (OpenMM2, chosen far above what Chicago needs, so
+that a damaged or crafted file cannot size an allocation): a cell bound
+with a corner more than 8 km from the origin (Chicago's lie within 2 km)
+is skipped with a warning, and any other polygon out of that reach (a
+fill, a wall from a facade or a road) is dropped with one, so the 16 m
+grid stays within 1,001 cells a side. Each polygon is listed in every grid
+cell its box touches; past 2^22 entries (Chicago's come to 0.21 M) the
+grid is refused with an error and the city has no collision. The
+footprints' 32 m grid (`city::Mm1CellLocator`) is held to 512 buckets a
+side and 2^20 entries (Chicago's: 105 x 120 buckets, 32,784 entries);
+past either, `<city>_hitid.bnd` is refused and the city loads without
+it.
 
 The renderer's own adjustments (`game::Mm1CityRenderer`: roofs left
 floating are hidden, and which LOD stands in for a missing one) are
