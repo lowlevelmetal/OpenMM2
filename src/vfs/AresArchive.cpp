@@ -21,12 +21,13 @@ constexpr int kMaxDepth = 32;
 // VirtualFileSystem::ExpandName writes into 256-byte buffers (FileInfo::Path,
 // CStringBuffer<256>) and Lookup normalises the path it is asked for into 128
 // bytes, so MM1 can use at most 255 characters of a name and 127 of a path.
-// A name (or extension) with no NUL within kMaxName bytes or expanding past
-// it, a path past kMaxPath, and paths past kMaxPathBytes in all are taken for
-// corruption and refuse the archive: they bound the work per node (a name
-// table without a NUL would otherwise be read in full for every node) and the
-// memory the paths take (each kept twice, as stored and lowercased). The
-// retail CORE.AR's longest path has 45 characters, its 13,872 paths 0.35 MiB.
+// A name (or extension) longer than kMaxName characters (no NUL within
+// kMaxName + 1 bytes) or expanding past kMaxName, a path past kMaxPath, and
+// paths past kMaxPathBytes in all are taken for corruption and refuse the
+// archive: they bound the work per node (a name table without a NUL would
+// otherwise be read in full for every node) and the memory the paths take
+// (each kept twice, as stored and lowercased). The retail CORE.AR's longest
+// path has 45 characters, its 13,872 paths 0.35 MiB.
 constexpr std::size_t kMaxName = 255;
 constexpr std::size_t kMaxPath = 127;
 constexpr std::size_t kMaxPathBytes = 16u << 20;
@@ -53,7 +54,7 @@ struct Node {
 // VirtualFileSystem::ExpandName: a '\1' in the stored name stands for the
 // node's name number in decimal (so "TEX\1" names TEX0..TEX8191 with one
 // string), and a nonzero extension offset appends "." and that string. Null
-// when a string has no NUL within kMaxName bytes of its offset or the name
+// when a string has no NUL within kMaxName + 1 bytes of its offset or the name
 // comes out longer than kMaxName (the offsets are checked by the caller).
 std::optional<std::string> expandName(const Node& n, std::string_view names) {
     auto cstr = [&](std::uint32_t off) -> std::optional<std::string_view> {

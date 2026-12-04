@@ -31,12 +31,13 @@ ranges would make the walk revisit them once per path to them. MM1's own
 Names and paths are held to what MM1's buffers hold: `ExpandName` writes
 into 256 bytes and `Lookup` normalises the path it is asked for into 128, so
 MM1 uses at most 255 characters of a name and 127 of a path. OpenMM2 refuses
-an archive with a name (or extension) that has no NUL within 255 bytes or
-expands past 255 characters, a path longer than 127 characters, or more than
-16 MiB of paths in all (each is kept as stored and lowercased). These bound
-the reader's work and memory on a corrupt archive (a name table without a
-NUL would otherwise be read to its end for every node). The retail
-`CORE.AR`'s longest path has 45 characters, its 13,872 paths 0.35 MiB.
+an archive with a name (or extension) longer than 255 characters (no NUL
+within 256 bytes) or expanding past 255 characters, a path longer than 127
+characters, or more than 16 MiB of paths in all (each is kept as stored and
+lowercased). These bound the reader's work and memory on a corrupt archive
+(a name table without a NUL would otherwise be read to its end for every
+node). The retail `CORE.AR`'s longest path has 45 characters, its 13,872
+paths 0.35 MiB.
 
 ## Layout (little-endian)
 
