@@ -576,23 +576,34 @@ Mm1Level::Mm1Level(const city::Mm1City& city, const vfs::Vfs& vfs,
     // world at (-512, -9, -820). A downward-facing polygon with an upward-facing one within 0.3 m below its middle is
     // dropped. Inferred: a real ceiling stands higher.
     {
+        // Every lid is found before any room drops one: the grid groundNear searches holds the rooms' polygon
+        // indices until buildGrid runs again (dropping as it went read past the rooms already shortened).
+        std::vector<std::vector<bool>> lid(m_rooms.size());
         int lids = 0;
-        for (auto& room : m_rooms) {
+        for (std::size_t r = 0; r < m_rooms.size(); ++r) {
+            const auto& polys = m_rooms[r].polys;
+            lid[r].assign(polys.size(), false);
+            for (std::size_t k = 0; k < polys.size(); ++k) {
+                const Poly& poly = polys[k];
+                if (poly.normal.y >= -0.7f)
+                    continue;
+                Vec3 mid{};
+                for (int i = 0; i < poly.count; ++i)
+                    mid = mid + poly.v[static_cast<std::size_t>(i)];
+                mid = mid * (1.0f / static_cast<float>(poly.count));
+                if (groundNear(mid, 0.3f, 0.0f)) {
+                    lid[r][k] = true;
+                    ++lids;
+                }
+            }
+        }
+        for (std::size_t r = 0; lids && r < m_rooms.size(); ++r) {
+            auto& room = m_rooms[r];
             std::vector<Poly> kept;
             kept.reserve(room.polys.size());
-            for (Poly& poly : room.polys) {
-                if (poly.normal.y < -0.7f) {
-                    Vec3 mid{};
-                    for (int i = 0; i < poly.count; ++i)
-                        mid = mid + poly.v[static_cast<std::size_t>(i)];
-                    mid = mid * (1.0f / static_cast<float>(poly.count));
-                    if (groundNear(mid, 0.3f, 0.0f)) {
-                        ++lids;
-                        continue;
-                    }
-                }
-                kept.push_back(poly);
-            }
+            for (std::size_t k = 0; k < room.polys.size(); ++k)
+                if (!lid[r][k])
+                    kept.push_back(room.polys[k]);
             m_polygonCount -= static_cast<int>(room.polys.size() - kept.size());
             room.polys = std::move(kept);
         }
