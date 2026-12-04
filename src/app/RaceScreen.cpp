@@ -5068,7 +5068,7 @@ private:
         if (m_cityRenderer)
             m_cityRenderer->setEnvironment(m_env);
         // The ray scene's kept static layer has the old time's and weather's textures (night, wet, snow): it is
-        // captured anew when they change (not on every call: the F1 panel calls this while a slider is dragged).
+        // captured anew when they change (not on every call: the F2 panel calls this while a slider is dragged).
         const int envKey = static_cast<int>(m_result.config.timeOfDay) * 8 + static_cast<int>(m_result.config.weather);
         if (envKey != m_rayEnvKey) {
             m_rayEnvKey = envKey;
@@ -9523,7 +9523,7 @@ private:
     int m_loadPercent = 0; // the loading bar's value (ProgressCB)
     std::chrono::steady_clock::time_point m_loadStart;
     game::RaceResult m_result;
-    // OpenMM2: the F1 panel's World tab (or the F3 panel) changed the race's time of day, weather or traffic.
+    // OpenMM2: the F2 panel's World tab (or the F3 panel) changed the race's time of day, weather or traffic.
     // The modes' RegisterFinish register only a race driven under its own settings, and the result's config
     // shows only the settings the race began with (or the last ones): from the change on, restarts included,
     // nothing is registered (records, progress, rewards), even if the settings are put back.
