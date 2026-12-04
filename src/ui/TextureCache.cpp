@@ -31,9 +31,14 @@ const UiTexture& TextureCache::load(std::string_view path, bool colorKey) {
         std::string error;
         if (auto image = asset::decodeImageFile(file, *bytes, &error); image && !image->empty()) {
             auto& level = image->levels[0];
-            // OpenMM2 Enhanced: MM1's menu pictures (mm1/bmp16/*.jpg) are
-            // stored with their rows the other way up.
-            if (file.starts_with("mm1/")) {
+            // OpenMM2 Enhanced: the UI uploads rows bottom first (asset::Image).
+            // A DDS (MM1's HUD icons, mm1/bmp16/*.dds) decodes top first
+            // (asset::decodeDds), and MM1's menu pictures (mm1/bmp16/*.jpg)
+            // are stored the other way up (observed: they showed upside down).
+            const bool dds = str::iendsWith(file, ".dds");
+            const bool mm1Jpeg =
+                file.starts_with("mm1/") && (str::iendsWith(file, ".jpg") || str::iendsWith(file, ".jpeg"));
+            if (dds || mm1Jpeg) {
                 const std::size_t row = std::size_t{level.width} * 4;
                 for (std::uint32_t y = 0; y < level.height / 2; ++y)
                     std::swap_ranges(level.rgba.begin() + static_cast<std::ptrdiff_t>(y * row),
