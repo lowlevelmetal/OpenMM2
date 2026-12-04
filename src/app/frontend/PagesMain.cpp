@@ -381,6 +381,7 @@ public:
                       resetScroll();
                   });
         }
+        addMm1City(fe, firstRadio);
         const Vec2 done = fe.layout.position(id, firstRadio + 5, {421, 418}, origin);
         m_done = &menu.add<ui::SpriteButton>(SpriteSheet{"texture/dlg_done.tga", 4}, done.x, done.y, [&fe] { fe.pop(); });
         m_done->sound = "Selectionmade";
@@ -394,6 +395,31 @@ protected:
         const Vec2 p = fe.layout.position(m_id, index, code, origin);
         auto& r = menu.add<ui::LampItem>(SpriteSheet{"texture/dlg_chkb.tga", 5}, p.x, p.y, std::move(on), std::move(pick));
         r.sound = "Selectionmade";
+    }
+
+    // OpenMM2: a listed MM1 city (Chicago) gets a box under LONDON, 25 px
+    // down like the other rows, before DONE; its finishes are recorded like
+    // MM2's cities' (HallOfFame::submit, the driver's records). The pictures
+    // name only MM2's two cities, so OpenMM2 writes its name beside the box,
+    // where theirs are printed (measured on hoff_dlg/drec_dlg). They have
+    // room for one more row.
+    void addMm1City(Frontend& fe, int firstRadio) {
+        const auto mm1 = std::ranges::find_if(fe.cities, &city::CityInfo::mm1);
+        if (mm1 == fe.cities.end())
+            return;
+        const std::string c = mm1->mapName;
+        const Vec2 london = fe.layout.position(m_id, firstRadio + 4, {360, 348}, origin);
+        const Vec2 p{london.x, london.y + 25.0f};
+        auto on = [this, c] { return m_city == c; };
+        auto pick = [this, c] {
+            m_city = c;
+            resetScroll();
+        };
+        auto& r = menu.add<ui::LampItem>(SpriteSheet{"texture/dlg_chkb.tga", 5}, p.x, p.y, on, pick);
+        r.sound = "Selectionmade";
+        menu.add<ui::Custom>([p, name = str::upper(mm1->localizedName)](ui::UiFrame& f) {
+            f.text.draw(f.overlay, ui::style::valueFont(), name, p.x + 26, p.y + 2, ui::style::kRecordText);
+        });
     }
 
     int m_id;

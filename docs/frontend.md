@@ -164,7 +164,10 @@ locked, passed) at the row's left edge 3 px up, RACE at 18, TIME (best,
 `M:SS:hh`, "  ---  " if none) at 162, VEHICLE (the car of the best time;
 "----" for an undriven race, "---" for a driven one without a car) and, for
 professionals, POINTS. Mode and city boxes at 40 / 360, 323 + 25 n; it
-opens on Blitz in San Francisco.
+opens on Blitz in San Francisco. With MM1's Chicago in the city list, both
+record dialogs get a third city box under LONDON (OpenMM2's; before DONE),
+with "CHICAGO" written beside it, as the pictures print only MM2's two
+cities.
 
 Text wider than its column (132.48 px for the race, 96 px for the car) is
 cut to N + 1 characters and "..." (`AddDriverRecord`, `AddRaceRecord`), N
