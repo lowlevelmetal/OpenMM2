@@ -86,6 +86,27 @@ TEST(Mm1Anim, TrainCarsFollowAndLapInSixtyFiveSeconds) {
         EXPECT_NE(c.segment, 0); // the empty first segment
 }
 
+// mmAnimPlane::Reset starts at the first segment with any length; an empty
+// segment met on the way is skipped, so the plane never divides by zero.
+TEST(Mm1Anim, PlaneSkipsEmptySegments) {
+    std::vector<Vec3> pts{{0, 0, 0},     {0, 0, 0},   {100, 0, 0}, {100, 0, 0},
+                          {100, 0, 100}, {0, 0, 100}, {0, 0, 0}};
+    auto p = Mm1Anim::makePlane(pts, "vaboeing");
+    EXPECT_EQ(Mm1Anim::planeStartSegment(p), 1);
+    p.segment = Mm1Anim::planeStartSegment(p);
+    p.t = 0.0f;
+    for (int i = 0; i < 600; ++i) {
+        Mm1Anim::updatePlane(p, 0.1f);
+        ASSERT_TRUE(std::isfinite(p.t)) << i;
+        ASSERT_TRUE(std::isfinite(p.matrix.m3.x)) << i;
+        ASSERT_NE(p.lengths[static_cast<std::size_t>(p.segment)], 0.0f) << i;
+    }
+    // Without any length there is nothing to fly: the plane stays put.
+    auto still = Mm1Anim::makePlane({{1, 2, 3}, {1, 2, 3}, {1, 2, 3}, {1, 2, 3}}, "vaboeing");
+    Mm1Anim::updatePlane(still, 0.1f);
+    EXPECT_FLOAT_EQ(still.t, 0.0f);
+}
+
 TEST(Mm1Anim, PlaneLapsInSixtySecondsTenMetresUp) {
     std::vector<Vec3> pts{{0, 0, 0}, {100, 0, 0}, {100, 0, 100}, {0, 0, 100}, {0, 0, 0}};
     auto p = Mm1Anim::makePlane(pts, "vaboeing");

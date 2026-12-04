@@ -111,6 +111,8 @@ public:
     static Plane makePlane(std::vector<Vec3> points, const std::string& model);
     static void updateTrain(Train& t, float dt);
     static void updatePlane(Plane& p, float dt);
+    // mmAnimPlane::Reset's segment (AdjustPhaseOffsets at phase 0).
+    static int planeStartSegment(const Plane& p);
 
     static constexpr int kTrainCars = 6;        // mmAnimTrain +0xa0
     static constexpr float kTrainLapSeconds = 65.0f; // mmAnimTrain +0x40

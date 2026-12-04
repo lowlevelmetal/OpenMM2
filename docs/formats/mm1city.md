@@ -404,7 +404,10 @@ renderer:
   (`CatmullBasis`, despite the name: −1/6 1/2 −1/2 1/6 …) through the
   points, segment i from p[i−1] (p[n−2] for the first), p[i], p[i+1],
   p[(i+2) mod (n−1)]; t clamped to 0..1. It laps in 60 s (Chicago's 8.7 km
-  circuit at 145 m/s), starts on Meigs Field's runway, pitches along the
+  circuit at 145 m/s), starts on Meigs Field's runway (`Reset`,
+  `AdjustPhaseOffsets`: the first segment with any length; OpenMM2 also
+  skips an empty segment on the way, where MM1 divides by its zero length,
+  and drops a path with no length at all), pitches along the
   curve's derivative and flies 10 m above it (`PlaneFudge`). It sounds with
   MM1's `airplane` (heard within sqrt(2000000) m).
 

@@ -181,7 +181,7 @@ Mm1Anim::Plane Mm1Anim::makePlane(std::vector<Vec3> points, const std::string& m
 }
 
 void Mm1Anim::updateTrain(Train& t, float dt) {
-    if (t.lengths.empty())
+    if (t.lengths.empty() || !(t.total > 0.0f))
         return;
     const auto n = static_cast<int>(t.lengths.size());
     for (auto& car : t.cars) {
@@ -201,15 +201,32 @@ void Mm1Anim::updateTrain(Train& t, float dt) {
     }
 }
 
+int Mm1Anim::planeStartSegment(const Plane& p) {
+    // mmAnimPlane::AdjustPhaseOffsets at phase 0: the first segment whose
+    // running length passes 0 (its progress 0), or the first.
+    float acc = 0.0f;
+    for (std::size_t i = 0; i < p.lengths.size(); ++i) {
+        acc += p.lengths[i];
+        if (acc > 0.0f)
+            return static_cast<int>(i);
+    }
+    return 0;
+}
+
 void Mm1Anim::updatePlane(Plane& p, float dt) {
-    if (p.lengths.empty())
+    if (p.lengths.empty() || !(p.total > 0.0f))
         return;
     const auto segs = static_cast<int>(p.lengths.size());
     // mmAnimPlane::SolvePosition (closed: segments wrap over count - 1).
     p.t = p.speed * dt / p.lengths[static_cast<std::size_t>(p.segment)] + p.t;
     if (p.t > 1.0f) {
         const float over = (p.t - 1.0f) * p.lengths[static_cast<std::size_t>(p.segment)];
-        p.segment = (p.segment + 1) % segs;
+        // OpenMM2: into the next non-empty segment, as the train does; MM1
+        // divides by an empty segment's zero length here and loses the plane.
+        int guard = segs;
+        do {
+            p.segment = (p.segment + 1) % segs;
+        } while (p.lengths[static_cast<std::size_t>(p.segment)] == 0.0f && --guard > 0);
         p.t = over / p.lengths[static_cast<std::size_t>(p.segment)];
     }
     // SolveVector clamps the progress; UpdatePathPosition adds PlaneFudge.
@@ -232,15 +249,21 @@ std::unique_ptr<Mm1Anim> Mm1Anim::load(const city::Mm1City& city, const vfs::Vfs
         if (!bytes)
             continue;
         auto points = parseMm1AnimPath(textOf(*bytes));
-        // mmAnimSpline::Init: by the file's name.
+        // mmAnimSpline::Init: by the file's name. OpenMM2: a path without
+        // length (every point the same, or not finite) has nowhere to go
+        // and is left out.
         if (name == "anim_eltrain" && points.size() > 3) {
             // mmAnimTrainCar::Init: a car's length is its DLP's H box along z
             // plus 1 m (10 m without the DLP); mmAnimTrain::Init spaces the
             // cars by that less 1 m.
             const float spacing = dlpLength(vfs, "r_l_train").value_or(9.0f);
-            anim->m_train = makeTrain(std::move(points), "r_l_train", kTrainCars, spacing);
+            Train train = makeTrain(std::move(points), "r_l_train", kTrainCars, spacing);
+            if (train.total > 0.0f && std::isfinite(train.total))
+                anim->m_train = std::move(train);
         } else if (name == "anim_plane" && points.size() > 3) {
-            anim->m_plane = makePlane(std::move(points), "vaboeing");
+            Plane plane = makePlane(std::move(points), "vaboeing");
+            if (plane.total > 0.0f && std::isfinite(plane.total))
+                anim->m_plane = std::move(plane);
         }
     }
     anim->reset();
@@ -250,7 +273,8 @@ std::unique_ptr<Mm1Anim> Mm1Anim::load(const city::Mm1City& city, const vfs::Vfs
 
 void Mm1Anim::reset() {
     // mmAnimTrain::Reset (mmAnimTrainCar::Reset: back to the start) and
-    // mmAnimPlane::Reset (phase 0: the first segment's start).
+    // mmAnimPlane::Reset (phase 0: the start of the first segment that has
+    // any length, AdjustPhaseOffsets).
     if (m_train) {
         for (auto& c : m_train->cars) {
             c.segment = c.startSegment;
@@ -259,7 +283,7 @@ void Mm1Anim::reset() {
         updateTrain(*m_train, 0.0f);
     }
     if (m_plane) {
-        m_plane->segment = 0;
+        m_plane->segment = planeStartSegment(*m_plane);
         m_plane->t = 0.0f;
         updatePlane(*m_plane, 0.0f);
     }
