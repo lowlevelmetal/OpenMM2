@@ -28,6 +28,12 @@ struct Note {
 std::vector<Note> g_notes; // this frame's
 std::chrono::steady_clock::time_point g_frameStart = std::chrono::steady_clock::now();
 double g_typical = 0.0; // a running typical frame time (ms)
+// Hitches in a row (relative bound) and the shortest of them: a lasting slowdown (the menu's quick frames
+// giving way to a race's) becomes the new typical frame after kSlowRun of them, instead of logging every
+// frame from then on.
+constexpr int kSlowRun = 30;
+int g_slowRun = 0;
+double g_slowRunMin = 0.0;
 long long g_frameIndex = 0;
 int g_hitches = 0;
 double g_worst = 0.0;
@@ -74,8 +80,18 @@ void endHitchFrame() {
         }
         // Slow to follow a long frame up, quick to follow a short one down:
         // the typical frame, not the average with its hitches.
-        if (!hitch)
+        if (!hitch) {
+            g_slowRun = 0;
             g_typical = g_typical <= 0.0 ? ms : g_typical + (ms - g_typical) * (ms < g_typical ? 0.1 : 0.02);
+        } else if (fixed <= 0.0) {
+            g_slowRunMin = g_slowRun == 0 ? ms : std::min(g_slowRunMin, ms);
+            if (++g_slowRun >= kSlowRun) {
+                log::info("hitch: {} slow frames in a row, typical {:.1f} ms from now on", g_slowRun,
+                          g_slowRunMin);
+                g_typical = g_slowRunMin;
+                g_slowRun = 0;
+            }
+        }
     } else if (g_frameIndex > 10) {
         g_typical = g_typical <= 0.0 ? ms : g_typical + (ms - g_typical) * 0.2;
     }

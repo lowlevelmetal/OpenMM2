@@ -9,7 +9,9 @@
 // much longer than usual (over twice the running typical frame and 4 ms
 // more, or over the given ms): its time, the typical one, its stages over
 // 0.5 ms and the events noted in it (timing::note: textures loaded, the ray
-// scene's captures, ...), and a summary every 10 seconds.
+// scene's captures, ...), and a summary every 10 seconds. Without a fixed
+// bound, after 30 such frames in a row the shortest of them becomes the
+// typical frame (a lasting slowdown, not a hitch).
 
 #include <chrono>
 #include <string_view>
