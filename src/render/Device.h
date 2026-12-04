@@ -296,12 +296,15 @@ protected:
         c.depthBiasSlope = -2.0f;
         return c;
     }
-    // The scene pass's flags for a draw: ReceiveShadow unless additive or
-    // marked NoShadow (the sky).
+    // The scene pass's flags for a draw: ReceiveShadow (mesh.frag's sun
+    // shadows, cloud shadows, haze and night lights) unless additive, marked
+    // NoShadow (the sky) or drawn without depth test: the HUD's markers,
+    // arrow, dash and map, which MM2 draws over everything at a constant
+    // colour (rglEnableDisable(0, false)).
     static std::uint32_t sceneFlags(const DrawCall& call) {
         std::uint32_t f = call.constants.flags;
         if (call.state.blend != BlendMode::Add && call.state.blend != BlendMode::Additive &&
-            (f & DrawFlag::NoShadow) == 0)
+            call.state.depthTest && (f & DrawFlag::NoShadow) == 0)
             f |= DrawFlag::ReceiveShadow;
         return f;
     }
