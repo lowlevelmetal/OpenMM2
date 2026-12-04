@@ -293,6 +293,14 @@ join-in-progress policy, whether a cruise shares the host's traffic and police
 key/value pairs. The extra pairs let
 the game add options without a protocol bump.
 
+OpenMM2: the host settings offer only MM2's cities. MM1's (OpenMM2 Enhanced,
+`city::CityInfo::mm1`, read from the player's own MM1 disc) are left out,
+since every joiner would need MM1's data too and the session does not say so;
+a new session from the frontend's MM1 city starts in the first MM2 city. The
+lobby looks the city up by its exact name (no fallback to the first city): a
+city this machine lacks shows as "<map> (not installed)", and the joiner's
+READY is refused there.
+
 ### Untrusted input
 
 Everything that arrives is untrusted: other players, anyone who can send a UDP

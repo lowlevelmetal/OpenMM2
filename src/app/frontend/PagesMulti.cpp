@@ -19,9 +19,11 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdlib>
 #include <cmath>
+#include <cstdlib>
 #include <format>
+#include <string_view>
+#include <vector>
 
 namespace mm2::app::frontend {
 namespace {
@@ -90,9 +92,48 @@ NetGame& ensureNetGame(Frontend& fe) {
     return *ctx.netGame;
 }
 
+// The city whose map name is `map` (case aside), or -1. Unlike
+// Frontend::cityIndex there is no fallback to the first city: a session in a
+// city this machine lacks (MM1's Chicago without MM1 data, another build's
+// city) must not show or load as another.
+int findCity(const Frontend& fe, std::string_view map) {
+    for (std::size_t i = 0; i < fe.cities.size(); ++i)
+        if (str::iequals(fe.cities[i].mapName, map))
+            return static_cast<int>(i);
+    return -1;
+}
+
 std::string cityName(Frontend& fe, const std::string& map) {
-    const int i = fe.cityIndex(map);
-    return i >= 0 ? fe.cities[static_cast<std::size_t>(i)].localizedName : map;
+    const int i = findCity(fe, map);
+    return i >= 0 ? fe.cities[static_cast<std::size_t>(i)].localizedName
+                  : std::format("{} (not installed)", map);
+}
+
+// OpenMM2: the cities a host can pick. MM1's (city::CityInfo::mm1, read from
+// the player's MM1 disc) are left out: every other player would need MM1's
+// data too, and nothing in the session says so.
+std::vector<const city::CityInfo*> netCities(const Frontend& fe) {
+    std::vector<const city::CityInfo*> out;
+    for (const auto& c : fe.cities)
+        if (!c.mm1)
+            out.push_back(&c);
+    return out;
+}
+
+// A new session's race in a city a host can pick: one of MM1's (or one this
+// machine lacks) gives way to the first network city, its first race and
+// that race's defaults.
+void useNetCity(Frontend& fe, game::RaceConfig& cfg) {
+    const int i = findCity(fe, cfg.city);
+    if (i >= 0 && !fe.cities[static_cast<std::size_t>(i)].mm1)
+        return;
+    const auto cities = netCities(fe);
+    if (cities.empty())
+        return;
+    cfg.city = cities.front()->mapName;
+    if (cfg.raceIndex > 0)
+        cfg.raceIndex = 0;
+    fe.applyRaceDefaults(cfg);
 }
 
 std::string vehicleName(Frontend& fe, const std::string& car) {
@@ -374,6 +415,7 @@ private:
             cfg.raceIndex = -1;
         else
             cfg.raceIndex = std::max(cfg.raceIndex, 0);
+        useNetCity(fe, cfg);
         if (cfg.laps <= 0)
             cfg.laps = 3;
         // HostRaceMenu (RaceMenuBase::Init(1)) has no traffic, cop or
@@ -670,8 +712,16 @@ public:
             });
         } else {
             m_go = &menu.add<ui::SpriteButton>(SpriteSheet{"texture/lobb_nr.tga", 5}, go.x, go.y, [&fe] {
-                if (fe.ctx.netGame)
-                    fe.ctx.netGame->setReady(!fe.ctx.netGame->localReady());
+                if (!fe.ctx.netGame)
+                    return;
+                NetGame& n = *fe.ctx.netGame;
+                // OpenMM2: never ready for a city this machine lacks (it could not load it).
+                if (!n.localReady() && findCity(fe, n.raceConfig().city) < 0) {
+                    fe.message(std::format("This game is in a city that is not installed here ({}).",
+                                           n.raceConfig().city));
+                    return;
+                }
+                n.setReady(!n.localReady());
             });
         }
         // NetArena::LoadRaceMap: the race's map, hidden when the race has none.
@@ -717,6 +767,10 @@ public:
         if (!m_settingsKey.empty() && settings != m_settingsKey && !net.isHost())
             net.setReady(false);
         m_settingsKey = settings;
+        // OpenMM2: nor ready (the automation's mp:ready) for a city this machine lacks.
+        const bool cityMissing = findCity(fe, cfg.city) < 0;
+        if (cityMissing && !net.isHost() && net.localReady())
+            net.setReady(false);
 
         // NetArena::SetTeamWidgets: the team buttons in the team games only.
         const bool cr = cfg.mode == GameMode::CopsAndRobbers;
@@ -857,6 +911,8 @@ public:
             status = net.portMappingStatus();
         else if (net.localReady())
             status = "waiting for host to start..."; // string 432
+        else if (findCity(fe, net.raceConfig().city) < 0)
+            status = "This game's city is not installed here.";
         if (net.phase() == NetGame::Phase::Countdown)
             status = "Starting...";
         if (!status.empty() && m_mapPath.empty())
@@ -892,7 +948,7 @@ private:
     // NetArena::LoadRaceMap: "<city>_map" + dgGameModeNames[mode] with the
     // race (roam, race%d, multicop, circuit%d, blitz%d); hidden when absent.
     static std::string mapPicture(Frontend& fe, const game::RaceConfig& c) {
-        const int ci = fe.cityIndex(c.city);
+        const int ci = findCity(fe, c.city);
         if (ci < 0)
             return {};
         std::string name;
@@ -932,7 +988,9 @@ private:
             case game::CopsAndRobbersMode::RobberTeams: lines[1] = s.get(402, "C&R Robber Teams"); break;
             }
         } else {
-            const auto races = fe.racesFor(c.mode, c.city);
+            // (None from a city this machine lacks: Frontend::racesFor would give the first city's.)
+            const auto races = findCity(fe, c.city) >= 0 ? fe.racesFor(c.mode, c.city)
+                                                         : std::vector<const city::RaceDefinition*>{};
             lines[1] = c.raceIndex >= 0 && c.raceIndex < static_cast<int>(races.size())
                            ? races[static_cast<std::size_t>(c.raceIndex)]->name
                            : std::string("Open");
@@ -1156,20 +1214,30 @@ public:
 
         // 22-24: RACE LOCALE; 25-27: TIME (629-632); 28-30: WEATHER (625-628:
         // the menu offers no snow, RaceMenuBase::IncWeather stops at 3); all
-        // with clamping arrows.
+        // with clamping arrows. OpenMM2: the locales are the network cities
+        // (netCities: MM1's are not offered).
         auto& city = menu.add<ui::ValueBox>(
             fe.layout.widget(id, 22, {404, 275, 205, 24}),
             [&fe] {
                 std::vector<std::string> v;
-                for (const auto& c : fe.cities)
-                    v.push_back(c.localizedName);
+                for (const auto* c : netCities(fe))
+                    v.push_back(c->localizedName);
                 return v;
             },
-            [this, &fe] { return fe.cityIndex(m_cfg.city); },
+            [this, &fe] {
+                const auto cities = netCities(fe);
+                for (std::size_t i = 0; i < cities.size(); ++i)
+                    if (str::iequals(cities[i]->mapName, m_cfg.city))
+                        return static_cast<int>(i);
+                return 0;
+            },
             [this, &fe](int i) {
+                const auto cities = netCities(fe);
+                if (i < 0 || static_cast<std::size_t>(i) >= cities.size())
+                    return;
                 // RaceMenuBase::CityChange -> GameCallback: the first race
                 // and its defaults.
-                m_cfg.city = fe.cities[static_cast<std::size_t>(i)].mapName;
+                m_cfg.city = cities[static_cast<std::size_t>(i)]->mapName;
                 m_cfg.raceIndex = 0;
                 clampRace(fe);
                 applyDefaults(fe);
@@ -1501,6 +1569,7 @@ bool frontendHostSession(Frontend& fe, const std::string& password) {
     cfg.multiplayer = true;
     if (cfg.mode == GameMode::CrashCourse)
         cfg.mode = GameMode::Cruise;
+    useNetCity(fe, cfg);
     if (cfg.laps <= 0)
         cfg.laps = 3;
     applyNetTrafficDefaults(cfg); // as HostOptionsDialog::host

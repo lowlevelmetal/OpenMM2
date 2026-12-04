@@ -282,7 +282,10 @@ hideout are drawn from (`game::session::loadCrLocationsIn` tries both in the
 city's race folder). Verified: a Chicago Cops and Robbers game starts with
 the gold on MM1's places, and two machines play a Chicago cruise together
 (the props' catalogues match, the host's traffic is shared). In network
-games the drawbridges stay up (MM1's rule; see the drawbridges).
+games the drawbridges stay up (MM1's rule; see the drawbridges). The host
+settings no longer offer MM1's cities (the joiners would need MM1's data
+too; see docs/multiplayer.md), so that network code is only reached by a
+session from another build.
 
 ## Animated objects (`city/<city>/anim*.csv`)
 
