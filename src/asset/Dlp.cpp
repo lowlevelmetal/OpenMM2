@@ -109,8 +109,11 @@ std::optional<Dlp> parseDlp(std::span<const std::byte> data, std::string* error)
         std::string name = r.bytes(r.u8());
         g.name = name.substr(0, name.find('\0'));
         const std::uint32_t nv = r.u32(), np = r.u32();
-        if (!r.ok() || nv > data.size() || np > data.size())
-            break;
+        if (r.ok() && (nv > data.size() || np > data.size())) {
+            // The rest of the file would be read from the wrong place.
+            setError(error, std::format("DLP7 group {}: bad counts", i));
+            return std::nullopt;
+        }
         for (std::uint32_t k = 0; k < nv && r.ok(); ++k)
             g.vertices.push_back(r.u16());
         for (std::uint32_t k = 0; k < np && r.ok(); ++k)

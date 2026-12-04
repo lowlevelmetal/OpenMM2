@@ -3,6 +3,7 @@
 #include "asset/Reader.h"
 
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <format>
 
@@ -17,6 +18,17 @@ constexpr std::size_t kPhysicsRecord = 88;
 void setError(std::string* error, std::string msg) {
     if (error)
         *error = std::move(msg);
+}
+
+// Vertices beyond 100 km (Chicago spans 3 km) or not finite mean a corrupt
+// file; later code sizes grids from them. (The polygons' planes are not
+// checked: the retail footprints' collinear polygons have NaN normals.)
+constexpr float kMaxCoordinate = 1.0e5f;
+
+bool sane(const Vec3& v) {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) &&
+           std::fabs(v.x) <= kMaxCoordinate && std::fabs(v.y) <= kMaxCoordinate &&
+           std::fabs(v.z) <= kMaxCoordinate;
 }
 
 } // namespace
@@ -49,8 +61,13 @@ std::optional<Mm1Bound> parseMm1Bound(std::span<const std::byte> data, std::stri
         return std::nullopt;
     }
     b.vertices.resize(vertexCount);
-    for (auto& v : b.vertices)
+    for (auto& v : b.vertices) {
         v = r.vec3();
+        if (!sane(v)) {
+            setError(error, std::format("vertex out of range ({}, {}, {})", v.x, v.y, v.z));
+            return std::nullopt;
+        }
+    }
     b.polygons.resize(polygonCount);
     for (auto& p : b.polygons) {
         const std::size_t start = r.pos();
@@ -101,9 +118,32 @@ std::optional<std::vector<Mm1PhysicsMaterial>> parseMm1PhysicsDb(std::span<const
     for (std::uint32_t i = 0; i < count; ++i) {
         const std::size_t base = 4 + std::size_t{i} * kPhysicsRecord;
         const char* name = reinterpret_cast<const char*>(data.data() + base);
-        out[i].name.assign(name, strnlen(name, 32));
-        for (std::size_t k = 0; k < out[i].values.size(); ++k)
-            out[i].values[k] = std::bit_cast<float>(be32(base + 32 + 4 * k));
+        Mm1PhysicsMaterial& m = out[i];
+        m.name.assign(name, strnlen(name, 32));
+        std::size_t off = base + 32;
+        auto f32 = [&] {
+            const float v = std::bit_cast<float>(be32(off));
+            off += 4;
+            return v;
+        };
+        auto u32 = [&] {
+            const std::uint32_t v = be32(off);
+            off += 4;
+            return v;
+        };
+        m.friction = f32();
+        m.elasticity = f32();
+        m.drag = f32();
+        m.bumpHeight = f32();
+        m.bumpWidth = f32();
+        m.bumpDepth = f32();
+        m.sinkDepth = f32();
+        m.type = u32();
+        m.sound = u32();
+        for (auto& v : m.velocity)
+            v = f32();
+        for (auto& v : m.ptxColor)
+            v = f32();
     }
     return out;
 }

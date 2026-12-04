@@ -46,4 +46,13 @@ const vfs::Vfs* mm1Data() {
     return instance.get();
 }
 
+std::vector<std::string> mm1Files(std::string_view dir, std::string_view suffix) {
+    std::vector<std::string> out;
+    if (const vfs::Vfs* v = mm1Data())
+        for (const auto& e : v->listFiles())
+            if (!e.isDirectory && str::istartsWith(e.path, dir) && str::iendsWith(e.path, suffix))
+                out.push_back(e.path);
+    return out;
+}
+
 } // namespace mm2::test

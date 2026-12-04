@@ -443,6 +443,13 @@ std::optional<Image> decodeDds(std::span<const std::byte> data, std::string* err
         return std::nullopt;
     }
     const bool hasAlpha = (pfFlags & kPfAlpha) && masks[3] != 0;
+    if (bits < 32) {
+        for (int c = 0; c < 4; ++c)
+            if ((c < 3 || hasAlpha) && (masks[c] >> bits) != 0) {
+                fail(error, std::format("DDS channel mask 0x{:X} does not fit {} bits", masks[c], bits));
+                return std::nullopt;
+            }
+    }
 
     // Per channel: shift to the mask's lowest bit and its largest value.
     struct Channel {
@@ -484,7 +491,8 @@ std::optional<Image> decodeDds(std::span<const std::byte> data, std::string* err
             for (int c = 0; c < 4; ++c) {
                 std::uint8_t v = 255;
                 if (ch[c].mask != 0) {
-                    const std::uint32_t raw = (px & ch[c].mask) >> ch[c].shift;
+                    // In 64 bits: a mask over 24 bits would overflow raw * 255.
+                    const std::uint64_t raw = (px & ch[c].mask) >> ch[c].shift;
                     v = static_cast<std::uint8_t>((raw * 255u + ch[c].max / 2) / ch[c].max);
                 }
                 lv.rgba[i * 4 + c] = v;

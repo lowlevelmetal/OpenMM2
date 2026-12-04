@@ -45,14 +45,20 @@ struct Mm1Bound {
 // follow are not read (OpenMM2 builds its own lookups).
 std::optional<Mm1Bound> parseMm1Bound(std::span<const std::byte> data, std::string* error = nullptr);
 
-// One mtl/physics.db record: a 32-byte name and 14 big-endian floats.
-// Inferred: friction first, then elasticity (TBPARK03GRASS has 0.5 where
-// the rest have 1.0); the others are unidentified.
+// One mtl/physics.db record, big endian: agiPhysParameters (Open1560
+// agi/physdef.h, 0x58 bytes), a 32-byte name and the fields below. Only the
+// names are used so far (Mm1Level maps them to MM2's materials).
 struct Mm1PhysicsMaterial {
     std::string name;
-    std::array<float, 14> values{};
-    float friction() const { return values[0]; }
-    float elasticity() const { return values[1]; }
+    float friction = 0;
+    float elasticity = 0;
+    float drag = 0;
+    float bumpHeight = 0, bumpWidth = 0, bumpDepth = 0;
+    float sinkDepth = 0;
+    std::uint32_t type = 0;
+    std::uint32_t sound = 0;
+    std::array<float, 2> velocity{};
+    std::array<float, 3> ptxColor{};
 };
 
 std::optional<std::vector<Mm1PhysicsMaterial>> parseMm1PhysicsDb(std::span<const std::byte> data,

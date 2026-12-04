@@ -3,6 +3,9 @@
 #include "vfs/Vfs.h"
 
 #include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
 
 // Network tests that host a session pick their ports from their own block,
 // all below 49152 (Windows' dynamic range): two files sharing a block can bind
@@ -26,6 +29,10 @@ const vfs::Vfs* gameData();
 // as the game mounts them (vfs::mountMm1Source), or nullptr when unavailable.
 // Mounted once and shared by all tests in the executable.
 const vfs::Vfs* mm1Data();
+
+// The paths of mm1Data()'s files under `dir` (e.g. "mm1/geometry/") whose
+// names end in `suffix` (e.g. ".bms"), case ignored; empty without the data.
+std::vector<std::string> mm1Files(std::string_view dir, std::string_view suffix);
 
 } // namespace mm2::test
 

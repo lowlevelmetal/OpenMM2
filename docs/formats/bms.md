@@ -12,7 +12,8 @@ Source: Open1560 `code/midtown/agiworld/meshload.cpp` (`agiMeshSet::BinaryLoad`)
 `meshrend.cpp` (the quad split) and `packnorm.cpp` (the normal table); the
 magic check is in `game.asm` before the `BinaryLoad` call. Verified: all
 7,513 meshes in the retail MM1 `CORE.AR` parse with every index in range
-(111,222 triangles).
+(111,222 triangles); `Bms.RetailMeshesAllParse` checks it when
+`OPENMM2_MM1_SOURCE` is set.
 
 ## Layout (little-endian)
 

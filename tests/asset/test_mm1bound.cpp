@@ -1,4 +1,6 @@
 // MM1 collision bounds (2DNB) and physics materials.
+#include "AssetTestUtil.h"
+#include "TestData.h"
 #include "asset/Mm1Bound.h"
 
 #include <gtest/gtest.h>
@@ -12,22 +14,9 @@ using namespace mm2::asset;
 
 namespace {
 
-struct Writer {
-    std::vector<std::byte> d;
-    Writer& u8(std::uint8_t v) {
-        d.push_back(std::byte{v});
-        return *this;
-    }
-    Writer& u16(std::uint16_t v) { return u8(v & 0xFF).u8(v >> 8); }
-    Writer& u32(std::uint32_t v) { return u16(v & 0xFFFF).u16(v >> 16); }
-    Writer& f32(float v) { return u32(std::bit_cast<std::uint32_t>(v)); }
-    Writer& vec(float x, float y, float z) { return f32(x).f32(y).f32(z); }
-    Writer& be32(std::uint32_t v) { return u8(v >> 24).u8((v >> 16) & 0xFF).u8((v >> 8) & 0xFF).u8(v & 0xFF); }
-};
-
 // A unit floor quad (cell 7, material 74) and an upright triangle.
 std::vector<std::byte> sampleBound() {
-    Writer w;
+    Bytes w;
     w.u32(0x424E4432u).vec(0, 0, 0);       // "2DNB", offset
     w.u32(1).u32(1).u32(1);                // grid
     w.vec(0.5f, 0, 0.5f).f32(1).f32(1);    // centre, radius, radius^2
@@ -46,7 +35,7 @@ std::vector<std::byte> sampleBound() {
     };
     poly(7, 74, 0x4, {0, 3, 2, 1}, 0, 1, 0, 0);
     poly(7, 0, 0x0, {0, 1, 4, 0}, 0, 0, 1, 0);
-    return w.d;
+    return w.data;
 }
 
 } // namespace
@@ -75,22 +64,73 @@ TEST(Mm1Bound, RejectsBadIndicesAndMagic) {
     EXPECT_FALSE(parseMm1Bound(range, &err));
 }
 
+TEST(Mm1Bound, RejectsVerticesThatAreNotFiniteOrFarOut) {
+    for (float x : {std::bit_cast<float>(0x7FC00000u), 1.0e9f}) {
+        auto b = sampleBound();
+        const auto bits = std::bit_cast<std::uint32_t>(x);
+        for (int i = 0; i < 4; ++i)
+            b[0x70 + 12 + static_cast<std::size_t>(i)] = std::byte(bits >> (8 * i)); // vertex 1's x
+        std::string err;
+        EXPECT_FALSE(parseMm1Bound(b, &err)) << x;
+        EXPECT_TRUE(err.starts_with("vertex out of range")) << err;
+    }
+}
+
 TEST(Mm1PhysicsDb, ReadsBigEndianRecords) {
-    Writer w;
+    // Two invented materials in agiPhysParameters' layout.
+    Bytes w;
     w.be32(2);
-    for (const char* name : {"SDWLK", "TBPARK03GRASS"}) {
+    for (const char* name : {"PAVING", "MEADOW"}) {
         char buf[32] = {};
         std::strncpy(buf, name, sizeof(buf) - 1);
         for (char c : buf)
             w.u8(static_cast<std::uint8_t>(c));
-        for (int i = 0; i < 14; ++i)
-            w.be32(std::bit_cast<std::uint32_t>(i == 0 ? (name[0] == 'T' ? 0.5f : 1.0f) : 0.1f));
+        const bool meadow = name[0] == 'M';
+        for (float f : {meadow ? 0.25f : 0.75f, 0.125f, 0.5f, 0.0625f, 2.0f, 3.0f, 0.375f})
+            w.be32(std::bit_cast<std::uint32_t>(f)); // friction .. sink depth
+        w.be32(meadow ? 3 : 1).be32(meadow ? 9 : 4); // type, sound
+        for (float f : {1.5f, -1.5f, 0.2f, 0.4f, 0.6f})
+            w.be32(std::bit_cast<std::uint32_t>(f)); // velocity, particle colour
     }
     std::string err;
-    auto m = parseMm1PhysicsDb(w.d, &err);
+    auto m = parseMm1PhysicsDb(w.data, &err);
     ASSERT_TRUE(m) << err;
     ASSERT_EQ(m->size(), 2u);
-    EXPECT_EQ((*m)[1].name, "TBPARK03GRASS");
-    EXPECT_FLOAT_EQ((*m)[1].friction(), 0.5f);
-    EXPECT_FLOAT_EQ((*m)[0].elasticity(), 0.1f);
+    const auto& meadow = (*m)[1];
+    EXPECT_EQ(meadow.name, "MEADOW");
+    EXPECT_FLOAT_EQ(meadow.friction, 0.25f);
+    EXPECT_FLOAT_EQ((*m)[0].friction, 0.75f);
+    EXPECT_FLOAT_EQ(meadow.elasticity, 0.125f);
+    EXPECT_FLOAT_EQ(meadow.drag, 0.5f);
+    EXPECT_FLOAT_EQ(meadow.sinkDepth, 0.375f);
+    EXPECT_EQ(meadow.type, 3u);
+    EXPECT_EQ(meadow.sound, 9u);
+    EXPECT_FLOAT_EQ(meadow.velocity[1], -1.5f);
+    EXPECT_FLOAT_EQ(meadow.ptxColor[2], 0.6f);
+    w.data.resize(w.data.size() - 1);
+    EXPECT_FALSE(parseMm1PhysicsDb(w.data, &err));
+}
+
+// Every bound in MM1's CORE.AR (from OPENMM2_MM1_SOURCE) parses, and the
+// material table has its 98 records.
+TEST(Mm1Bound, RetailBoundsAllParse) {
+    MM2_REQUIRE_MM1_DATA();
+    const auto files = test::mm1Files("mm1/bnd/", ".bnd");
+    EXPECT_GE(files.size(), 976u);
+    int failed = 0;
+    for (const auto& path : files) {
+        std::string err;
+        const auto bytes = test::mm1Data()->readAll(path);
+        if (!bytes || !parseMm1Bound(*bytes, &err)) {
+            if (++failed <= 5)
+                ADD_FAILURE() << path << ": " << err;
+        }
+    }
+    EXPECT_EQ(failed, 0);
+    const auto db = test::mm1Data()->readAll("mm1/mtl/physics.db");
+    ASSERT_TRUE(db);
+    std::string err;
+    const auto mats = parseMm1PhysicsDb(*db, &err);
+    ASSERT_TRUE(mats) << err;
+    EXPECT_EQ(mats->size(), 98u);
 }

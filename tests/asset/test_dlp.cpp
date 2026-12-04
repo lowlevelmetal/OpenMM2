@@ -1,4 +1,5 @@
 // Angel DLP7 templates (MM1 reads named points such as PIVOT from them).
+#include "TestData.h"
 #include "asset/Dlp.h"
 
 #include <gtest/gtest.h>
@@ -86,4 +87,28 @@ TEST(Dlp, RejectsOtherAndShortData) {
     auto cut = sampleDlp();
     cut.resize(cut.size() - 6);
     EXPECT_FALSE(parseDlp(cut, &err));
+    // The second group (PIVOT) claims 0xFFFFFFFF vertices: rejected, not
+    // parsed on from the middle of the group table.
+    auto counts = sampleDlp();
+    for (std::size_t i = 36; i < 40; ++i)
+        counts[i] = std::byte{0xFF};
+    EXPECT_FALSE(parseDlp(counts, &err));
+    EXPECT_EQ(err, "DLP7 group 1: bad counts");
+}
+
+// Every DLP7 template in MM1's CORE.AR (from OPENMM2_MM1_SOURCE) parses.
+TEST(Dlp, RetailTemplatesAllParse) {
+    MM2_REQUIRE_MM1_DATA();
+    const auto files = test::mm1Files("mm1/", ".dlp");
+    EXPECT_FALSE(files.empty());
+    int failed = 0;
+    for (const auto& path : files) {
+        std::string err;
+        const auto bytes = test::mm1Data()->readAll(path);
+        if (!bytes || !parseDlp(*bytes, &err)) {
+            if (++failed <= 5)
+                ADD_FAILURE() << path << ": " << err;
+        }
+    }
+    EXPECT_EQ(failed, 0);
 }

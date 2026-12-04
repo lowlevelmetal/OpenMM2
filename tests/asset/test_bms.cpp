@@ -1,12 +1,14 @@
 // MM1 mesh sets (.bms), read as Open1560's agiMeshSet::BinaryLoad.
+#include "AssetTestUtil.h"
+#include "TestData.h"
 #include "asset/Bms.h"
 
 #include <gtest/gtest.h>
 
 #include <array>
 #include <cstring>
-#include <utility>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace mm2;
@@ -14,34 +16,14 @@ using namespace mm2::asset;
 
 namespace {
 
-struct Writer {
-    std::vector<std::byte> d;
-    Writer& u8(std::uint8_t v) {
-        d.push_back(std::byte{v});
-        return *this;
-    }
-    Writer& u16(std::uint16_t v) { return u8(v & 0xFF).u8(v >> 8); }
-    Writer& u32(std::uint32_t v) { return u16(v & 0xFFFF).u16(v >> 16); }
-    Writer& f32(float v) {
-        std::uint32_t u;
-        std::memcpy(&u, &v, 4);
-        return u32(u);
-    }
-    Writer& name(std::string_view s, std::size_t n) {
-        for (std::size_t i = 0; i < n; ++i)
-            u8(i < s.size() ? static_cast<std::uint8_t>(s[i]) : 0);
-        return *this;
-    }
-};
-
 // A unit quad (texture 1) plus a triangle (untextured), with uv and normals.
 std::vector<std::byte> sampleMesh() {
-    Writer w;
+    Bytes w;
     w.u32(0x4D534833u).u32(0).u32(0).u32(0); // "3HSM" + 12 unused bytes
     w.u32(4).u32(5).u32(2).u32(8);           // vertices, adjuncts, surfaces, indices
     w.f32(1.5f).f32(2.25f).f32(1.5f);        // radius, radius^2, box radius
     w.u8(1).u8(0x03).u16(0).u32(0);          // 1 texture, uv | normal, pad, cache size
-    w.name("ROAD", 32).u8(0x06).u8(0).u8(0).u8(0).u32(1).f32(2.0f).u32(0xFF112233);
+    w.fixed("ROAD", 32).u8(0x06).u8(0).u8(0).u8(0).u32(1).f32(2.0f).u32(0xFF112233);
     // Positions: a unit square, (0,0,0) (1,0,0) (1,0,1) (0,0,1).
     for (auto [x, z] : {std::pair{0.f, 0.f}, {1.f, 0.f}, {1.f, 1.f}, {0.f, 1.f}})
         w.f32(x).f32(0).f32(z);
@@ -54,7 +36,7 @@ std::vector<std::byte> sampleMesh() {
     w.u8(1).u8(0);                              // surface textures
     w.u16(1).u16(2).u16(3).u16(4);              // quad (corner 3 nonzero)
     w.u16(0).u16(1).u16(2).u16(0);              // triangle
-    return w.d;
+    return w.data;
 }
 
 } // namespace
@@ -116,4 +98,21 @@ TEST(Bms, RejectsCorruptMeshes) {
     auto range = sampleMesh();
     range[range.size() - 16] = std::byte{9};
     EXPECT_FALSE(parseBms(range, &err));
+}
+
+// Every mesh in MM1's CORE.AR (from OPENMM2_MM1_SOURCE) parses.
+TEST(Bms, RetailMeshesAllParse) {
+    MM2_REQUIRE_MM1_DATA();
+    const auto files = test::mm1Files("mm1/", ".bms");
+    EXPECT_GE(files.size(), 7500u);
+    int failed = 0;
+    for (const auto& path : files) {
+        std::string err;
+        const auto bytes = test::mm1Data()->readAll(path);
+        if (!bytes || !parseBms(*bytes, &err)) {
+            if (++failed <= 5)
+                ADD_FAILURE() << path << ": " << err;
+        }
+    }
+    EXPECT_EQ(failed, 0);
 }
