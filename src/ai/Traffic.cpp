@@ -210,7 +210,7 @@ int Traffic::pickType() {
 }
 
 std::vector<int> Traffic::mm1PoolTypes(int count) const {
-    // OpenMM2 Enhanced, an MM1 city's map (city::AiMap::mm1): MM1's aiMap::Init
+    // OpenMM2, an MM1 city's map (city::AiMap::mm1): MM1's aiMap::Init
     // gives the types out in turn by its shares (mm1AmbientTypeOrder) and
     // draws nothing for them. A type that is not one of MM1's has no share.
     std::vector<int> out;

@@ -49,7 +49,7 @@ struct BangerData {
     // 0x2 without collisions, 0x40 / 0x10 colliding with everything, 0x4
     // with the city only, otherwise not at all.
     int collisionType = 0x10;
-    // OpenMM2 Enhanced: MM1 data (parseMm1BangerData). Its bound is MM1's
+    // OpenMM2: MM1 data (parseMm1BangerData). Its bound is MM1's
     // bnd/<name>_bnd.bnd (binary, about the CG), tried for collisionPrim 0.
     bool mm1 = false;
     int audioId = 0; // read, never used
@@ -61,7 +61,7 @@ struct BangerData {
 
 std::optional<BangerData> parseBangerData(std::string_view name, std::string_view text, std::string* error = nullptr);
 
-// OpenMM2 Enhanced: Midtown Madness 1's tune/<model>.mmbangerdata, the
+// OpenMM2: Midtown Madness 1's tune/<model>.mmbangerdata, the
 // format MM2's grew from. Its object headers ("mmBangerData :<address> {",
 // "BirthRule asBirthRule :<address> {") lose their names and addresses and its
 // PartNames list is dropped (MM2 names the parts "<model>_breakNN"), then
@@ -82,7 +82,7 @@ public:
     // Multiplies an entry's Mass and ImpulseLimit2 (mmMultiCircuit::Init's
     // barricades, x 26).
     void scaleMass(std::string_view model, float factor);
-    // OpenMM2 Enhanced: an entry that has no tune/banger file (MM1's props).
+    // OpenMM2: an entry that has no tune/banger file (MM1's props).
     void add(std::string_view model, BangerData data);
     std::size_t available() const { return m_names.size(); }
     std::vector<std::string> names() const;

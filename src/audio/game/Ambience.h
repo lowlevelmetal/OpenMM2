@@ -140,7 +140,7 @@ private:
     std::vector<std::unique_ptr<AmbientObject>> m_objects;
 };
 
-// OpenMM2 Enhanced, MM1's mmAmbientAudio: one global city loop ("Amb5") whose
+// OpenMM2, MM1's mmAmbientAudio: one global city loop ("Amb5") whose
 // volume fades with the player's speed (mmAmbientAudio::Update): up to 0.85
 // at or below 35 m/s, ducked to 0.82 above it (0 in a tunnel), 0.05 per update.
 // mmGame::Init creates it only in sun, offline and with ambient traffic

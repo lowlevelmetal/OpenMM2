@@ -42,7 +42,7 @@ struct EnvironmentOptions {
 struct Environment {
     render::FrameConstants frame; // lights, ambient and fog (view/proj filled per frame)
     int skyPaintjob = 0;
-    // OpenMM2 Enhanced: snow in an MM1 city (its own snow lighting, fog and
+    // OpenMM2: snow in an MM1 city (its own snow lighting, fog and
     // sky; MM2's cities use the rain tables).
     bool snow = false;
     float farClip = 1000.0f;
@@ -134,7 +134,7 @@ struct DetailSettings {
     // levels of detail about where they change (objectLodFade) rather than
     // switching (the pop of a model swapping); the other views switch.
     bool fades = false;
-    // OpenMM2 Enhanced: an MM1 city's moving parts (the drawbridges' leaves
+    // OpenMM2: an MM1 city's moving parts (the drawbridges' leaves
     // and gates, the El train, the plane) drawn with the city. The views
     // kept over many frames (the ray scene's static layer, the far sun
     // shadow cascades) leave them out, or they stay where they were; the
@@ -145,7 +145,7 @@ struct DetailSettings {
 // Draws the static city: PSDL street geometry, instances and the sky.
 class CityRenderer {
 public:
-    // OpenMM2 Enhanced: an MM1 city's renderer (null for MM2's cities).
+    // OpenMM2: an MM1 city's renderer (null for MM2's cities).
     Mm1CityRenderer* mm1() { return m_mm1.get(); }
     // `isDynamic` marks instances drawn elsewhere (bangers), skipped here.
     CityRenderer(render::Device& device, TextureLibrary& textures, ModelLibrary& models, const city::CityData& city,
@@ -174,7 +174,7 @@ public:
         if (env.sky)
             drawSky(camera, env);
     }
-    // OpenMM2 Enhanced: an MM1 city's moving parts alone (DetailSettings::
+    // OpenMM2: an MM1 city's moving parts alone (DetailSettings::
     // movingParts), for a view that keeps the city without them; nothing in
     // MM2's cities, whose moving gizmos are dynamic objects.
     void drawMovingParts(const Camera& camera, const Frustum& frustum, const Environment& env,
@@ -284,7 +284,7 @@ private:
     std::uint32_t m_cloudMask = 0;
     std::uint32_t m_frame = 0;
     Stats m_stats;
-    // OpenMM2 Enhanced: the city is MM1's (CityData::mm1); this draws it
+    // OpenMM2: the city is MM1's (CityData::mm1); this draws it
     // instead of the PSDL streets and instances.
     std::unique_ptr<Mm1CityRenderer> m_mm1;
 };

@@ -60,7 +60,7 @@ struct EngineSampleDef {
     bool oldLayout = false;
     float volumeDivisor = 0; // +0x44
     float cutRpm = 0;        // +0x48
-    // OpenMM2 Enhanced, MM1's mmEngineAudio::UpdateRPM: volume = clamp(rpm x
+    // OpenMM2, MM1's mmEngineAudio::UpdateRPM: volume = clamp(rpm x
     // mm1VolumeMultiplier, minVolume, maxVolume) for the "high" sample, and
     // clamp((0 - rpm) x ..., ...) for the "low" one; pitch = clamp(rpm x
     // mm1PitchMultiplier, minPitch, maxPitch).
@@ -96,7 +96,7 @@ struct CarAudioDef {
     // first gear.
     bool mm1 = false;
 };
-// OpenMM2 Enhanced: MM1's tune/<car>.mmplayercaraudio / mmopponentcaraudio
+// OpenMM2: MM1's tune/<car>.mmplayercaraudio / mmopponentcaraudio
 // (mmPlayerCarAudio, mmOpponentCarAudio). Waves get the "mm1:" prefix of
 // SoundBank.
 std::optional<CarAudioDef> parseMm1PlayerCarAudio(std::string_view text, std::string* error = nullptr);
@@ -110,7 +110,7 @@ struct ImpactSampleDef {
     float minVolume = 0, maxVolume = 0;
     float minForce = 0, maxForce = 0;
     float frequency = 1; // playback rate multiplier
-    // OpenMM2 Enhanced, MM1's mmImpactAudio::PlayBanger: > 0 plays when the
+    // OpenMM2, MM1's mmImpactAudio::PlayBanger: > 0 plays when the
     // strength is at least 3, at volume clamp(strength / this, minVolume,
     // maxVolume).
     float mm1Divisor = 0;
@@ -151,14 +151,14 @@ struct SurfaceSoundDef {
     float minPitch = 0, maxPitch = 0;
     float minSkidVolume = 0, maxSkidVolume = 0;
     std::vector<SkidSampleDef> skids;
-    // OpenMM2 Enhanced, MM1's mmSurfaceAudio::UpdateSurface: volume =
+    // OpenMM2, MM1's mmSurfaceAudio::UpdateSurface: volume =
     // clamp(speed x mm1VolumeMultiplier, minVolume, maxVolume), pitch =
     // clamp(speed x mm1PitchMultiplier, minPitch, maxPitch); `mm1Cobble`: the
     // sample is a one-shot thump per distance travelled (PlayCobble).
     bool mm1 = false;
     bool mm1Cobble = false;
     float mm1VolumeMultiplier = 0, mm1PitchMultiplier = 0;
-    // OpenMM2 Enhanced (MM1's road skids, mmSurfaceAudio::UpdateSkidClear):
+    // OpenMM2, MM1's road skids (mmSurfaceAudio::UpdateSkidClear):
     // >= 0: skids[0] plays up to this car speed (m/s), above it the others in
     // turn, the next after each skid ends.
     float cycleAboveSpeed = -1.0f;

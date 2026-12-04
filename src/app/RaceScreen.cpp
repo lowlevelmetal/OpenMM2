@@ -459,7 +459,7 @@ public:
                 trigger = m_player->sim().body.ics.matrix.m3;
             m_gizmos->update(static_cast<float>(dt), trigger);
         }
-        // OpenMM2 Enhanced: an MM1 city's drawbridges (mmBridgeMgr, a node
+        // OpenMM2: an MM1 city's drawbridges (mmBridgeMgr, a node
         // of MM1's game; the player's car is their trigger).
         if (m_mm1Bridges) {
             std::optional<Vec3> trigger;
@@ -468,7 +468,7 @@ public:
             m_mm1Bridges->update(static_cast<float>(dt), trigger);
             showMm1Bridges();
         }
-        // OpenMM2 Enhanced: an MM1 city's El train and plane (mmAnimMgr).
+        // OpenMM2: an MM1 city's El train and plane (mmAnimMgr).
         if (m_mm1Anim) {
             m_mm1Anim->update(static_cast<float>(dt));
             showMm1Anim();
@@ -1599,7 +1599,7 @@ public:
         if (!m_ai || !m_bangers)
             return;
         for (const ai::Signal& s : m_ai->signals()) {
-            // OpenMM2 Enhanced: an MM1 light's model (tplttrafc...) loads here.
+            // OpenMM2: an MM1 light's model (tplttrafc...) loads here.
             if (s.mm1 && m_mm1Models)
                 m_mm1Models->ensure(s.model);
             game::bangers::PlacedProp p;
@@ -1959,7 +1959,7 @@ private:
         m_hud = std::make_unique<game::session::Hud>(ctx.device(), *m_textures, *m_models, ctx.game->vfs,
                                                      ctx.game->strings, m_result.config.city, m_result.config.vehicle);
         m_hud->options().metric = ctx.settings.metricUnits;
-        m_hud->options().mm1 = m_city->mm1.has_value(); // OpenMM2 Enhanced: MM1's HUD in MM1's cities
+        m_hud->options().mm1 = m_city->mm1.has_value(); // OpenMM2: MM1's HUD in MM1's cities
         if (m_city->mm1) // MM1's map: city/<city>.ext (Mm1City::extent warns when it is missing or short)
             m_hud->setMm1Map(m_city->mm1->name, m_city->mm1->extent.value_or(std::array<float, 4>{}));
         m_hud->options().uiScale = ctx.display.uiScale;
@@ -1994,7 +1994,7 @@ private:
         }
         // -nomusic: mmGameMusicData::Load loads neither the song nor the
         // city's ambience segment, so the race plays neither.
-        // OpenMM2 Enhanced: an MM1 city plays MM1's own music (the disc's CD audio tracks) when the MM1
+        // OpenMM2: an MM1 city plays MM1's own music (the disc's CD audio tracks) when the MM1
         // source has them and MUSIC is on (MM1's MMSTATE.HasMidtownCD); a raw image's tracks are found by a
         // scan that takes a moment (m_cdMusicPending), and MM2's music plays after all when it finds none.
         if (m_city && m_city->mm1 && ctx.settings.music && !ctx.commandLine.noMusic) {
@@ -2351,7 +2351,7 @@ private:
     }
 
     // vehCar::Update's water for a car this machine simulates: it floats once below the level.
-    // OpenMM2 Enhanced: in MM1's river and lake the car sinks (MM2's float, buoyancy 0.7 settling to 0.4 per
+    // OpenMM2: in MM1's river and lake the car sinks (MM2's float, buoyancy 0.7 settling to 0.4 per
     // point against gravity's 0.306, keeps it up): 0.25 lets it go down about 0.7 m/s. Every simulated car
     // takes the same rule (the host's cars of its clients and a client's predicted cars too), so that every
     // machine floats or sinks a car alike.
@@ -2465,7 +2465,7 @@ private:
                     });
                 else
                     log::warn("race: opponent {} cannot drive: {}", s.vehicle, error);
-                // OpenMM2 Enhanced: MM1's racer lines store start headings that
+                // OpenMM2: MM1's racer lines store start headings that
                 // match no convention of MM2's (none fits Chicago's lines; most
                 // are 0, MM1's "unset", which MM2 reads as facing -z), so the
                 // racer faces along the road it stands on: the nearest lane
@@ -3393,7 +3393,7 @@ private:
         }
     }
 
-    // OpenMM2 Enhanced, MM1's police line (aiAudioManager). GetClosestCop: the
+    // OpenMM2, MM1's police line (aiAudioManager). GetClosestCop: the
     // closest cop with its siren on (mmPoliceCarAudio +0x10d), -1 for none. As
     // coded, a cop with its siren off drops the one found so far, so only the
     // cops after the last such one count.
@@ -4054,7 +4054,7 @@ private:
         m_musicDirector = std::make_unique<audio::MusicDirector>(m_cruiseMusic);
     }
 
-    // OpenMM2 Enhanced, MM1's CD music: mmGameSingle::Reset and the other
+    // OpenMM2, MM1's CD music: mmGameSingle::Reset and the other
     // modes' Reset or first UpdateGame state play AudManager::PlayCDTrack(
     // GetCDTrack(4), 1) with MMSTATE's mode, time of day and weather. MM1 asks
     // GetCDTrack(4) again once its results show (track 11); OpenMM2 shows the
@@ -4091,7 +4091,7 @@ private:
     // mmPopup::PlayPauseMusic / PlayReturnMusic: the song's pause segment on
     // the next beat, and back to the segment before it. With CITY SOUNDS the
     // ambience segment stops (StopSegment(0)) and starts again (PlaySegment).
-    // OpenMM2 Enhanced, MM1's CD music (mmPopup::ProcessEscape, ProcessChat,
+    // OpenMM2, MM1's CD music (mmPopup::ProcessEscape, ProcessChat,
     // ProcessKeymap): the CD stops, its position is kept (PopupCDTrack ...)
     // and track 3 plays; mmPopup::DisablePU plays on from the kept position.
     // A CD that was not playing (the race's end stopped it, or its track is
@@ -4688,7 +4688,7 @@ private:
             m_bangers->add(game::bangers::placeCityProps(
                 *m_city, ctx.game->vfs, *m_bangerData,
                 game::bangers::racePropsName(m_result.config.mode, m_result.config.raceIndex), &state));
-            // OpenMM2 Enhanced: an MM1 city's props (city/<city>.bng).
+            // OpenMM2: an MM1 city's props (city/<city>.bng).
             if (m_city->mm1) {
                 m_mm1Models = std::make_unique<game::Mm1ModelLoader>(ctx.game->vfs, *m_models, *m_bangerData,
                                                                      m_textures->night(), m_textures->mm1Weather());
@@ -4720,7 +4720,7 @@ private:
             // ferries, and the parked cars (props) along the streets.
             m_gizmos = game::world::initGizmos(ctx.game->vfs, *m_city, m_result.config, multiplayer(ctx),
                                                *m_bangers, *m_bangerData, m_cityLevel.get(), m_random);
-            // OpenMM2 Enhanced: an MM1 city's drawbridges and their gates,
+            // OpenMM2: an MM1 city's drawbridges and their gates,
             // moving, and the gates' posts as props.
             if (m_city->mm1 && m_mm1Models && !m_city->mm1->bridges.empty()) {
                 for (const auto& set : m_city->mm1->bridges)
@@ -4739,7 +4739,7 @@ private:
                     m_cityLevel->addSource(m_mm1Bridges.get());
                 showMm1Bridges();
             }
-            // OpenMM2 Enhanced: an MM1 city's El train and plane.
+            // OpenMM2: an MM1 city's El train and plane.
             if (m_city->mm1) {
                 m_mm1Anim = game::world::Mm1Anim::load(*m_city->mm1, ctx.game->vfs);
                 m_mm1AnimModels.clear();
@@ -4756,7 +4756,7 @@ private:
         }
     }
 
-    // OpenMM2 Enhanced: the MM1 El train's cars and the plane drawn where
+    // OpenMM2: the MM1 El train's cars and the plane drawn where
     // they are (the order addMovingModel was called in).
     void showMm1Anim() {
         if (!m_mm1Anim || !m_cityRenderer)
@@ -4774,7 +4774,7 @@ private:
                 r->setMovingModel(m_mm1AnimModels[k++], p->matrix);
     }
 
-    // OpenMM2 Enhanced: the MM1 drawbridges' parts drawn where they are.
+    // OpenMM2: the MM1 drawbridges' parts drawn where they are.
     void showMm1Bridges() {
         if (!m_mm1Bridges || !m_cityRenderer)
             return;
@@ -4835,12 +4835,12 @@ private:
         std::string error;
         const city::AiMapConfig* raceMap =
             m_session && m_session->setup().aiMap ? &*m_session->setup().aiMap : nullptr;
-        // OpenMM2 Enhanced: an MM1 race's own [Density] (race/<city>/<race>.aimap: 0.06-0.1 in Chicago's
+        // OpenMM2: an MM1 race's own [Density] (race/<city>/<race>.aimap: 0.06-0.1 in Chicago's
         // checkpoint races, 1 in some blitz races) sets the ambient traffic, not the menu's default
         // (inferred; MM1's cruise map has none and keeps the setting).
         if (m_city->mm1 && raceMap && raceMap->density && !multiplayer(ctx))
             settings.trafficDensity = clampf(*raceMap->density, 0.0f, 1.0f);
-        // OpenMM2 Enhanced: no ambient traffic in an MM1 city's circuit races, whatever the race's [Density]
+        // OpenMM2: no ambient traffic in an MM1 city's circuit races, whatever the race's [Density]
         // says (the user's rule for Chicago; inferred, MM1 circuits are closed-road races).
         if (m_city->mm1 && m_result.config.mode == game::GameMode::Circuit)
             settings.trafficDensity = 0.0f;
@@ -4849,7 +4849,7 @@ private:
             log::warn("race: AI unavailable: {}", error);
             return;
         }
-        // OpenMM2 Enhanced: an MM1 city's rooms are its cells.
+        // OpenMM2: an MM1 city's rooms are its cells.
         if (m_city->mm1 && m_cityLevel) {
             const game::CityLevel* level = m_cityLevel.get();
             m_ai->setRoomFinder([level](const Vec3& p, int hint) { return level->findRoom(p, hint); });
@@ -4871,7 +4871,7 @@ private:
         m_ai->setLightsDeferred(true); // updated after the racers and police
         m_ai->setStepObserver([this] { game::recordAiStep(m_drawnAi, *m_ai); });
         m_aiRenderer = std::make_unique<game::AiRenderer>(ctx.device(), *m_textures, *m_models, ctx.game->vfs);
-        // OpenMM2 Enhanced: an MM1 city's traffic is MM1's own cars.
+        // OpenMM2: an MM1 city's traffic is MM1's own cars.
         if (m_city->mm1 && m_mm1Models)
             m_aiRenderer->setCarModelSource(
                 [loader = m_mm1Models.get()](const std::string& model) { return loader->vehicle(model); });
@@ -5361,7 +5361,7 @@ private:
         // mmPlayer::Init creates the city ambience only with CITY SOUNDS on.
         if (ctx.settings.citySounds)
             m_ambience.load(ctx.game->vfs, *m_bank, *ctx.mixer, m_result.config.city, &m_audioSlots);
-        // OpenMM2 Enhanced: MM1's city loop (mmAmbientAudio), with CITY SOUNDS on.
+        // OpenMM2: MM1's city loop (mmAmbientAudio), with CITY SOUNDS on.
         if (ctx.settings.citySounds && m_city && m_city->mm1)
             m_mm1Ambient.load(*m_bank, *ctx.mixer);
         m_rain.load(*m_bank, *ctx.mixer, m_result.config.timeOfDay == game::TimeOfDay::Night,
@@ -5371,7 +5371,7 @@ private:
         // gives cruise and the races an mmRaceSpeech (InitRace), the crash
         // course an mmCCSpeech (InitCC); Cops and Robbers' mmCNRSpeech is not
         // wired (the mode is not playable yet).
-        // OpenMM2 Enhanced: an MM1 city has MM1's commentary (Announcer::loadMm1).
+        // OpenMM2: an MM1 city has MM1's commentary (Announcer::loadMm1).
         const bool mm1City = m_city && m_city->mm1;
         if (ctx.settings.commentary &&
             (mm1City ? m_announcer.loadMm1(ctx.game->vfs, *m_bank, *ctx.mixer)
@@ -9692,7 +9692,7 @@ private:
     // Props that can be knocked over, and particle effects.
     std::unique_ptr<game::bangers::BangerDataLibrary> m_bangerData;
     std::unique_ptr<game::bangers::BangerSet> m_bangers;
-    std::unique_ptr<game::Mm1ModelLoader> m_mm1Models; // OpenMM2 Enhanced: an MM1 city's models
+    std::unique_ptr<game::Mm1ModelLoader> m_mm1Models; // OpenMM2: an MM1 city's models
     game::bangers::RoadDecals m_roadDecals;
     std::optional<game::fx::SparkLut> m_sparkColors;
     game::fx::Rand m_ejectRand{0xB4EAu};
@@ -9710,8 +9710,8 @@ private:
     double m_debugTraceOppTime = 0.0; // OPENMM2_DEBUG_TRACE_OPP
     bool m_debugRestarted = false;    // OPENMM2_DEBUG_RESTART_AT
     double m_liftLogTime = 0.0;       // OPENMM2_DEBUG_LIFT
-    std::unique_ptr<game::world::Mm1Bridges> m_mm1Bridges; // OpenMM2 Enhanced: an MM1 city's drawbridges
-    std::unique_ptr<game::world::Mm1Anim> m_mm1Anim; // OpenMM2 Enhanced: an MM1 city's El train and plane
+    std::unique_ptr<game::world::Mm1Bridges> m_mm1Bridges; // OpenMM2: an MM1 city's drawbridges
+    std::unique_ptr<game::world::Mm1Anim> m_mm1Anim;       // OpenMM2: an MM1 city's El train and plane
     std::vector<int> m_mm1AnimModels;                // their Mm1CityRenderer moving models
     std::unique_ptr<game::world::CableCars> m_cableCars;
     // MM2's global irand / frand stream (gRandSeed) through the race's
@@ -9916,7 +9916,7 @@ private:
     std::map<std::string, audio::game::SoundSlot> m_gameSounds; // the session's sounds by name
     phys::PedalInput m_lastPedals;
     std::unique_ptr<audio::MusicDirector> m_musicDirector;
-    std::shared_ptr<audio::Mm1CdMusic> m_cd; // an MM1 city's music (OpenMM2 Enhanced)
+    std::shared_ptr<audio::Mm1CdMusic> m_cd; // an MM1 city's music (OpenMM2)
     bool m_cdMusicPending = false;
     audio::Mm1CdMusic::Position m_cdPopupPosition; // mmPopup's PopupCDTrack, Minute, Second, Frame
     bool m_cruiseMusic = false;                    // the race plays MM2's cruise songs

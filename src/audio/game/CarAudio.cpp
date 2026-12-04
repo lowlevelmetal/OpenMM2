@@ -127,7 +127,7 @@ VehicleTypes loadVehicleTypes(const vfs::Vfs& vfs) {
     return {};
 }
 
-// OpenMM2 Enhanced: MM1's banger impact sounds (mmImpactAudio::GetBangerPtrs
+// OpenMM2: MM1's banger impact sounds (mmImpactAudio::GetBangerPtrs
 // by the prop's AudioId 3..27, volumes from mmGame's SetBangerVolumeRange
 // calls: [min, max, divisor], default 0.9..1.0 / 35). Ids MM1 has no sound for
 // (0, 1, 2, 9, 21 and beyond) keep MM2's table.
@@ -215,7 +215,7 @@ ImpactTable mm1ImpactTable(ImpactTable base) {
     return base;
 }
 
-// OpenMM2 Enhanced: MM1's skid sample per surface sound index (mmCarAudio's
+// OpenMM2: MM1's skid sample per surface sound index (mmCarAudio's
 // sample sets: clear {Surfacegrassskid, Skidcobble, Skidflagstone1, Tireskid1},
 // rain {Grassskidwet, Skidcobble, Skidflagstone1, Wetskid}, snow {Snowskid,
 // Tireskid1}; mmSurfaceAudio::UpdateSkidClear picks by the surface: 2 grass,
@@ -1239,7 +1239,7 @@ void SirenPlayer::explode(bool audible, float attenuation, float doppler) {
 bool PlayerCarAudio::load(const vfs::Vfs& vfs, SoundBank& bank, Mixer& mixer, std::string_view car,
                           const CarAudioOptions& options, std::string* error) {
     stop();
-    // OpenMM2 Enhanced: an MM1 city's cars sound from MM1's own tune file
+    // OpenMM2: an MM1 city's cars sound from MM1's own tune file
     // (tune/<car>.mmplayercaraudio, else default.mmplayercaraudio).
     std::optional<CarAudioDef> def;
     if (options.mm1Sounds) {
@@ -1470,7 +1470,7 @@ bool OpponentCarAudio::load(const vfs::Vfs& vfs, SoundBank& bank, Mixer& mixer, 
                             const CarAudioOptions& options, std::string* error) {
     stop();
     setManager(options.manager);
-    // OpenMM2 Enhanced: an MM1 city's AI cars sound from MM1's tune files
+    // OpenMM2: an MM1 city's AI cars sound from MM1's tune files
     // (tune/<car>_opp / _cop.mmopponentcaraudio, else the default). Network
     // players' cars use them too (MM1 gives those <car>.mmnetworkcaraudio,
     // which has no horn either; not ported).

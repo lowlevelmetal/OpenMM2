@@ -1,6 +1,6 @@
 #pragma once
 
-// OpenMM2 Enhanced (not in MM2): a Midtown Madness 1 city's props
+// OpenMM2 (not in MM2): a Midtown Madness 1 city's props
 // (city/<city>.bng: street lights, stop signs, parking meters, mail
 // boxes, trees...) as MM2 bangers, standing and knocked over by MM2's prop
 // physics (bangers::BangerSet).
@@ -50,7 +50,7 @@ public:
     // time it is asked for.
     bool ensure(const std::string& model);
     int loaded() const; // models registered so far
-    // OpenMM2 Enhanced: an MM1 traffic car (bms/<model>/: BODY, WHL0-3,
+    // OpenMM2: an MM1 traffic car (bms/<model>/: BODY, WHL0-3,
     // SHADOW, TLIGHT, SLIGHT0/1 as MM2's groups) with its wheels' pivots
     // from mm1/tune/<model>.aivehicledata (FLOff .. BROff) and each wheel
     // mesh's box; nothing when the model or its data is missing.

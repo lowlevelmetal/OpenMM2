@@ -283,7 +283,7 @@ private:
 class SirenPlayer {
 public:
     void load(Mixer& mixer, SoundBank& bank, const SirenTable& table, Bus bus);
-    // OpenMM2 Enhanced: MM1's siren (mmPoliceCarAudio): the four loops
+    // OpenMM2: MM1's siren (mmPoliceCarAudio): the four loops
     // Police2sirenloop, Police1fastsirenloop, Police2hilowloop and
     // Police1whailerloop, switched by FluctuateSlowSiren / FluctuateFastSiren
     // (a slow and a fast mode on timers and the squared distance to the
@@ -359,7 +359,7 @@ private:
 
 struct CarAudioOptions {
     SurfaceWeather weather = SurfaceWeather::Dry;
-    // OpenMM2 Enhanced, an MM1 city: MM1's car sounds instead of MM2's (mm1/aud
+    // OpenMM2, an MM1 city: MM1's car sounds instead of MM2's (mm1/aud
     // from AUDIO.AR and mm1/tune): the engine, clutch and horn from the tune
     // files, the surfaces and skids, suspension, wobble, the siren and the
     // banger and wall impacts.
@@ -444,7 +444,7 @@ public:
     bool audible() const { return hasSlot(); }
     bool sirenOn() const { return m_siren && m_siren->on(); }
     bool explosionPlaying() const { return m_siren && m_siren->explosionPlaying(); }
-    // OpenMM2 Enhanced, MM1's police line: aiAudioManager::LoadCopVoice loads `wave` into each cop's voice
+    // OpenMM2, MM1's police line: aiAudioManager::LoadCopVoice loads `wave` into each cop's voice
     // sound with priority 20 (its echo set up but left off). The sound plays on the effects bus, as MM1's
     // AudSound does, so COMMENTARY does not mute it.
     bool loadVoice(Mixer& mixer, SoundBank& bank, std::string_view wave);

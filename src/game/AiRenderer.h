@@ -30,7 +30,7 @@ class AiRenderer {
 public:
     AiRenderer(render::Device& device, TextureLibrary& textures, ModelLibrary& models, const vfs::Vfs& vfs);
 
-    // OpenMM2 Enhanced: traffic cars from elsewhere (an MM1 city's own,
+    // OpenMM2: traffic cars from elsewhere (an MM1 city's own,
     // game::Mm1ModelLoader::vehicle), asked before geometry/<model>.pkg.
     using CarModelSource = std::function<std::optional<asset::VehicleModel>(const std::string& model)>;
     void setCarModelSource(CarModelSource source) { m_carSource = std::move(source); }

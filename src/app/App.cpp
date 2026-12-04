@@ -100,7 +100,7 @@ void tryMountConfiguredSource(Context& ctx) {
         log::error("game data: {}", error);
     } else {
         log::info("game data: {}", check.source->describe());
-        mountConfiguredMm1Source(*ctx.game, ctx.settings); // OpenMM2 Enhanced: MM1's cities
+        mountConfiguredMm1Source(*ctx.game, ctx.settings); // OpenMM2: MM1's cities
     }
 }
 

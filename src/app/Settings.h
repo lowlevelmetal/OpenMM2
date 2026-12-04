@@ -13,7 +13,7 @@ namespace mm2::app {
 struct Settings {
     // [GameData]
     std::string gameSource; // disc image, disc path or install/import directory
-    // OpenMM2 Enhanced: Midtown Madness 1's disc image, disc copy, installation
+    // OpenMM2: Midtown Madness 1's disc image, disc copy, installation
     // or CORE.AR, for its cities (Chicago). Empty: none. Not in MM2.
     std::string mm1Source;
 

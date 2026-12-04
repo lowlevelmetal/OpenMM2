@@ -45,7 +45,7 @@ struct VehicleData {
 std::optional<VehicleData> loadVehicleData(const vfs::Vfs& vfs, std::string_view model,
                                            std::string* error = nullptr);
 
-// OpenMM2 Enhanced: Midtown Madness 1's traffic cars (mm1/tune/<model>.
+// OpenMM2: Midtown Madness 1's traffic cars (mm1/tune/<model>.
 // aivehicledata, an aiVehicleData block). The fields MM2 shares (Size,
 // Mass, Friction, ...; SuspensionLimit for Limit), the wheels from FLOff,
 // FROff, BLOff and BROff (WHL0-3 in that order) and TireRadius. MM1 gives

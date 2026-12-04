@@ -114,7 +114,7 @@ void TextureLibrary::setVariants(bool night, bool rain) {
 // already ends in "_ni" is darkened like any other (its "_ni_ni" lookup fails).
 std::optional<WorldTexture> TextureLibrary::loadVariant(const std::string& name, bool mipmaps) {
     if (name.starts_with(kMm1TexturePrefix)) {
-        // OpenMM2 Enhanced: MM1 textures arrive already resolved through
+        // OpenMM2: MM1 textures arrive already resolved through
         // MM1's texture sheet (night alternates, weather), so MM2's "_fa" and
         // "_ni" lookups do not apply. The night alternates ("<name>_N") are
         // lit windows; at night everything else is darkened as MM2 does.
@@ -140,7 +140,7 @@ std::optional<TextureLibrary::LoadedImage> TextureLibrary::readImage(const std::
     // fails to load falls through to the next), then jpg/<name>.jpg.
     LoadedImage out;
     if (name.starts_with(kMm1TexturePrefix)) {
-        // OpenMM2 Enhanced: an MM1 texture, from the 16-bit folders MM1's
+        // OpenMM2: an MM1 texture, from the 16-bit folders MM1's
         // hardware renderer searches (asset::kMm1TexSearchPath). DDS rows are
         // top first and MM1's UVs (Direct3D's) expect them so: no flip.
         const std::string file = name.substr(kMm1TexturePrefix.size());

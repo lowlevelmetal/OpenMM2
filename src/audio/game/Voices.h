@@ -36,7 +36,7 @@ public:
     // Reads aud/spchdata/<city>.csv ("Num announcers", "prefix"). MM2 only has
     // announcers for "sf" and "london" (mmRaceSpeech::LoadCityInfo).
     bool load(const vfs::Vfs& vfs, SoundBank& bank, Mixer& mixer, std::string_view city);
-    // OpenMM2 Enhanced: MM1's commentary (aud/aud11/vcaud, indexed as "mm1:<name>"), used for Midtown
+    // OpenMM2: MM1's commentary (aud/aud11/vcaud, indexed as "mm1:<name>"), used for Midtown
     // Madness 1's cities. Its groups are the numbered lines of one name ("aprerace01", "aresultwin07").
     // The groups' line ranges (mmVoiceCommentary::CatName's counts) and the pre-race choice
     // (GetRandomPreRace) are MM1's, decoded from its code; the other events, their timing and the odds
@@ -189,14 +189,14 @@ private:
     SoundSlot m_current;
 };
 
-// OpenMM2 Enhanced, MM1's CatName (mmVoiceCommentary's and aiAudioManager's
+// OpenMM2, MM1's CatName (mmVoiceCommentary's and aiAudioManager's
 // are alike): the name of a line of `prefix`, add + 1 to add + count ("ADAMAGE07").
 // It seeds a Random with time(0) (`seed`) and takes line
 // add + floor(Number() x count) + 1; when that is `last` (the previous name),
 // the next one, wrapping to add + 1 (not with a single line). `last` becomes
 // the name.
 std::string mm1CatName(std::string_view prefix, int count, int add, std::int32_t seed, std::string& last);
-// OpenMM2 Enhanced, MM1's police line (aiAudioManager::LoadCopVoice and
+// OpenMM2, MM1's police line (aiAudioManager::LoadCopVoice and
 // CatName): the wave name ("ACOPAPP07"), without its extension. LoadCopVoice
 // seeds aiAudioManager's Random with time(0) (`seed`) and takes ACOPAPP (20
 // lines) when Number() x 0.1 is at most 0.05, else ACOPAPPSCOTT (23 lines);

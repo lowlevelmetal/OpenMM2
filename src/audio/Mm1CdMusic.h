@@ -7,7 +7,7 @@
 */
 #pragma once
 
-// OpenMM2 Enhanced: MM1 played its music from the disc's CD audio tracks (AudManager::PlayCDTrack on CDMan,
+// OpenMM2: MM1 played its music from the disc's CD audio tracks (AudManager::PlayCDTrack on CDMan,
 // the Windows MCI CD player). This reads them straight from the player's MM1 disc image (nothing is copied
 // out of it) and streams them to the mixer. A cue sheet gives the tracks and their numbers; a bare raw image
 // (2352-byte sectors) keeps its audio after the data track with no table of contents, so a background scan

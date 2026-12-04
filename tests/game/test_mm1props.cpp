@@ -1,4 +1,4 @@
-// OpenMM2 Enhanced: MM1's props (mmBangerData) through MM2's banger data.
+// OpenMM2: MM1's props (mmBangerData) through MM2's banger data.
 #include "game/bangers/BangerData.h"
 #include "game/bangers/BangerSet.h"
 

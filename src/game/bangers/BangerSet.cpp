@@ -329,7 +329,7 @@ int BangerSet::hitCount() const {
 
 namespace {
 
-// OpenMM2 Enhanced: an MM1 prop's bound, mm1/bnd/<name>_bnd.bnd (binary
+// OpenMM2: an MM1 prop's bound, mm1/bnd/<name>_bnd.bnd (binary
 // "2DNB", modelled about the CG like its meshes; MM1's mmBangerData has no
 // CollisionPrim). Degenerate polygons (the files start with one) are left
 // out, and each polygon is wound to agree with its stored normal.
@@ -376,7 +376,7 @@ const BangerSet::DataBounds& BangerSet::boundsOf(const BangerData& d) const {
     // dgBangerData::InitBound: every dg* bound carries its own material.
     switch (d.collisionPrim) {
     case 0:
-        // OpenMM2 Enhanced: an MM1 prop's own bound (mm1Bound), already about
+        // OpenMM2: an MM1 prop's own bound (mm1Bound), already about
         // its CG.
         if (d.mm1) {
             if (auto geometry = mm1Bound(m_data.vfs(), d.name)) {
@@ -1652,7 +1652,7 @@ void BangerSet::draw(render::Device& device, ModelLibrary& models, TextureLibrar
         const GpuMesh* mesh = model->find(part, drawLod);
         if (!mesh)
             continue;
-        // OpenMM2 Enhanced: an MM1 billboard (its trees, flat cards) turns
+        // OpenMM2: an MM1 billboard (its trees, flat cards) turns
         // about its up axis to face the camera.
         if (inst.data->mm1 && standing(i) && mm1Billboard(inst.data->billFlags, drawLod))
             matrix = billboardY(matrix, cam.m3);

@@ -114,7 +114,7 @@ private:
     std::vector<std::vector<StaticInstance*>> m_roomInstances;
     std::vector<const InstanceSource*> m_sources;
     int m_missingBounds = 0;
-    // OpenMM2 Enhanced: the city is MM1's (CityData::mm1); this answers the
+    // OpenMM2: the city is MM1's (CityData::mm1); this answers the
     // room and collision queries instead of the PSDL.
     std::unique_ptr<Mm1Level> m_mm1;
 };

@@ -92,7 +92,7 @@ std::optional<VehicleData> loadVehicleData(const vfs::Vfs& vfs, std::string_view
     const std::string path = std::format("tune/vehicle/{}.aivehicledata", str::lower(model));
     auto bytes = vfs.readAll(path);
     if (!bytes) {
-        // OpenMM2 Enhanced: an MM1 traffic car.
+        // OpenMM2: an MM1 traffic car.
         if (auto mm1 = vfs.readAll(std::format("mm1/tune/{}.aivehicledata", str::lower(model))))
             if (auto d = parseMm1VehicleData(model, std::string_view(reinterpret_cast<const char*>(mm1->data()), mm1->size())))
                 return d;

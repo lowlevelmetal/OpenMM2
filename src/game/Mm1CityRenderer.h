@@ -1,7 +1,7 @@
 #pragma once
 
-// OpenMM2 Enhanced (not in MM2): draws a Midtown Madness 1 city (Chicago)
-// through the same mesh and texture paths as MM2's city, so the fork's
+// OpenMM2 (not in MM2): draws a Midtown Madness 1 city (Chicago)
+// through the same mesh and texture paths as MM2's city, so OpenMM2's
 // graphics (ray traced shadows and reflections, water, glowing windows)
 // apply to it. CityRenderer hands its draws to this when the city is MM1's.
 //
@@ -61,12 +61,12 @@ public:
     // unfogged, no depth.
     void drawSky(const Camera& camera, int skyIndex, bool snow, int& drawCalls);
 
-    // OpenMM2 Enhanced: where a drawbridge part (city.bridges[set].parts[part])
+    // OpenMM2: where a drawbridge part (city.bridges[set].parts[part])
     // draws now (game::world::Mm1Bridges moves them; until then each part's
     // frame from the gizmo file).
     // `visible` false hides it (a crossing gate knocked loose: the props draw it).
     void setBridgePart(std::size_t set, std::size_t part, const Mat34& transform, bool visible = true);
-    // OpenMM2 Enhanced: a model that moves (MM1's El train cars, the plane;
+    // OpenMM2: a model that moves (MM1's El train cars, the plane;
     // game::world::Mm1Anim), drawn as facades are: its plain H/M/L/VL
     // meshes. Returns its index (-1 without meshes) for setMovingModel.
     int addMovingModel(const std::string& model);

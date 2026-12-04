@@ -1186,9 +1186,10 @@ void Hud::drawMm1Map(render::Overlay2D& ov, ui::TextureCache& art, const Session
         return Vec2{static_cast<float>(static_cast<int>((p.x - m_mm1Extent[0]) * 0.954f * (bw / ex))) + 16.0f,
                     static_cast<float>(static_cast<int>((p.z - m_mm1Extent[1]) * 0.905f * (bh / ez))) + 56.0f};
     };
-    // OpenMM2 Enhanced: MM1 showed the bitmap a pixel to a pixel, about 650 m of Chicago from top to bottom of
-    // the small map, half of what MM2's map shows. The bitmap is scaled so it shows as much ground as MM2's map
-    // (its camera's height and 60 degree view: 2 x height x tan 30 tall), zoomed in and out by the same key.
+    // OpenMM2: MM1 showed the bitmap a pixel to a pixel, about 650 m of Chicago from top to bottom
+    // of the small map, half of what MM2's map shows. The bitmap is scaled so it shows as much ground
+    // as MM2's map (its camera's height and 60 degree view: 2 x height x tan 30 tall), zoomed in and
+    // out by the same key.
     const bool fs = m_options.mapMode == MapMode::FullScreen;
     const float camHeight = m_options.zoomedIn ? (fs ? m_map.zoomInDistFS : m_map.zoomInDist)
                                                : (fs ? m_map.zoomOutDistFS : m_map.zoomOutDist);
@@ -1260,9 +1261,10 @@ void Hud::drawMm1Map(render::Overlay2D& ov, ui::TextureCache& art, const Session
         const float t1 = ui::UiTexture::uvTop + (ui::UiTexture::uvBottom - ui::UiTexture::uvTop) * ((frame + 1) * fh / th);
         ov.image(icon.handle, ox + x, oy + y, px(fw), px(fh), {0.0f, t0}, {1.0f, t1});
     };
-    // OpenMM2 Enhanced: the race's checkpoints on MM1's map as MM2's map shows them (mmHudMap::DrawWaypoints):
-    // green to clear, yellow the current goal, grey cleared (circuits), the finish a white square. MM1's own map
-    // drew none (its RegisterMisc is only called by the level editor); squares of 9 pixels, clipped to the map.
+    // OpenMM2: the race's checkpoints on MM1's map as MM2's map shows them
+    // (mmHudMap::DrawWaypoints): green to clear, yellow the current goal, grey cleared (circuits), the
+    // finish a white square. MM1's own map drew none (its RegisterMisc is only called by the level
+    // editor); squares of 9 pixels, clipped to the map.
     {
         const auto& cps = session.checkpoints();
         const int current = session.targetCheckpoint();
@@ -1607,7 +1609,7 @@ void Hud::drawOverlay(render::Overlay2D& ov, ui::TextRenderer& text, ui::Texture
     const GameMode mode = session.mode();
     trackLapTimes(session);
 
-    // OpenMM2 Enhanced: MM1's 2D map (drawMap draws none for an MM1 city).
+    // OpenMM2: MM1's 2D map (drawMap draws none for an MM1 city).
     drawMm1Map(ov, art, session, player);
 
     // The instrument cluster (mmExternalView): mmHUD::ActivateDash hides it,

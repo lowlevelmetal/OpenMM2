@@ -276,7 +276,7 @@ void AiRenderer::drawSignal(const ai::Signal& signal, const Mat34& frame, const 
         return;
     const char* time = nightGlows ? "NIGHT" : "DAY";
     if (signal.mm1) {
-        // OpenMM2 Enhanced, MM1's aiTrafficLightInstance::Draw: one of six
+        // OpenMM2, MM1's aiTrafficLightInstance::Draw: one of six
         // glows (GLOWREDDAY .. GLOWGREENNIGHT), modelled about the CG like
         // the body, so drawn at GetMatrix; no pedestrian signal.
         if (const GpuMesh* glow = findFilledLod(*model, std::format("GLOW{}{}", colour, time), asset::Lod::High)) {
@@ -447,7 +447,7 @@ void AiRenderer::draw(const ai::World& world, const Camera& camera, const Frustu
         // room found depends on the last one.
         if (rooms && !roomPasses(m_pedRooms, ped.id, transform.m3).objects)
             continue;
-        if (!m_showPedestrians) // (OpenMM2 Enhanced's SHOW PEDESTRIANS: the rooms are still followed)
+        if (!m_showPedestrians) // (OpenMM2's SHOW PEDESTRIANS: the rooms are still followed)
             continue;
         if (transform.m3.dist2(eye) > sq(detail.noDraw) || !frustum.intersectsSphere(transform.m3, 2.0f))
             continue;

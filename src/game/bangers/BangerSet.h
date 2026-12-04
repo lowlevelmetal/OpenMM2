@@ -34,7 +34,7 @@
 
 namespace mm2::game::bangers {
 
-// OpenMM2 Enhanced: MM1's billboards. mmBangerInstance::Draw (Open1560
+// OpenMM2: MM1's billboards. mmBangerInstance::Draw (Open1560
 // game.asm) draws a prop whose BillFlags has bit (1 << lod) set, lod 0 the
 // very low level and 3 the high one, through agiViewParameters::SetBillY.
 bool mm1Billboard(int billFlags, asset::Lod lod);
@@ -76,7 +76,7 @@ public:
     // Adds one prop and returns its instance index (nullopt without banger
     // data). Call setWorld (again) afterwards for a prop without a room.
     std::optional<std::size_t> addOne(const PlacedProp& prop);
-    // OpenMM2 Enhanced: moves a placed prop that still stands to a new
+    // OpenMM2: moves a placed prop that still stands to a new
     // placement (its ground origin, whole matrix kept; the frame follows
     // at its CG). An MM1 crossing gate turning on its post
     // (mmDofBangerInstance, which breaks loose like any banger). False when

@@ -914,7 +914,7 @@ TEST(GameAudioRetail, OpponentAmbientAndCityEmitters) {
     EXPECT_TRUE(amb.audible("tubevoices"));
 }
 
-// OpenMM2 Enhanced: MM1's tune/<car>.mmplayercaraudio layout. A synthetic block (invented names and values in
+// OpenMM2: MM1's tune/<car>.mmplayercaraudio layout. A synthetic block (invented names and values in
 // the files' format) with an empty high-rpm wave, a number with a leading dot, bracketed keys and tabs.
 TEST(Mm1CarAudio, PlayerTuneAndEngineFormula) {
     const char* text = "mmPlayerCarAudio :00000000 {\n"

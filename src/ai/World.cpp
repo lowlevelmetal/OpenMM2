@@ -36,7 +36,7 @@ constexpr const char* kDefaultDualLight = "sp_traflitdual_f";
 } // namespace
 
 std::vector<city::AiAmbientType> defaultAmbientTypes(const vfs::Vfs& vfs, const city::CityData& city) {
-    // OpenMM2 Enhanced: an MM1 city's traffic is MM1's cars (those the player's MM1 data has), in MM1's order
+    // OpenMM2: an MM1 city's traffic is MM1's cars (those the player's MM1 data has), in MM1's order
     // and at its shares (kMm1AmbientShares), which ai::Traffic hands out as MM1's aiMap::Init did.
     if (city.mm1) {
         std::vector<std::size_t> have;
@@ -260,7 +260,7 @@ std::unique_ptr<World> World::create(const city::CityData& city, const vfs::Vfs&
                     dat->top()->read("CG", it->second);
         return it->second;
     };
-    // OpenMM2 Enhanced: an MM1 light's CG from mm1/tune/<model>.mmbangerdata
+    // OpenMM2: an MM1 light's CG from mm1/tune/<model>.mmbangerdata
     // (aiTrafficLightInstance::Init, mmBangerData's CG line).
     auto mm1CgOf = [&](const std::string& model) {
         auto [it, added] = cgs.try_emplace("mm1/" + model);

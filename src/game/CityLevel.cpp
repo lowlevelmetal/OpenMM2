@@ -160,7 +160,7 @@ CityLevel::CityLevel(const city::CityData& city, const vfs::Vfs& vfs,
         }
     }
     if (city.mm1) {
-        // OpenMM2 Enhanced: an MM1 city's collision is its cells' bounds.
+        // OpenMM2: an MM1 city's collision is its cells' bounds.
         m_mm1 = std::make_unique<Mm1Level>(*city.mm1, vfs, managerIndex);
         if (city.mm1Ai)
             m_mm1->guardElevatedEdges(*city.mm1Ai);

@@ -31,7 +31,7 @@ const UiTexture& TextureCache::load(std::string_view path, bool colorKey) {
         std::string error;
         if (auto image = asset::decodeImageFile(file, *bytes, &error); image && !image->empty()) {
             auto& level = image->levels[0];
-            // OpenMM2 Enhanced: the UI uploads rows bottom first (asset::Image).
+            // OpenMM2: the UI uploads rows bottom first (asset::Image).
             // A DDS (MM1's HUD icons, mm1/bmp16/*.dds) decodes top first
             // (asset::decodeDds), and MM1's menu pictures (mm1/bmp16/*.jpg)
             // are stored the other way up (observed: they showed upside down).

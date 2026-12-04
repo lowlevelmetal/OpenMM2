@@ -1,6 +1,6 @@
 #pragma once
 
-// OpenMM2 Enhanced (not in MM2): a Midtown Madness 1 city's animated
+// OpenMM2 (not in MM2): a Midtown Madness 1 city's animated
 // objects (city/<city>/anim.csv): the El train and the airliner.
 //
 // After MM1's mmAnimMgr / mmAnimSpline, mmAnimTrain / mmAnimTrainCar and

@@ -1,6 +1,6 @@
 #pragma once
 
-// OpenMM2 Enhanced (not in MM2): a Midtown Madness 1 city's drawbridges
+// OpenMM2 (not in MM2): a Midtown Madness 1 city's drawbridges
 // (city/<city>.gizmo), raised and lowered as MM1 does it.
 //
 // After MM1's mmBridgeMgr / mmBridgeSet / mmAnimDOF (Open1560's game.asm;

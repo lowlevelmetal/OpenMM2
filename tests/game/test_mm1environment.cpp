@@ -1,4 +1,4 @@
-// OpenMM2 Enhanced: an MM1 city's own snow lighting (CityData::snowLighting).
+// OpenMM2: an MM1 city's own snow lighting (CityData::snowLighting).
 #include "game/CityRenderer.h"
 
 #include <gtest/gtest.h>

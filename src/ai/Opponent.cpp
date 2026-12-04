@@ -118,7 +118,7 @@ RouteRegistration Opponent::routeFromPath(const MapView& map, std::span<const ci
     if (path.empty())
         return r;
     r.destination = path.back().position;
-    // OpenMM2 Enhanced: MM2's route window starts on the leg after waypoint 0,
+    // OpenMM2: MM2's route window starts on the leg after waypoint 0,
     // because MM2's grid stands in that waypoint's intersection room. MM1's
     // grids stand on the street before the first corner (circuit 0: the start
     // row is 150 m up the road from its first waypoint), so the window would
@@ -167,7 +167,7 @@ RouteRegistration Opponent::routeFromPath(const MapView& map, std::span<const ci
             }
         }
         if (node < 0 && mm1Map) {
-            // OpenMM2 Enhanced, MM1's cities only: MM1's lines are points
+            // OpenMM2, MM1's cities only: MM1's lines are points
             // along roads, so a row on a road takes the end of its road nearer
             // the next row, the way the line goes; the nearest intersection
             // could lie behind and turn the car back (inferred).

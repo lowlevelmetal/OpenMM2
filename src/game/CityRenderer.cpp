@@ -120,7 +120,7 @@ Environment makeEnvironment(const city::CityData& city, TimeOfDay time, Weather 
     const int quality = std::clamp(options.lightQuality, 0, 3);
 
     auto& f = env.frame;
-    // OpenMM2 Enhanced: an MM1 city's snow tables.
+    // OpenMM2: an MM1 city's snow tables.
     const auto tt = static_cast<std::size_t>(std::clamp(t, 0, city::kTimesOfDay - 1));
     env.snow = weatherIn == Weather::Snow && city.snowLighting[tt].has_value();
     const auto& lighting = env.snow ? city.snowLighting[tt] : city.lighting[static_cast<std::size_t>(index)];
@@ -197,7 +197,7 @@ Environment makeEnvironment(const city::CityData& city, TimeOfDay time, Weather 
 CityRenderer::CityRenderer(render::Device& device, TextureLibrary& textures, ModelLibrary& models,
                            const city::CityData& city, const std::function<bool(std::string_view)>& isDynamic)
     : m_device(device), m_textures(textures), m_models(models), m_city(city), m_locator(city.psdl, city.info.mapName) {
-    if (city.mm1) { // OpenMM2 Enhanced: an MM1 city has no PSDL streets
+    if (city.mm1) { // OpenMM2: an MM1 city has no PSDL streets
         m_mm1 = std::make_unique<Mm1CityRenderer>(device, textures, models, models.vfs(), *city.mm1);
         return;
     }
@@ -398,7 +398,7 @@ void CityRenderer::drawMesh(const GpuMesh& mesh, const std::vector<asset::PkgMat
 }
 
 void CityRenderer::drawSky(const Camera& camera, const Environment& env) {
-    if (m_mm1) { // OpenMM2 Enhanced: MM1's sky dome
+    if (m_mm1) { // OpenMM2: MM1's sky dome
         m_mm1->drawSky(camera, env.skyPaintjob, env.snow, m_stats.drawCalls);
         return;
     }
@@ -724,7 +724,7 @@ void CityRenderer::draw(const Camera& camera, const Frustum& frustum, const Envi
     if (env.sky)
         drawSky(camera, env);
     if (m_mm1) {
-        // OpenMM2 Enhanced: MM1's cells and facades. Its rooms are not listed
+        // OpenMM2: MM1's cells and facades. Its rooms are not listed
         // yet, so every dynamic object passes RoomVisibility.
         Mm1CityRenderer::Stats s;
         m_mm1->draw(camera, frustum, detail, env.farClip, s);
@@ -826,7 +826,7 @@ int CityRenderer::listVisibleRooms(const Camera& camera, const Frustum& frustum,
 
 void CityRenderer::listRooms(const Camera& camera, const Frustum& frustum, const DetailSettings& detail) {
     if (m_mm1)
-        return; // OpenMM2 Enhanced: MM1's rooms are not listed yet
+        return; // OpenMM2: MM1's rooms are not listed yet
     listVisibleRooms(camera, frustum, detail);
 }
 

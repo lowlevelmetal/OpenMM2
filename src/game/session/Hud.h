@@ -62,7 +62,7 @@ struct HudMapParams {
     float zoomInDistFS = 786.0f, zoomOutDistFS = 1580.0f; // full-screen map
     float iconScaleMinFS = 15.0f, iconScaleMaxFS = 18.0f;
     Vec3 oceanColor{0.204f, 0.667f, 0.808f};
-    // OpenMM2 Enhanced: MM1's mmHudMap::SetMode 3 puts the full-screen map's
+    // OpenMM2: MM1's mmHudMap::SetMode 3 puts the full-screen map's
     // 3D view in the top right corner (MM2 in the small map's place).
     bool insetTopRight = false;
 };
@@ -130,7 +130,7 @@ struct HudOptions {
     // draws it at 640x480, 0.5 as at 1280x960.
     float pixelSize = 1.0f;
     render::UiScaleMode uiScale = render::UiScaleMode::Fit;
-    // OpenMM2 Enhanced: an MM1 city (Chicago) wears MM1's HUD (mmHUD), its
+    // OpenMM2: an MM1 city (Chicago) wears MM1's HUD (mmHUD), its
     // art from MM1's ui.ar (mm1/bmp16/).
     bool mm1 = false;
 };
@@ -330,7 +330,7 @@ public:
     // "Opponent Position" (mmGame::UpdateGameInput, SetIconsState).
     void toggleOpponentIcons() { m_options.opponentIcons = !m_options.opponentIcons; }
     void setCopsAndRobbers(CrDisplay display) { m_cr = std::move(display); }
-    // OpenMM2 Enhanced: MM1's map (mmHudMap) for an MM1 city: its extent
+    // OpenMM2: MM1's map (mmHudMap) for an MM1 city: its extent
     // (city/<city>.ext: x min, z min, x max, z max) and the bitmaps
     // mm1/bmp16/<city>320.jpg and <city>640.jpg. Sets MM1's layout: the
     // small map a quarter of the screen in the lower right corner.
@@ -352,10 +352,10 @@ private:
     void drawIcons(const Session& session, const Camera& camera, std::span<const MapBlip> blips);
     void drawArrow(const Session& session, const Camera& camera);
     void drawDash(const Camera& camera, const PlayerState& player, float steering);
-    // OpenMM2 Enhanced: MM1's mmHudMap (2D: a window of the city bitmap
+    // OpenMM2: MM1's mmHudMap (2D: a window of the city bitmap
     // around the player, the dots and the cars' icons).
     void drawMm1Map(render::Overlay2D& ov, ui::TextureCache& art, const Session& session, const PlayerState& player);
-    // OpenMM2 Enhanced: MM1's mmExternalView in the lower left corner.
+    // OpenMM2: MM1's mmExternalView in the lower left corner.
     void drawMm1Cluster(render::Overlay2D& ov, ui::TextureCache& art, const PlayerState& player);
     void drawCluster(render::Overlay2D& ov, ui::TextureCache& art, const PlayerState& player, float x,
                      float y);

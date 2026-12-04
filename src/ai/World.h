@@ -60,7 +60,7 @@ struct Signal {
     // the base, so DrawGlow takes R * CG off again.
     Vec3 cg;
     LightState state = LightState::Red;
-    // OpenMM2 Enhanced: an MM1 light (tplttrafc, tplttrafcdual). Its glow
+    // OpenMM2: an MM1 light (tplttrafc, tplttrafcdual). Its glow
     // meshes (GLOW<colour><DAY|NIGHT>) are modelled about the CG like its
     // body, and it has no pedestrian signal (MM1 aiTrafficLightInstance).
     bool mm1 = false;
@@ -192,7 +192,7 @@ public:
             return m_roomFinder(position, hint);
         return m_rooms ? m_rooms->find(position, hint) : 0;
     }
-    // OpenMM2 Enhanced: the rooms of a city without PSDL rooms (an MM1 city's
+    // OpenMM2: the rooms of a city without PSDL rooms (an MM1 city's
     // cells), for the population, the drivers' map and every room lookup.
     void setRoomFinder(std::function<int(const Vec3&, int)> finder);
 

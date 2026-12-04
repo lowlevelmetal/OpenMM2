@@ -7,7 +7,7 @@ namespace mm2::audio {
 
 SoundBank::SoundBank(const vfs::Vfs& vfs) : m_vfs(vfs) {
     for (const auto& e : vfs.listFiles()) {
-        // OpenMM2 Enhanced: MM1's AUDIO.AR (mounted under mm1/) is indexed with an
+        // OpenMM2: MM1's AUDIO.AR (mounted under mm1/) is indexed with an
         // "mm1:" name prefix, so its samples never replace MM2's.
         const bool mm1 = e.path.starts_with("mm1/aud/");
         if ((!mm1 && !e.path.starts_with("aud/")) || !e.path.ends_with(".wav"))
