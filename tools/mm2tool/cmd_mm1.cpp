@@ -1,5 +1,20 @@
-// Midtown Madness 1 content (for bringing MM1's Chicago into the fork):
-// bmsinfo, bmscheck, mm1map.
+// Midtown Madness 1 content (OpenMM2's MM1 Chicago): bmsinfo, bmscheck,
+// mm1map, mm1tex, mm1texcheck, mm1cityinfo, mm1probe, mm1bnd, mm1lanecheck.
+//
+// Developer switches (environment variables, read by these commands only):
+//   mm1cityinfo  MM1BND=<bound> [MM1BND_POLYS=1]  a bound's box (and polygons);
+//                    a bare name means bnd/<name>_bnd.bnd
+//                MM1BRIDGES=1|2   the drawbridge parts' frames and bounds (2: polygons)
+//                MM1MESH=<path>   a .bms's box
+//                MM1COVER=x,z     the cell mesh triangles over a point
+//                MM1PROPFLAG=<mask>, MM1FLAG=<mask> [MM1FLAGNAME=<name>]  props or
+//                    facades with those instance flags
+//                MM1PROPS=x,z[,r] the props near a point
+//                MM1FIND=x,z      the facades and cell meshes near a point
+//                MM1NOMESH=1      the cells without meshes
+//   mm1probe     MM1RAW=1         the raw bound polygons over 3 m tall near the point
+//   mm1lanecheck MM1GAP_MAXY=<y>, MM1WALLS_BOX=x0,z0,x1,z1, MM1WALLS_ALL=1
+//                    limits and extra output of its wall and gap checks
 #include "Command.h"
 #include "Common.h"
 
@@ -194,8 +209,8 @@ int cmdMm1Map(std::span<char* const> args) {
                 if (it == cache.end()) {
                     std::optional<asset::BmsMesh> m;
                     if (fs->exists(path))
-                        if (auto bytes = fs->open(path)->readAll(); !bytes.empty())
-                            m = asset::parseBms(bytes);
+                        if (auto bytes = readFile(*fs, path); bytes && !bytes->empty())
+                            m = asset::parseBms(*bytes);
                     it = cache.emplace(path, std::move(m)).first;
                 }
                 if (it->second)
@@ -522,9 +537,6 @@ int cmdMm1CityInfo(std::span<char* const> args) {
                     std::println("{}: no bound", bn);
                 }
             }
-            if (const char* tn = std::getenv("MM1TUNE"))
-                if (auto tb = v.readAll(std::format("{}tune/{}", vfs::kMm1Prefix, tn)))
-                    std::println("{}", std::string(reinterpret_cast<const char*>(tb->data()), tb->size()));
             if (std::getenv("MM1BRIDGES"))
                 for (const auto& set : c->bridges)
                     for (const auto& part : set.parts) {
@@ -672,34 +684,19 @@ int cmdMm1CityInfo(std::span<char* const> args) {
             for (const auto& [n, k] : names)
                 std::println("  flagged total {} x{}", n, k);
         }
-        if (const char* cp = std::getenv("MM1CAT"); cp && lm)
-            if (auto cb = v.readAll(cp))
-                if (const char* out = std::getenv("MM1CAT_OUT")) {
-                    std::FILE* fo = std::fopen(out, "wb");
-                    if (fo) {
-                        std::fwrite(cb->data(), 1, cb->size(), fo);
-                        std::fclose(fo);
-                    }
-                }
-        if (const char* pat = std::getenv("MM1LS"); pat && lm)
-            for (const auto& e : v.listFiles())
-                if (e.path.find(pat) != std::string::npos)
-                    std::println("  file {}", e.path);
         if (const char* fz = std::getenv("MM1FIND"); fz && lm) {
-            float gx = 0, gz = 0;
-            std::sscanf(fz, "%f,%f", &gx, &gz);
+            // The facades with an end within 40 m of a point, and the cells
+            // whose meshes have vertices within 15 m (x, z) of it.
+            float fx = 0, fzz = 0;
+            std::sscanf(fz, "%f,%f", &fx, &fzz);
             for (const auto& f : c->facades) {
-                const float d0 = std::hypot(f.start.x - gx, f.start.z - gz), d1 = std::hypot(f.end.x - gx, f.end.z - gz);
+                const float d0 = std::hypot(f.start.x - fx, f.start.z - fzz),
+                            d1 = std::hypot(f.end.x - fx, f.end.z - fzz);
                 if (std::min(d0, d1) < 40.0f)
                     std::println("  facade {} flags 0x{:X} cell {} ({:.1f},{:.1f},{:.1f})->({:.1f},{:.1f},{:.1f}) sides ({:.1f},{:.1f},{:.1f}) w {:.1f}",
                                  f.name, f.flags, f.cell, f.start.x, f.start.y, f.start.z, f.end.x, f.end.y, f.end.z,
                                  f.sides.x, f.sides.y, f.sides.z, f.width);
             }
-        }
-        if (const char* fz = std::getenv("MM1FIND"); fz && lm) {
-            // The cells whose meshes have vertices within 3 m (x, z) of a point.
-            float fx = 0, fzz = 0;
-            std::sscanf(fz, "%f,%f", &fx, &fzz);
             for (const auto& cell : c->cells)
                 for (std::size_t g = 0; g < city::kMm1CellGroups.size(); ++g)
                     if (auto mb = v.readAll(c->cellMeshPath(cell.index, city::kMm1CellGroups[g], lm)))
@@ -1027,7 +1024,7 @@ int cmdMm1LaneCheck(std::span<char* const> args) {
                 for (const auto& sf : mesh->surfaces) {
                     auto P = [&](int k) { return mesh->positions[mesh->adjunctPosition[sf.corners[static_cast<std::size_t>(k)]]]; };
                     const int k = sf.quad() ? 4 : 3;
-                    for (int t = 0; t + 2 < k + (k == 4 ? 0 : 0) && t < k - 2; ++t) {
+                    for (int t = 0; t < k - 2; ++t) {
                         Tri tr{P(0), P(t + 1), P(t + 2), {}, {}};
                         Vec3 n = (tr.b - tr.a).cross(tr.c - tr.a);
                         const float l = n.mag();
@@ -1226,12 +1223,14 @@ const Registrar r4({"mm1tex", "<container> <name> <out.png> [--night] [--rain|--
 const Registrar r5({"mm1texcheck", "<container>", "decode every MM1 texture and check the texture sheet",
                     &cmdMm1TexCheck});
 const Registrar r6({"mm1cityinfo", "<mm1 source> [city]",
-                    "mount an MM1 disc, folder or CORE.AR and summarise a city (cells, portals, meshes)",
+                    "mount an MM1 disc, folder or CORE.AR and summarise a city (cells, portals, meshes; MM1* "
+                    "variables: see cmd_mm1.cpp)",
                     &cmdMm1CityInfo});
-const Registrar r7({"mm1probe", "<mm1 source> <x> <y> <z>", "Chicago's collision at a point (cell, polygons)",
-                    &cmdMm1Probe});
+const Registrar r7({"mm1probe", "<mm1 source> <x> <y> <z>",
+                    "Chicago's collision at a point (cell, polygons; MM1RAW=1 adds raw ones)", &cmdMm1Probe});
 const Registrar r8({"mm1bnd", "<container> <bnd>", "describe an MM1 bound (2DNB)", &cmdMm1Bnd});
-const Registrar r9({"mm1lanecheck", "<mm1 source> [path]", "traffic lanes over grass, dirt or water in Chicago",
+const Registrar r9({"mm1lanecheck", "<mm1 source> [path]",
+                    "traffic lanes over grass, dirt or water in Chicago (MM1* variables: see cmd_mm1.cpp)",
                     &cmdMm1LaneCheck});
 
 } // namespace

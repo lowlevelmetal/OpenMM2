@@ -1,5 +1,7 @@
 // mm1traffic: runs the AI of an MM1 city headless and reports cars that move
-// backwards, too fast, jump, or leave their lane (OpenMM2 Enhanced).
+// backwards, too fast, jump, or leave their lane (OpenMM2's MM1 Chicago). Developer
+// switches: MM1TRAFFIC_NODE=<n> lists an intersection's roads, MM1TRAFFIC_ALL=1 traces
+// the followed car every step.
 #include "Command.h"
 #include "Common.h"
 
@@ -58,6 +60,11 @@ int cmdMm1Traffic(std::span<char* const> args) {
     const auto& net = world->network();
     if (const char* n = std::getenv("MM1TRAFFIC_NODE")) {
         const int node = std::atoi(n);
+        if (node < 0 || static_cast<std::size_t>(node) >= net.intersections().size()) {
+            std::println(stderr, "error: MM1TRAFFIC_NODE {}: the network has {} intersections", node,
+                         net.intersections().size());
+            return 1;
+        }
         const auto& inter = net.intersections()[static_cast<std::size_t>(node)];
         std::println("node {} at ({:.1f}, {:.1f}), {} roads:", node, inter.centre.x, inter.centre.z, inter.paths.size());
         for (std::size_t k = 0; k < inter.paths.size(); ++k) {
@@ -124,20 +131,28 @@ int cmdMm1Traffic(std::span<char* const> args) {
                             std::println("    it had planned lane {} (path {} dir {}) and is now on lane {}", t.prevNext,
                                          net.lanes()[static_cast<std::size_t>(t.prevNext)].path,
                                          net.lanes()[static_cast<std::size_t>(t.prevNext)].dir, dbg.lane);
-                        if (t.prevLane >= 0 && dbg.lane >= 0) {
-                            const auto& la = net.lanes()[static_cast<std::size_t>(t.prevLane)];
+                        // toIntersection is -1 at an end with no valid intersection.
+                        const auto* la =
+                            t.prevLane >= 0 ? &net.lanes()[static_cast<std::size_t>(t.prevLane)] : nullptr;
+                        if (la && dbg.lane >= 0 && la->toIntersection >= 0 &&
+                            static_cast<std::size_t>(la->toIntersection) < net.intersections().size() &&
+                            la->line.points.size() >= 2) {
                             const auto& lb = net.lanes()[static_cast<std::size_t>(dbg.lane)];
-                            const auto& node = net.intersections()[static_cast<std::size_t>(la.toIntersection)];
-                            std::println("    left lane {} (path {} dir {}, {} -> {}, ends ({:.1f}, {:.1f}) heading ({:.2f}, {:.2f})) "
-                                         "for lane {} (path {} dir {}, {} -> {}, starts ({:.1f}, {:.1f})); intersection {} at "
-                                         "({:.1f}, {:.1f}) has {} roads",
-                                         la.id, la.path, la.dir, la.fromIntersection, la.toIntersection,
-                                         la.line.points.back().x, la.line.points.back().z,
-                                         la.line.points.back().x - la.line.points[la.line.points.size() - 2].x,
-                                         la.line.points.back().z - la.line.points[la.line.points.size() - 2].z, lb.id,
-                                         lb.path, lb.dir, lb.fromIntersection, lb.toIntersection,
-                                         lb.line.points.front().x, lb.line.points.front().z, la.toIntersection,
-                                         node.centre.x, node.centre.z, node.paths.size());
+                            const auto& node =
+                                net.intersections()[static_cast<std::size_t>(la->toIntersection)];
+                            std::println(
+                                "    left lane {} (path {} dir {}, {} -> {}, ends ({:.1f}, {:.1f}) heading "
+                                "({:.2f}, {:.2f})) "
+                                "for lane {} (path {} dir {}, {} -> {}, starts ({:.1f}, {:.1f})); "
+                                "intersection {} at "
+                                "({:.1f}, {:.1f}) has {} roads",
+                                la->id, la->path, la->dir, la->fromIntersection, la->toIntersection,
+                                la->line.points.back().x, la->line.points.back().z,
+                                la->line.points.back().x - la->line.points[la->line.points.size() - 2].x,
+                                la->line.points.back().z - la->line.points[la->line.points.size() - 2].z,
+                                lb.id, lb.path, lb.dir, lb.fromIntersection, lb.toIntersection,
+                                lb.line.points.front().x, lb.line.points.front().z, la->toIntersection,
+                                node.centre.x, node.centre.z, node.paths.size());
                         }
                         if (dbg.lane >= 0 && dbg.nextLane >= 0) {
                             const auto& a = net.lanes()[static_cast<std::size_t>(dbg.lane)];
@@ -163,17 +178,25 @@ int cmdMm1Traffic(std::span<char* const> args) {
             if (car.id == traceId && !described) {
                 described = true;
                 const auto dbg = world->traffic().debug(car.id);
-                if (dbg.lane >= 0) {
-                    const auto& ln = net.lanes()[static_cast<std::size_t>(dbg.lane)];
-                    const auto& src = city->aiMap->paths[static_cast<std::size_t>(ln.path)];
-                    std::println("lane {}: path {} side {} dir {} index {}/{}, {} points, first ({:.1f}, {:.1f}) last ({:.1f}, {:.1f}), "
-                                 "from {} to {}; path centre first ({:.1f}, {:.1f}) last ({:.1f}, {:.1f}), {} sections, "
+                const auto* ln = dbg.lane >= 0 ? &net.lanes()[static_cast<std::size_t>(dbg.lane)] : nullptr;
+                const auto* src = ln && city->aiMap && ln->path >= 0 &&
+                                          static_cast<std::size_t>(ln->path) < city->aiMap->paths.size()
+                                      ? &city->aiMap->paths[static_cast<std::size_t>(ln->path)]
+                                      : nullptr;
+                if (src && !src->center.empty() && !src->zAxis.empty() && !src->wAxis.empty() &&
+                    !ln->line.points.empty()) {
+                    std::println("lane {}: path {} side {} dir {} index {}/{}, {} points, first ({:.1f}, "
+                                 "{:.1f}) last ({:.1f}, {:.1f}), "
+                                 "from {} to {}; path centre first ({:.1f}, {:.1f}) last ({:.1f}, {:.1f}), "
+                                 "{} sections, "
                                  "z[0] ({:.2f}, {:.2f}) w[0] ({:.2f}, {:.2f}) flags {:#x}",
-                                 ln.id, ln.path, ln.side, ln.dir, ln.index, ln.count, ln.line.points.size(),
-                                 ln.line.points.front().x, ln.line.points.front().z, ln.line.points.back().x,
-                                 ln.line.points.back().z, ln.fromIntersection, ln.toIntersection,
-                                 src.center.front().x, src.center.front().z, src.center.back().x, src.center.back().z,
-                                 src.center.size(), src.zAxis[0].x, src.zAxis[0].z, src.wAxis[0].x, src.wAxis[0].z, src.flags);
+                                 ln->id, ln->path, ln->side, ln->dir, ln->index, ln->count,
+                                 ln->line.points.size(), ln->line.points.front().x, ln->line.points.front().z,
+                                 ln->line.points.back().x, ln->line.points.back().z, ln->fromIntersection,
+                                 ln->toIntersection, src->center.front().x, src->center.front().z,
+                                 src->center.back().x, src->center.back().z, src->center.size(),
+                                 src->zAxis[0].x, src->zAxis[0].z, src->wAxis[0].x, src->wAxis[0].z,
+                                 src->flags);
                 }
             }
             if (car.id == traceId && (i % 3 == 0 || std::getenv("MM1TRAFFIC_ALL"))) {

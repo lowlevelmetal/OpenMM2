@@ -1,10 +1,13 @@
 // mm1audit: audits a Midtown Madness 1 city's building meshes and its ground for what the player and the
-// racers run into (OpenMM2 Enhanced).
+// racers run into (OpenMM2's MM1 Chicago).
 //   A. building / facade models: every detail level (H, M, L, VL) of each mesh group against the high one:
-//      fewer wall faces, a lower or narrower body (missing walls when seen from far), levels that are missing.
+//      fewer wall faces, a lower or narrower body (missing walls when seen from far), levels that are
+//      missing.
 //   B. the roads: along every lane line, the collision ground every metre: holes (no ground), steps
 //      (a lip over 0.2 m in 1 m) and steep slopes, and walls standing in the lane (a polygon the car's body
-//      cannot pass), grouped in 8 m cells.
+//      cannot pass), grouped in 8 m cells; written to [roads.csv] when given.
+//   C. elevated roads' edges (lowest point 3 m or more up) with a drop beyond and no wall, grouped in 12 m
+//      cells; written to [edges.csv] when given. Nothing is written without an explicit path.
 #include "Command.h"
 #include "Common.h"
 
@@ -402,7 +405,7 @@ int cmdMm1Audit(std::span<char* const> args) {
             const Vec3 m = ol[i].sum * (1.0f / static_cast<float>(ol[i].count));
             std::println("  open edge x{:<3d} at ({:.0f}, {:.1f}, {:.0f}) path {}", ol[i].count, m.x, m.y, m.z, ol[i].path);
         }
-        if (FILE* f = std::fopen("open_edges.csv", "wb")) {
+        if (FILE* f = args.size() > 3 ? std::fopen(args[3], "wb") : nullptr) {
             for (const auto& c : ol) {
                 const Vec3 m = c.sum * (1.0f / static_cast<float>(c.count));
                 std::fprintf(f, "open,%d,%.1f,%.1f,%.1f,%d\n", c.count, m.x, m.y, m.z, c.path);
@@ -413,9 +416,11 @@ int cmdMm1Audit(std::span<char* const> args) {
     return 0;
 }
 
-const Registrar r({"mm1audit", "<mm1 source> [city] [out.csv]",
-                   "building LOD meshes (missing walls) and the roads' ground (holes, steps, walls in lanes)",
-                   &cmdMm1Audit});
+const Registrar
+    r({"mm1audit", "<mm1 source> [city] [roads.csv] [edges.csv]",
+       "building LOD meshes (missing walls), the roads' ground (holes, steps, walls in lanes) and "
+       "elevated roads' unwalled edges",
+       &cmdMm1Audit});
 
 } // namespace
 } // namespace mm2::tool
