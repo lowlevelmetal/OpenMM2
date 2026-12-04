@@ -64,14 +64,17 @@ TEST(Tweaks, ImageFiltersOffByDefault) {
 }
 
 // Every slider fine-tunes a choice listed before it, and its presets lie in
-// its range.
+// its range (also the colour's, which work with their choice off).
 TEST(Tweaks, SlidersFollowTheirChoice) {
     for (std::size_t i = 0; i < kTweaks.size(); ++i) {
         const Tweak& t = kTweaks[i];
         if (t.kind != TweakKind::Slider)
             continue;
-        if (!t.needsParent) { // a slider on its own (distance haze)
+        if (t.parent.empty()) { // a slider on its own (distance haze)
+            EXPECT_FALSE(t.needsParent) << t.key;
+            EXPECT_FALSE(t.section.empty()) << t.key;
             EXPECT_LT(t.min, t.max) << t.key;
+            EXPECT_GT(t.step, 0.0f) << t.key;
             continue;
         }
         const Tweak* parent = findTweak(t.parent);
