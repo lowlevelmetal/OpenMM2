@@ -210,8 +210,9 @@ does when ejecting them is not known).
 
 Nothing in this section is MM2's. Its pedestrians dive out of the way and have
 no collision: a car drives through one that did not get clear. The PED GIBS
-option (the F1 panel's Quality tab in a race, `[Game] PedestrianGibs`, off by
-default; the Graphics page's DEFAULTS turns it off too) makes the
+option (Options > Graphics, also on the race's F2 panel's Quality tab,
+`[Game] PedestrianGibs`, off by default; the Graphics page's DEFAULTS turns
+it off too) makes the
 ones the player's car runs into burst. `fx/PedGibs` (the hits, the pieces, the
 blood), `fx/GibRenderer`, `audio/game/SplatAudio`, `RaceScreen::updateGibs`;
 tests in `tests/game/test_ped_gibs.cpp`.

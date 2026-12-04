@@ -10,8 +10,8 @@ of that, OpenMM2 adds:
 - any resolution and aspect ratio, windowed or fullscreen, HiDPI aware
 - a Vulkan renderer with an automatic OpenGL fallback
 - online multiplayer over UDP with automatic port forwarding (UPnP)
-- for laughs, pedestrians that explode when you hit them (PED GIBS on the F1
-  panel's Quality tab in a race; off by default)
+- for laughs, pedestrians that explode when you hit them (Options > Graphics >
+  PED GIBS; off by default)
 - a Windows installer, and native Linux builds
 
 > **Status:** early but playable. London and San Francisco, cruise, Blitz,

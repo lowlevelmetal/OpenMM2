@@ -140,7 +140,7 @@ runs and draws as it did. These rows are not counted in the summary above.
 | `PedestrianAudio::silence` | | openmm2 | Drops the lines it queued, stops the lines it started on any voice of its file (also one still playing after its slot went to a nearer or louder sound) and gives up its slot; another pedestrian's line on its voice plays on. |
 | `CreatureVoice::stopLinesOf`, the speaker `playAvoid` and `playImpact` note for each line | `AudCreatureAvoid::Play`, `AudCreatureImpact::Play` (when a line starts) | openmm2 | For `silence`: the lines a container started stop, whoever has the voice now. Noting the speaker changes nothing else; with the option off nothing reads it. |
 | `AiRenderer::posePed` | `pedAnimationInstance::Draw` | verified | `drawPed`'s posing, moved into a function of its own (same calls, same order) so that the hits see the pose that is drawn; rendering-fx.md lists the pair. |
-| `Settings::pedestrianGibs`, the PED GIBS row of the F1 panel's Quality tab (`RaceScreen::drawQualityTab`) | | openmm2 | `[Game] PedestrianGibs`; the Graphics page's DEFAULTS and the Quality tab's reset turn it off. |
+| `Settings::pedestrianGibs`, the PED GIBS row of `GraphicsPage` and of the F2 panel's Quality tab (`RaceScreen::drawQualityTab`) | | openmm2 | `[Game] PedestrianGibs`; the Graphics page's DEFAULTS and the Quality tab's reset turn it off. |
 
 ## Shared traffic of a network cruise
 

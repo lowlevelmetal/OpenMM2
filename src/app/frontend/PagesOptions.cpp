@@ -392,17 +392,40 @@ public:
                   {s.get(660, "None"), s.get(661, "Low"), s.get(576, "High")}, kDefaultCloudShadows,
                   "jpg/gfx_shd.jpg");
 
+        addAdvanced(fe);
         finish(fe);
         // GraphicsOptions::GraphicsOptions makes RESOLUTION the initial focus
         // (SetFocusWidget right after creating it).
         menu.setInitialFocus(&resolution);
     }
 
+    void drawBelow(Frontend&, ui::UiFrame& f) override {
+        // Panel for the options MM2 did not have, on the empty lower-left art.
+        f.overlay.rect(30, 192, 242, 188, render::packColor(8, 2, 46, 215));
+        const auto font = ui::style::smallFont();
+        const char* labels[] = {"VSYNC",    "ANTI-ALIASING", "RENDER SCALE",
+                                "UI SCALE", "FIELD OF VIEW", "PED GIBS"};
+        for (int i = 0; i < 6; ++i)
+            f.text.draw(f.overlay, font, labels[i], 38, 200 + 28.0f * static_cast<float>(i) + 4,
+                        ui::style::kValueText);
+    }
+
 protected:
-    // GraphicsOptions::ResetDefaultAction.
+    // GraphicsOptions::ResetDefaultAction, for what the page shows: MM2's
+    // options, the window mode and size and OpenMM2's panel. The renderer
+    // stays, and so does what only the race's F2 panel or the settings file
+    // set (frame cap, texture filtering, the display, the GPU...).
     void resetDefaults(Frontend& fe) override {
-        m_pending = render::DisplaySettings{};
-        m_pending.backend = fe.ctx.display.backend;
+        const render::DisplaySettings d;
+        m_pending.windowMode = d.windowMode;
+        m_pending.windowWidth = d.windowWidth;
+        m_pending.windowHeight = d.windowHeight;
+        m_pending.fullscreenMode = d.fullscreenMode;
+        m_pending.vsync = d.vsync;
+        m_pending.msaa = d.msaa;
+        m_pending.renderScale = d.renderScale;
+        m_pending.uiScale = d.uiScale;
+        m_pending.fovMode = d.fovMode;
         for (const char* k : {"FarClip", "LightingQuality", "TextureQuality", "ObjectDetail", "CloudShadows",
                               "TexturedSky", "VehicleReflections", "ShowPedestrians", "SmartRendering"})
             fe.ctx.settings.ini.remove("Graphics", k);
@@ -457,6 +480,70 @@ private:
             [&ctx, key] { ctx.settings.ini.setBool("Graphics", key, !iniBool(ctx, "Graphics", key, true)); });
         lamp.help = help;
         return lamp;
+    }
+
+    void addAdvanced(Frontend& fe) {
+        const float x = 140, w = 128, h = 23;
+        auto row = [](int i) { return 200 + 28.0f * static_cast<float>(i); };
+        menu.add<ui::ValueBox>(
+            Box{x, row(0), w, h},
+            [] { return std::vector<std::string>{"Off", "On", "Adaptive", "Fast (Mailbox)"}; },
+            [this] { return static_cast<int>(m_pending.vsync); },
+            [this](int i) { m_pending.vsync = static_cast<render::VsyncMode>(i); });
+        menu.add<ui::ValueBox>(
+            Box{x, row(1), w, h},
+            [&fe] {
+                std::vector<std::string> v;
+                for (auto s : fe.ctx.device().info().msaaSamples)
+                    if (s <= 8)
+                        v.push_back(s == 1 ? "Off" : std::format("{}x MSAA", s));
+                return v;
+            },
+            [this, &fe] {
+                const auto& s = fe.ctx.device().info().msaaSamples;
+                for (std::size_t i = 0; i < s.size(); ++i)
+                    if (s[i] == m_pending.msaa)
+                        return static_cast<int>(i);
+                return 0;
+            },
+            [this, &fe](int i) {
+                m_pending.msaa = fe.ctx.device().info().msaaSamples[static_cast<std::size_t>(i)];
+            });
+        static const float scales[] = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
+        menu.add<ui::ValueBox>(
+            Box{x, row(2), w, h},
+            [] {
+                std::vector<std::string> v;
+                for (float s : scales)
+                    v.push_back(std::format("{:.0f}%", s * 100));
+                return v;
+            },
+            [this] {
+                int best = 2;
+                for (int i = 0; i < 6; ++i)
+                    if (std::abs(scales[i] - m_pending.renderScale) <
+                        std::abs(scales[best] - m_pending.renderScale))
+                        best = i;
+                return best;
+            },
+            [this](int i) { m_pending.renderScale = scales[i]; });
+        menu.add<ui::ValueBox>(
+            Box{x, row(3), w, h},
+            [] { return std::vector<std::string>{"Fit (4:3)", "Stretch", "Pixel Exact"}; },
+            [this] { return static_cast<int>(m_pending.uiScale); },
+            [this](int i) { m_pending.uiScale = static_cast<render::UiScaleMode>(i); });
+        menu.add<ui::ValueBox>(
+            Box{x, row(4), w, h},
+            [] { return std::vector<std::string>{"Hor+ (wide)", "Vert- (4:3)", "Stretched"}; },
+            [this] { return static_cast<int>(m_pending.fovMode); },
+            [this](int i) { m_pending.fovMode = static_cast<render::FovMode>(i); });
+        // Pedestrians the player's car hits burst (game/fx/PedGibs); only
+        // while SHOW PEDESTRIANS has any.
+        auto& settings = fe.ctx.settings;
+        menu.add<ui::ValueBox>(
+            Box{x, row(5), w, h}, [] { return std::vector<std::string>{"Off", "On"}; },
+            [&settings] { return settings.pedestrianGibs ? 1 : 0; },
+            [&settings](int i) { settings.pedestrianGibs = i == 1; });
     }
 
     std::vector<Resolution> resolutions() const {

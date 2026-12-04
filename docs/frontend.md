@@ -355,10 +355,14 @@ Audio, 4 Graphics, 5 Control, 41 Customize, 34 About), checked against MM2's
   (574–577) and CLOUD SHADOWS (660/661/576). Defaults are the top tier of
   `mmGfxCFG::AutoDetect`: far clip 1000, lighting 3, texture High, object
   detail Very High, shadows High, sky/reflections/pedestrians on. OpenMM2's
-  own display options (VSync, anti-aliasing, render scale, UI scale, field of
-  view) and graphics extras are on the F1 panel in a race (rendering.md);
-  PED GIBS (`[Game] PedestrianGibs`, off; effects.md, "Exploding
-  pedestrians") is on its Quality tab. DEFAULTS also turns PED GIBS off.
+  own VSync, anti-aliasing, render scale, UI scale, field-of-view and PED GIBS
+  (`[Game] PedestrianGibs`, off; effects.md, "Exploding pedestrians") panel
+  uses the empty art at the lower left; the race's F2 panel has these too,
+  with OpenMM2's other display options and graphics extras (rendering.md).
+  DEFAULTS resets what the page shows (MM2's options, the window mode and
+  size, and OpenMM2's panel, PED GIBS off) and keeps the renderer and what
+  only the F2 panel or the settings file set (frame cap, texture filtering,
+  the display, the GPU).
 * **Audio** (`aud_bk`): SOUND FX / COMMENTARY / MUSIC / CITY SOUNDS toggles
   at y 62/91/125/152 (music and city sounds exclude each other; defaults:
   music off, city on, `mmStatePack::SetDefaults`), DEVICE, STEREO FX
