@@ -175,3 +175,16 @@ TEST(Tweaks, LookPresets) {
     // F9's original look draws without tweaks.
     EXPECT_FALSE(postProcessFromTweaks(drawnTweaks(ini, true)).active());
 }
+
+// OpenMM2's heavier rain and snow (game::fx::Weather's heavy): off by
+// default and under F9's original look, on in the Enhanced looks.
+TEST(Tweaks, HeavyWeatherIsOptIn) {
+    IniFile ini;
+    ASSERT_NE(findTweak("HeavyWeather"), nullptr);
+    EXPECT_FALSE(tweakOn(ini, "HeavyWeather"));
+    applyLook(ini, 1);
+    EXPECT_TRUE(tweakOn(ini, "HeavyWeather"));
+    EXPECT_FALSE(tweakOn(drawnTweaks(ini, true), "HeavyWeather"));
+    applyLook(ini, 0);
+    EXPECT_FALSE(tweakOn(ini, "HeavyWeather"));
+}

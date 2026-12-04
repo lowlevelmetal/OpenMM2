@@ -125,6 +125,7 @@ inline constexpr std::array kRemasteredLook{
     LookSetting{"WetRoads", 1},            LookSetting{"SunShafts", 1},       LookSetting{"MotionBlur", 2},
     LookSetting{"Water", 1},               LookSetting{"Clouds", 1},          LookSetting{"HeatShimmer", 1},
     LookSetting{"StreetDetail", 1},        LookSetting{"Fades", 1},
+    LookSetting{"HeavyWeather", 1},
 };
 
 // The RAY TRACED look: Remastered with the sun shadows and the
@@ -252,6 +253,11 @@ inline constexpr std::array kTweaks{
     // or always.
     choice("WetRoads", "EFFECTS", "Wet roads", "Reflections on wet streets and puddles, in rain or always.",
            {"Off", "In rain", "Always"}, 3),
+    // Larger raindrops and snowflakes, and thicker snow, than MM2's
+    // (game::fx::Weather's heavy).
+    choice("HeavyWeather", "EFFECTS", "Rain and snow",
+           "Bigger raindrops and snowflakes, and thicker snow, so the weather shows from the car.",
+           {"Original", "Heavy"}, 2),
     // The air over hot roads wavering on a sunny noon (ssr.frag's
     // heatShimmer).
     choice("HeatShimmer", "EFFECTS", "Heat shimmer",

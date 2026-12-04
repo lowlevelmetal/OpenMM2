@@ -283,6 +283,7 @@ GREATER 100, and that every retail room colour is white because
 | OpenMM2 | MM2 | Verdict | Notes |
 | --- | --- | --- | --- |
 | `Weather::Weather` | `mmGame::InitWeather` | verified | 200 particles of tune/rain |
+| `Weather::Weather` (heavy) | — | openmm2 | `[Tweaks] HeavyWeather`, off by default: rain 2.5x, snow 4x the rule's radius, snow 6x its rate, 1000 particles |
 | `Weather::update` (rain) | `cityLevel::DrawRooms` | verified | born at camera-space (0, 10, −10) |
 | `Weather::update` (snow) | — | openmm2 | OpenMM2's snow option |
 | `Weather::draw` | `asParticles::SetTexture` → `gfxGetTexture` | fixed | ptx_rain without mipmaps |

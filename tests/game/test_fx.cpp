@@ -7,6 +7,7 @@
 #include "game/fx/Shards.h"
 #include "game/fx/SkidMarks.h"
 #include "game/fx/VehicleEffects.h"
+#include "game/fx/Weather.h"
 #include "phys/Material.h"
 
 #include <gtest/gtest.h>
@@ -189,6 +190,36 @@ TEST(FxTicker, SixtyHz) {
     EXPECT_EQ(t.advance(1.0f / 120.0f), 1);
     EXPECT_EQ(t.advance(0.05f), 3);
     EXPECT_EQ(t.advance(10.0f), 8); // capped
+}
+
+// mmGame::InitWeather: the weather's rule as it is, in a pool of 200;
+// OpenMM2's heavier weather only when asked for.
+TEST(FxWeather, MM2WeatherUnlessHeavy) {
+    BirthRule rule;
+    rule.radius = 0.05f;
+    rule.radiusVar = 0.01f;
+    rule.spewRate = 120.0f;
+    for (Weather::Kind kind : {Weather::Kind::Rain, Weather::Kind::Snow}) {
+        const Weather plain(&rule, kind);
+        EXPECT_FALSE(plain.heavy());
+        EXPECT_EQ(plain.particles().capacity(), 200);
+        EXPECT_FLOAT_EQ(plain.rule().radius, 0.05f);
+        EXPECT_FLOAT_EQ(plain.rule().radiusVar, 0.01f);
+        EXPECT_FLOAT_EQ(plain.rule().spewRate, 120.0f);
+    }
+    const Weather rain(&rule, Weather::Kind::Rain, true);
+    EXPECT_TRUE(rain.heavy());
+    EXPECT_EQ(rain.particles().capacity(), Weather::kHeavyParticles);
+    EXPECT_FLOAT_EQ(rain.rule().radius, 0.05f * Weather::kHeavyRainScale);
+    EXPECT_FLOAT_EQ(rain.rule().radiusVar, 0.01f * Weather::kHeavyRainScale);
+    EXPECT_FLOAT_EQ(rain.rule().spewRate, 120.0f);
+    const Weather snow(&rule, Weather::Kind::Snow, true);
+    EXPECT_EQ(snow.particles().capacity(), Weather::kHeavyParticles);
+    EXPECT_FLOAT_EQ(snow.rule().radius, 0.05f * Weather::kHeavySnowScale);
+    EXPECT_FLOAT_EQ(snow.rule().spewRate, 120.0f * Weather::kHeavySnowDensity);
+    // Without a rule, or without weather: nothing.
+    EXPECT_EQ(Weather(nullptr, Weather::Kind::Rain).particles().capacity(), 0);
+    EXPECT_EQ(Weather(&rule, Weather::Kind::None).particles().capacity(), 0);
 }
 
 TEST(FxSkids, TrackFollowsTheWheel) {

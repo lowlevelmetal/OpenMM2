@@ -18,18 +18,32 @@ namespace mm2::game::fx {
 // option uses MM1's leftover tune/snow.asbirthrule (frames 5-7 of
 // ptx_rain, the small flakes) from an emitter 6 m above and 6 m ahead of
 // the camera on the horizontal (OpenMM2 addition).
+//
+// OpenMM2's heavier weather (`heavy`: the HeavyWeather tweak, off by
+// default; not in MM2 or MM1): at MM2's size the drops and flakes are a few
+// pixels where they fall round the car, so the rain is drawn 2.5 and the
+// snow 4 times as large, the snow falling 6 times as thick, from a pool of
+// 1000. Values chosen by eye.
 class Weather {
 public:
     enum class Kind { None, Rain, Snow };
 
     // Particles in the pool (the weather Init's 200).
-    static constexpr int kParticles = 1000; // the most alive at once (snow at its heaviest needs more than 200)
-    static constexpr float kRainScale = 2.5f; // OpenMM2: the particles are drawn this many times MM2's size
-    static constexpr float kSnowScale = 4.0f;
-    static constexpr float kSnowDensity = 6.0f; // OpenMM2: snow falls this many times MM2's rate (not in MM2)
+    static constexpr int kParticles = 200;
+    // OpenMM2 heavier weather: the pool (heavy snow keeps more than 200
+    // alive at once), the sizes and the snow's rate.
+    static constexpr int kHeavyParticles = 1000;
+    static constexpr float kHeavyRainScale = 2.5f;
+    static constexpr float kHeavySnowScale = 4.0f;
+    static constexpr float kHeavySnowDensity = 6.0f;
 
-    Weather(const EffectLibrary& library, Kind kind);
+    Weather(const EffectLibrary& library, Kind kind, bool heavy = false);
+    // The same from the weather's rule (null: none).
+    Weather(const BirthRule* rule, Kind kind, bool heavy = false);
     Kind kind() const { return m_kind; }
+    bool heavy() const { return m_heavy; }
+    // What the particles are born by: the weather's rule (scaled when heavy).
+    const BirthRule& rule() const { return m_rule; }
 
     // Moves the emitter with the camera and runs the 60 Hz updates.
     void update(float dt, const Mat34& camera);
@@ -38,6 +52,7 @@ public:
 
 private:
     Kind m_kind;
+    bool m_heavy = false;
     BirthRule m_rule;
     ParticleSystem m_system;
     FixedTicker m_ticker;

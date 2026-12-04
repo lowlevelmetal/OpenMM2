@@ -668,6 +668,13 @@ public:
         const bool letterbox = band != render::Rect{0, 0, extent.width, extent.height};
         if (letterbox)
             clear.color = {0.0f, 0.0f, 0.0f, 1.0f};
+        // OpenMM2 heavier rain and snow (tweak HeavyWeather; F9 shows MM2's): the particles made anew when it
+        // changes.
+        if (const bool heavy = tweakOn(drawnTweaks(ctx.settings.ini, ctx.originalLook), "HeavyWeather");
+            m_weather && heavy != m_heavyWeather) {
+            m_heavyWeather = heavy;
+            rebuildWeatherFx();
+        }
         // OpenMM2 sun shadows: the shadow map first (outside the scene pass).
         if (m_aiRenderer)
             m_aiRenderer->beginFrame(); // its views this frame share the skinned pedestrians
@@ -4986,17 +4993,20 @@ private:
             m_vehicleFx = loadVehicleFx(ctx, m_result.config.vehicle, m_player->model(), *m_vehicle);
             m_player->sim().onImpactCallback = [this](const phys::CarImpact& impact) { playerImpact(impact); };
         }
+        m_heavyWeather = tweakOn(drawnTweaks(ctx.settings.ini, ctx.originalLook), "HeavyWeather");
         rebuildWeatherFx();
     }
 
     // The rain or snow particles for the race's weather (the particle system is made with the race and
-    // again when the weather changes).
+    // again when the weather changes, or OpenMM2's heavier weather: drawScene).
     void rebuildWeatherFx() {
         const auto w = m_result.config.weather;
-        m_weather = std::make_unique<game::fx::Weather>(
-            m_effects, w == game::Weather::Rain   ? game::fx::Weather::Kind::Rain
-                       : w == game::Weather::Snow ? game::fx::Weather::Kind::Snow
-                                                  : game::fx::Weather::Kind::None);
+        m_weather =
+            std::make_unique<game::fx::Weather>(m_effects,
+                                                w == game::Weather::Rain   ? game::fx::Weather::Kind::Rain
+                                                : w == game::Weather::Snow ? game::fx::Weather::Kind::Snow
+                                                                           : game::fx::Weather::Kind::None,
+                                                m_heavyWeather);
     }
 
     // A weather change during the race: the lighting, the textures and the particles.
@@ -9161,7 +9171,8 @@ private:
         IniFile& ini = ctx.settings.ini;
         static const std::vector<std::string_view> kLighting{"EnhancedCarLighting", "LiveReflections", "SunShadows",
                                                              "AmbientOcclusion", "NightLights", "Clouds", "HazeAmount"};
-        static const std::vector<std::string_view> kSurfaces{"Grass", "StreetDetail", "Fades", "Water", "WetRoads"};
+        static const std::vector<std::string_view> kSurfaces{"Grass", "StreetDetail", "Fades",
+                                                             "Water", "WetRoads",     "HeavyWeather"};
         static const std::vector<std::string_view> kImage{"ColorGrade", "Brightness", "Contrast", "Saturation", "Warmth",
                                                           "VignetteAmount", "Bloom", "SunShafts", "HeatShimmer", "MotionBlur"};
         static const std::vector<std::string_view> kDisplay{"Fxaa", "Sharpen"};
@@ -9343,7 +9354,7 @@ private:
                 sectionHeader("Ground");
                 changed |= drawTweaks(ctx, {"Grass", "StreetDetail", "Fades"});
                 sectionHeader("Water");
-                changed |= drawTweaks(ctx, {"Water", "WetRoads"});
+                changed |= drawTweaks(ctx, {"Water", "WetRoads", "HeavyWeather"});
                 break;
             case kCatImage:
                 sectionHeader("Colour");
@@ -9667,6 +9678,7 @@ private:
     game::fx::EffectLibrary m_effects;
     std::unique_ptr<game::fx::VehicleEffects> m_vehicleFx;
     std::unique_ptr<game::fx::Weather> m_weather;
+    bool m_heavyWeather = false; // OpenMM2: m_weather made heavy (tweak HeavyWeather)
     game::fx::ParticleRenderer m_cards;
     game::fx::SkidRenderer m_skids;
 
