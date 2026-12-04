@@ -215,10 +215,15 @@ public:
     bool probeKept() const override { return m_probeKept; }
     bool rayTracingSupported() const override { return m_rayTracing; }
     // runAo's TAA: a readable scene depth at this sample count (beginScene),
-    // its depth copy and its own shader.
+    // its depth copy and its own shader, their pipelines once runAo has tried
+    // to make them, and the distance and history images (ensurePostTarget
+    // gives up on one it could not make until the scene targets are made
+    // again).
     bool taaAvailable() const override {
         return m_sceneDepthSampleable && !m_sceneDepthFailed && m_taaFs &&
-               (m_samples != VK_SAMPLE_COUNT_1_BIT ? m_depthCopyMsFs : m_depthCopyFs);
+               (m_samples != VK_SAMPLE_COUNT_1_BIT ? m_depthCopyMsFs : m_depthCopyFs) &&
+               !(m_taaPipelinesTried && (!m_depthCopyPipeline || !m_taaPipeline)) && !m_aoDepth.failed &&
+               !m_taa[0].failed && !m_taa[1].failed;
     }
     bool beginRayScene(bool statics, bool first, bool last) override;
     bool rayStatics() const override { return m_pass == Pass::RayScene && m_rayScene.capturingStatics(); }
@@ -462,6 +467,7 @@ private:
     VkShaderModule m_shaftsFs = VK_NULL_HANDLE, m_blurFs = VK_NULL_HANDLE, m_taaFs = VK_NULL_HANDLE;
     VkPipeline m_blurPipeline = VK_NULL_HANDLE;
     VkPipeline m_taaPipeline = VK_NULL_HANDLE;
+    bool m_taaPipelinesTried = false; // runAo tried to make the depth copy's and TAA's pipelines
     VkPipeline m_depthCopyPipeline = VK_NULL_HANDLE, m_aoPipeline = VK_NULL_HANDLE, m_aoBlurPipeline = VK_NULL_HANDLE;
 
     // Sun shadows (beginShadowPass)
@@ -2106,6 +2112,7 @@ void VulkanDevice::runAo(VkCommandBuffer cmd) {
         m_blurPipeline = fullscreenPipeline(m_blurFs, m_postPass, "motion blur");
     if (!m_taaPipeline)
         m_taaPipeline = fullscreenPipeline(m_taaFs, m_postPass, "taa");
+    m_taaPipelinesTried = true;
     // The images each effect draws into, made on first use. The distances
     // are point sampled: a bilinear blend across a silhouette is a distance
     // nothing has (and R32_SFLOAT need not filter).
@@ -2385,6 +2392,7 @@ void VulkanDevice::destroyPipelines(bool sceneOnly) {
         vkDestroyPipeline(m_device, m_depthCopyPipeline, nullptr);
         m_depthCopyPipeline = VK_NULL_HANDLE;
     }
+    m_taaPipelinesTried = false;
 }
 
 VkPipeline VulkanDevice::pipeline(const PipelineState& s, Pass pass) {
@@ -3249,6 +3257,10 @@ void VulkanDevice::createShadowRenderPass() {
 bool VulkanDevice::ensureShadowMap(std::uint32_t size) {
     if (m_shadowSize == size && m_shadowFramebuffer)
         return true;
+    // The map of another size goes first, also when the new one is refused
+    // below (as on OpenGL), so a refused size does not keep the old one.
+    if (m_shadowFramebuffer)
+        destroyShadowMap(true); // the previous frame may still read the old map
     // A size this device cannot make is not tried again every frame (until
     // the scene targets are made again), as on OpenGL. One past the device's
     // limits is not even asked for: such an image or framebuffer is invalid
@@ -3264,8 +3276,6 @@ bool VulkanDevice::ensureShadowMap(std::uint32_t size) {
         log::warn("vulkan: a {}x{} shadow map is larger than this device allows ({})", size, size, maxSize);
         return false;
     }
-    if (m_shadowFramebuffer)
-        destroyShadowMap(true); // the previous frame may still read the old map
     // Each failure below remembers the size, with a warning.
     auto failed = [&](const char* what) {
         m_shadowFailedSize = size;
