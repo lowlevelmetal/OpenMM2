@@ -408,29 +408,29 @@ TEST(Mm1VehicleData, ReadsMm1sAiVehicleDataBlock) {
     // An aiVehicleData block laid out as MM1's mm1/tune/<model>.aivehicledata (invented values).
     const char* text = "aiVehicleData :12345678 {\n"
                        "    NodeName \"testcar\"\n"
-                       "    Size 2 1.2 4\n"
-                       "    Mass 1000 \n"
-                       "    Friction 0.6 \n"
-                       "    SuspensionLimit 0.1 \n"
-                       "    TireRadius 0.3 \n"
-                       "    FLOff -0.8 0.3 -1.4\n"
-                       "    FROff 0.8\t0.3 -1.4\n"
-                       "    BLOff -0.8 0.3 1.2\n"
-                       "    BROff 0.8 0.3 1.2\n"
+                       "    Size 2.5 1.5 5\n"
+                       "    Mass 1234 \n"
+                       "    Friction 0.65 \n"
+                       "    SuspensionLimit 0.125 \n"
+                       "    TireRadius 0.42 \n"
+                       "    FLOff -0.9 0.35 -1.75\n"
+                       "    FROff 0.9\t0.35 -1.75\n"
+                       "    BLOff -0.9 0.35 1.6\n"
+                       "    BROff 0.9 0.35 1.6\n"
                        "}\n";
     const auto d = ai::parseMm1VehicleData("TESTCAR", text);
     ASSERT_TRUE(d);
     EXPECT_EQ(d->model, "testcar");
-    EXPECT_FLOAT_EQ(d->size.z, 4.0f);
-    EXPECT_FLOAT_EQ(d->mass, 1000.0f);
-    EXPECT_FLOAT_EQ(d->friction, 0.6f);
-    EXPECT_FLOAT_EQ(d->limit, 0.1f);
-    EXPECT_FLOAT_EQ(d->wheelRadius, 0.3f);
+    EXPECT_FLOAT_EQ(d->size.z, 5.0f);
+    EXPECT_FLOAT_EQ(d->mass, 1234.0f);
+    EXPECT_FLOAT_EQ(d->friction, 0.65f);
+    EXPECT_FLOAT_EQ(d->limit, 0.125f);
+    EXPECT_FLOAT_EQ(d->wheelRadius, 0.42f);
     EXPECT_EQ(d->wheelCount, 4);
-    EXPECT_FLOAT_EQ(d->wheels[0].x, -0.8f);
-    EXPECT_FLOAT_EQ(d->wheels[1].x, 0.8f); // a tab between the numbers
-    EXPECT_FLOAT_EQ(d->wheels[1].y, 0.3f);
-    EXPECT_FLOAT_EQ(d->wheels[3].z, 1.2f);
-    EXPECT_FLOAT_EQ(d->cg.y, 1.2f * 0.5f); // inferred: MM1 gives none
+    EXPECT_FLOAT_EQ(d->wheels[0].x, -0.9f);
+    EXPECT_FLOAT_EQ(d->wheels[1].x, 0.9f); // a tab between the numbers
+    EXPECT_FLOAT_EQ(d->wheels[1].y, 0.35f);
+    EXPECT_FLOAT_EQ(d->wheels[3].z, 1.6f);
+    EXPECT_FLOAT_EQ(d->cg.y, 1.5f * 0.5f); // inferred: MM1 gives none
     EXPECT_FALSE(ai::parseMm1VehicleData("x", "nothing here"));
 }

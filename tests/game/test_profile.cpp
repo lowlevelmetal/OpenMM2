@@ -341,12 +341,12 @@ TEST(Progress, RetailRewards) {
 // MM1's mmInterface::CitySetupCB gates "chicago"'s checkpoint races in groups
 // of three and nothing else; an MM2 city of that name keeps MM2's rule.
 TEST(Progress, Mm1ChicagoGatesItsCheckpointRaces) {
-    CityProgressInfo c;
+    CityProgressInfo c; // invented race counts
     c.name = "chicago";
     c.mm1 = true;
-    c.blitzCount = 10;
-    c.circuitCount = 10;
-    c.checkpointCount = 12;
+    c.blitzCount = 8;
+    c.circuitCount = 7;
+    c.checkpointCount = 9;
     c.crashCount = 0;
     const Progress prog({c}, {});
     Profile p;
@@ -354,9 +354,9 @@ TEST(Progress, Mm1ChicagoGatesItsCheckpointRaces) {
     for (int i = 0; i < 3; ++i)
         p.races[Profile::raceKey("chicago", "race", i)].passed = true;
     EXPECT_EQ(prog.openMask(&p, "chicago", "race"), 0x3fu);
-    EXPECT_TRUE(prog.raceOpen(&p, "chicago", "blitz", 9));
-    EXPECT_TRUE(prog.raceOpen(&p, "chicago", "circuit", 9));
-    EXPECT_TRUE(prog.raceOpen(nullptr, "chicago", "race", 11));
+    EXPECT_TRUE(prog.raceOpen(&p, "chicago", "blitz", 7));
+    EXPECT_TRUE(prog.raceOpen(&p, "chicago", "circuit", 6));
+    EXPECT_TRUE(prog.raceOpen(nullptr, "chicago", "race", 8));
     c.mm1 = false;
     const Progress other({c}, {});
     EXPECT_EQ(other.openMask(&p, "chicago", "race"), ~RaceMask{0});

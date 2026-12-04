@@ -49,7 +49,7 @@ TEST(Mm1Level, ChicagosWaterFollowsItsRoomFlags) {
     EXPECT_EQ(water, 15); // cells 81-95
     EXPECT_FALSE(level.waterLevel(300));
 
-    // DrawBridge4's span (its leaves hinge at z -515 and -580).
+    // A point on one of the drawbridges' decks, and one in the river under it.
     const int onBridge = level.findRoom({-17.5f, 0.5f, -547.0f}, 0);
     const int inRiver = level.findRoom({-17.5f, -6.0f, -547.0f}, 0);
     ASSERT_GT(onBridge, 0);

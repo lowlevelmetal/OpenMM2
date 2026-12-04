@@ -28,7 +28,7 @@ Mat34 cameraAt(const Vec3& p) {
 } // namespace
 
 TEST(SunShadow, CoversTheGroundAroundTheCamera) {
-    const Vec3 sun{-0.22f, -0.84f, -0.49f}; // London's noon key light
+    const Vec3 sun{-0.3f, -0.85f, -0.43f}; // a high sun
     const SunShadowSettings s;
     const SunShadowView v = sunShadowView(sun, cameraAt({400.0f, 5.0f, -200.0f}), s);
     for (const Vec3& p : {Vec3{400.0f, 0.0f, -200.0f}, Vec3{400.0f, 0.0f, -240.0f}, Vec3{380.0f, 0.0f, -210.0f},

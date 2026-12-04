@@ -216,15 +216,15 @@ TEST(Mm1Bridges, CruiseAndNetworkStartUp) {
     EXPECT_TRUE(std::isinf(t.sets[0].upInterval));
 }
 
-// mmBridgeSet::Reset leaves the down and up timers: 15 s into a 20 s down
-// phase, a restart raises the bridge 5 s later, not 20.
+// mmBridgeSet::Reset leaves the down and up timers: 15 s into an 18 s down
+// phase, a restart raises the bridge 3 s later, not 18 (invented intervals).
 TEST(Mm1Bridges, ResetKeepsTheTimers) {
     const auto city = cityWithOneBridge();
     const TempTune tune;
     {
         std::ofstream f(tune.dir / "mm1" / "tune" / "roam.mmbridgemgr");
         f << "mmBridgeMgr :0 {\n    Bridges [\n        mmBridgeSet :0 {\n"
-             "            InitialPos 0\n            DownInterval 20\n            UpInterval 10\n"
+             "            InitialPos 0\n            DownInterval 18\n            UpInterval 6\n"
              "        }\n    ]\n}\n";
     }
     vfs::Vfs vfs;
@@ -239,7 +239,7 @@ TEST(Mm1Bridges, ResetKeepsTheTimers) {
     b.reset();
     EXPECT_EQ(b.sets()[0].state, 0);
     EXPECT_NEAR(b.sets()[0].downTimer, 15.0f, 0.05f);
-    for (int i = 0; i < 49; ++i)
+    for (int i = 0; i < 29; ++i)
         b.update(0.1f, std::nullopt);
     EXPECT_EQ(b.sets()[0].switchOn, 0);
     for (int i = 0; i < 3; ++i)
@@ -248,10 +248,11 @@ TEST(Mm1Bridges, ResetKeepsTheTimers) {
     EXPECT_EQ(b.sets()[0].state, 2);
 }
 
-// A leaf's deck sampled at most 4 m apart, both edges included (40 x 32.5 m:
-// 11 x 10 points); a Size that is not finite or is absurd only at the hinge.
+// A leaf's deck sampled at most 4 m apart, both edges included (an invented
+// 36 x 30 m: 10 x 9 points); a Size that is not finite or is absurd only at
+// the hinge.
 TEST(Mm1Bridges, LeafCellsAreSampledWithinBounds) {
-    EXPECT_EQ(leafLookups({40.0f, 1.0f, 32.5f}), 2 * 11 * 10);
+    EXPECT_EQ(leafLookups({36.0f, 1.0f, 30.0f}), 2 * 10 * 9);
     EXPECT_EQ(leafLookups({1e9f, 1.0f, 1e9f}), 2);
     EXPECT_EQ(leafLookups({std::numeric_limits<float>::infinity(), 1.0f, 10.0f}), 2);
     EXPECT_EQ(leafLookups({std::numeric_limits<float>::quiet_NaN(), 1.0f, 10.0f}), 2);
