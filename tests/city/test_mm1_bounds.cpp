@@ -111,10 +111,10 @@ TEST(Mm1Bounds, CellLocatorRefusesFootprintsCoveringTooManyBuckets) {
 // either way, or inverted, is dropped with a warning instead of making the
 // map's float-to-int conversions overflow.
 TEST(Mm1Bounds, CityExtentNeedsARealRectangle) {
-    auto chicago = cityWithExtent("-1428.06 -1479.58 1301.35 1420.03\r\n");
-    ASSERT_TRUE(chicago);
-    ASSERT_TRUE(chicago->extent);
-    EXPECT_FLOAT_EQ((*chicago->extent)[2], 1301.35f);
+    auto wide = cityWithExtent("-1234.5 -987.25 1100.75 1350.5\r\n"); // invented, km across
+    ASSERT_TRUE(wide);
+    ASSERT_TRUE(wide->extent);
+    EXPECT_FLOAT_EQ((*wide->extent)[2], 1100.75f);
     for (std::string_view ext : {"0 0 0.0001 0.0001", "0 0 1000 99", "1000 0 0 1000", "0 0 -1e-40 1000"}) {
         auto c = cityWithExtent(ext);
         ASSERT_TRUE(c);
