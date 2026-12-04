@@ -8,8 +8,9 @@
 // current frame's 3 x 3 neighbourhood (a clip towards its mean in YCoCg,
 // within its spread), so moving cars and newly revealed places do not
 // ghost. Points near the camera and the car it follows move with the
-// camera: their history is where they are now (the dash and the HUD arrow
-// among them: Hud::drawWorld puts their depth at the near plane). A
+// camera: their history is where they are now (the dash, the HUD arrow
+// and the carried gold among them: Hud::drawWorld puts their depth at the
+// near plane). A
 // drawn-in rectangle (the mirror, with its own camera) keeps the current
 // frame only.
 

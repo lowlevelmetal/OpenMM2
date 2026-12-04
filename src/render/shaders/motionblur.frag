@@ -6,8 +6,9 @@
 // car, the cockpit) move with it and stay sharp, and so does the ground
 // around the car the camera follows (blur.focus), where its sun shadow
 // falls: blurred as the road, the shadow smeared as the car turned. The
-// dash and the HUD arrow, drawn without depth, have theirs put at the near
-// plane after them (Hud::drawWorld), so they stay sharp too.
+// dash, the HUD arrow and the carried gold, drawn without depth, have
+// theirs put at the near plane after them (Hud::drawWorld), so they stay
+// sharp too.
 
 TEXTURE0 uTexture0; // the scene so far
 TEXTURE1 uTexture1; // distances (r)

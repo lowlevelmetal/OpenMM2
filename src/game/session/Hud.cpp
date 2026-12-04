@@ -596,14 +596,15 @@ void Hud::drawWorld(const Session& session, const Camera& camera, const PlayerSt
         if (m_dashFrameValid)
             m_device.setFrameConstants(m_sceneFrame);
     }
-    // OpenMM2 post-processing (not in MM2): the arrow and the dash have no
-    // depth (drawn without, as MM2 does), so the filters that read the
-    // scene's depth (motion blur, wet roads, ambient occlusion, sun shafts,
-    // TAA) would take them for the world behind them. Drawn again as depth
-    // alone, through projections whose depth is the near plane's (1e-5 of
-    // 0..1) everywhere, they read as what they are: in front, moving with
-    // the camera. Nothing depth tested is drawn in the main view after the
-    // HUD (the map and the mirror clear their own rectangles).
+    // OpenMM2 post-processing (not in MM2): the arrow, the carried gold and
+    // the dash have no depth (drawn without, as MM2 does), so the filters
+    // that read the scene's depth (motion blur, wet roads, ambient
+    // occlusion, sun shafts, TAA) would take them for the world behind them.
+    // Drawn again as depth alone, through projections whose depth is the
+    // near plane's (1e-5 of 0..1) everywhere, they read as what they are: in
+    // front, moving with the camera. Nothing depth tested is drawn in the
+    // main view after the HUD (the map and the mirror clear their own
+    // rectangles).
     if (m_options.visible && m_dashFrameValid && m_device.postProcess().readsDepth()) {
         auto atNear = [](Mat44 p) {
             for (int i = 0; i < 4; ++i)
@@ -615,6 +616,14 @@ void Hud::drawWorld(const Session& session, const Camera& camera, const PlayerSt
         f.proj = atNear(m_sceneFrame.proj);
         m_device.setFrameConstants(f);
         drawArrow(session, camera);
+        // The gold as drawCrGoldIcon just drew it, at the spin it left
+        // (drawing it through drawCrGoldIcon again would turn it twice a
+        // frame).
+        if (m_cr.enabled && m_cr.carryingGold)
+            if (const GpuModel* gold = m_models.get("wpobj_gold"))
+                if (const GpuMesh* mesh = gold->find("", asset::Lod::High))
+                    drawFlat(m_device, m_textures, *mesh, gold->materials(0), m_crGoldSpin * camera.transform,
+                             false);
         if (m_options.dashboard) {
             f.proj = atNear(m_dashProj);
             m_device.setFrameConstants(f);
