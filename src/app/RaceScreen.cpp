@@ -208,7 +208,7 @@ public:
     // the window is activated again in a full-screen mode (inferred: a
     // window keeps its surfaces).
     void activated(Context& ctx) override {
-        if (m_state != State::Running || multiplayer(ctx) || m_paused || m_popup != Popup::None)
+        if (m_state != State::Running || multiplayer(ctx) || m_paused || m_photo || m_popup != Popup::None)
             return;
         if (ctx.window().mode() == platform::WindowMode::Windowed)
             return;
@@ -254,10 +254,10 @@ public:
         }
         // GameLoop: AudManager::Update before the game's update, then again
         // as asRoot's first node, with the pause state the frame starts with
-        // (every sound stops while paused).
+        // (every sound stops while paused; OpenMM2: in the photo mode too).
         if (ctx.mixer)
-            m_audioManager.updateFrame(m_paused, *ctx.mixer, m_announcerOk ? &m_announcer : nullptr,
-                                       static_cast<float>(dt));
+            m_audioManager.updateFrame(m_paused || m_photo, *ctx.mixer,
+                                       m_announcerOk ? &m_announcer : nullptr, static_cast<float>(dt));
         // mmInput::Update: the controller's bindings against the devices.
         {
             const auto size = ctx.window().size();
@@ -395,12 +395,13 @@ public:
         // A restart asked for this frame: nothing of the old race moves on
         // before the reset (the menu's Restart leaves the game paused until
         // mmReplayManager has reset it).
-        if (m_paused || m_restartPending) {
+        if (m_paused || m_photo || m_restartPending) {
             // asRoot paused (the menu or the full-screen map in single
             // player): the rules, the AI, the physics and the clocks stand
             // still. mmGame::Update still updates the announcer's queue
             // (mmSpeechContainer::Update) and runs its fall and water checks,
-            // and mmHUD::Update counts the message down.
+            // and mmHUD::Update counts the message down. OpenMM2's photo
+            // mode stands still the same way.
             if (m_announcerOk)
                 m_announcer.update(static_cast<float>(dt));
             if (m_session && m_player && !m_restartPending) {
@@ -1682,14 +1683,31 @@ public:
             auto& ov = *ctx.overlay;
             ov.begin(ctx.display.uiScale);
             const ui::FontSpec font{"Arial Bold", 12, 12, 0, 400};
-            const std::string text = std::format("PHOTO MODE   WASD move   Q E down up   Shift faster   "
-                                                 "right mouse look   wheel speed {:.0f} m/s   "
-                                                 "Z X zoom   F2 effects   F12 photo   H hide this   F8 exit",
-                                                 m_flySpeed);
-            const float w = m_text.measure(ov, font, text);
-            ov.rect(320 - w * 0.5f - 10, 8, w + 20, 22, render::packColor(13, 15, 24, 200));
+            // As many keys to a line as fit the 640-wide screen (on one line they were about 900 wide).
+            const std::string keys[] = {
+                "PHOTO MODE",   "WASD move",        "Q E down up",
+                "Shift faster", "right mouse look", std::format("wheel speed {:.0f} m/s", m_flySpeed),
+                "Z X zoom",     "F2 effects",       "F12 photo",
+                "H hide this",  "F8 exit"};
+            std::vector<std::string> lines;
+            for (const std::string& k : keys) {
+                if (!lines.empty() && m_text.measure(ov, font, lines.back() + "   " + k) <= 600.0f)
+                    lines.back() += "   " + k;
+                else
+                    lines.push_back(k);
+            }
+            float w = 0.0f;
+            for (const std::string& l : lines)
+                w = std::max(w, m_text.measure(ov, font, l));
+            const float lh = m_text.lineHeight(ov, font);
+            const float h = 10.0f + lh * static_cast<float>(lines.size());
+            ov.rect(320 - w * 0.5f - 10, 8, w + 20, h, render::packColor(13, 15, 24, 200));
             ov.rect(320 - w * 0.5f - 10, 8, w + 20, 2, render::packColor(255, 168, 38, 255));
-            m_text.draw(ov, font, text, 320 - w * 0.5f, 13, render::packColor(234, 238, 246, 255));
+            for (std::size_t i = 0; i < lines.size(); ++i) {
+                const float lw = m_text.measure(ov, font, lines[i]);
+                m_text.draw(ov, font, lines[i], 320 - lw * 0.5f, 13 + lh * static_cast<float>(i),
+                            render::packColor(234, 238, 246, 255));
+            }
             ov.end();
             return;
         }
@@ -8471,14 +8489,14 @@ private:
         m_photoFov = m_camera.horizontalFov;
     }
 
-    // The photo mode: the world is paused (as the menu's pause), the camera flies free from the race
-    // camera's view, the HUD is hidden (the fly camera hides it) and the keys show for a few seconds.
+    // The photo mode: the world stands still as when paused (update reads m_photo next to m_paused, which
+    // stays the menu's and the full-screen map's), the camera flies free from the race camera's view, the
+    // HUD is hidden (the fly camera hides it) and the keys show for a few seconds.
     void setPhotoMode(bool on) {
         if (on == m_photo)
             return;
         m_photo = on;
         m_flyCamera = on;
-        m_paused = on;
         // The visibility sets are made for views from the ground: from high up they leave out rooms that can be seen,
         // so the photo mode draws every room in view and puts the setting back afterwards.
         if (on) {
@@ -8932,7 +8950,8 @@ private:
             "zoom. F2 still opens this panel for the effects, the weather and the time of day; F12 saves the "
             "picture; F8 or Escape leaves.");
         ImGui::Spacing();
-        ImGui::BeginDisabled(multiplayer(ctx) || m_state != State::Running);
+        // As F8: not over a popup (the photo mode leaves the menu's pause alone).
+        ImGui::BeginDisabled(multiplayer(ctx) || m_state != State::Running || m_popup != Popup::None);
         if (ImGui::Button(m_photo ? "Leave photo mode" : "Start photo mode"))
             setPhotoMode(!m_photo);
         ImGui::EndDisabled();
@@ -9231,7 +9250,7 @@ private:
     ui::TextRenderer m_text;
     float m_lookMessage = 0.0f; // seconds left of the F9 look message
     float m_flySpeed = 30.0f;   // the free camera's speed in m/s (mouse wheel)
-    bool m_photo = false;       // the photo mode (F8)
+    bool m_photo = false;       // the photo mode (F8): the race stands still (not m_paused, the menu's)
     bool m_pvsBeforePhoto = true; // the PVS setting to put back when the photo mode ends
     float m_photoHint = 0.0f;   // seconds left of the photo mode's key line
     float m_photoFov = 1.2f;    // the photo mode's horizontal field of view (radians)
