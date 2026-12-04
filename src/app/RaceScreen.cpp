@@ -746,8 +746,8 @@ public:
             // motion behind, inside the car's own front at speed, and the
             // car's body shadowed its own beams on and off.
             std::vector<render::SceneLight> lights = m_rayScene ? m_rayCarLights : m_carLights;
+            m_lampBulbs.clear(); // (the reflection probe takes them too: none but at night)
             if (m_bangers && m_result.config.timeOfDay == game::TimeOfDay::Night) {
-                m_lampBulbs.clear();
                 m_bangers->lampPositions(m_camera.position(), kLampReach, m_lampBulbs);
                 for (const Vec3& b : m_lampBulbs)
                     lights.push_back(game::lampLight(b, m_camera.position(), kLampReach));
@@ -771,6 +771,7 @@ public:
             }
         } else {
             m_carLights.clear();
+            m_lampBulbs.clear();
         }
         m_detail.grassDistance = 0.0f;
         m_detail.streetsFull = tweakOn(tweaks, "StreetDetail"); // OpenMM2 street detail
@@ -1456,8 +1457,9 @@ public:
         frame.haze = hazeFromTweaks(tweaks);
         if (tweakOn(tweaks, "NightLights") && carLights()) {
             std::vector<render::SceneLight> lights = m_rayScene ? m_rayCarLights : m_carLights;
-            for (const Vec3& b : m_lampBulbs)
-                lights.push_back(game::lampLight(b, m_camera.position(), kLampReach));
+            if (m_result.config.timeOfDay == game::TimeOfDay::Night) // the street lamps, as the scene's
+                for (const Vec3& b : m_lampBulbs)
+                    lights.push_back(game::lampLight(b, m_camera.position(), kLampReach));
             // Every direction: none is behind a probe.
             game::selectSceneLights(lights, center, {0.0f, 0.0f, 0.0f}, frame);
         }
