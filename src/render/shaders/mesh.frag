@@ -57,6 +57,9 @@ IN(2) vec2 vUv1;
 IN(3) float vFog;
 IN(4) vec3 vWorldNormal;
 IN(5) vec3 vWorldPos;
+#ifndef MM2_OPENGL
+IN(6) float vClip; // OpenMM2 grass shells: < 0 past the layer's reach (mesh.vert)
+#endif
 
 // The screen derivatives of the world position, taken at the top of main()
 // before anything can discard: after a discard the quad's other pixels may
@@ -182,6 +185,10 @@ vec4 grassShell(vec3 c, float green) {
     float h = draw.specular; // the layer, 0..1 of the grass height
     vec2 fw = abs(gDx.xz) + abs(gDy.xz); // fwidth(vWorldPos.xz)
     float pixel = max(fw.x, fw.y);
+#ifndef MM2_OPENGL
+    if (vClip < 0.0)
+        discard; // past its reach: OpenGL clips it there (mesh.vert)
+#endif
     float grow = grassGrow(vWorldPos) * green;
     if (grow <= 0.02)
         discard;

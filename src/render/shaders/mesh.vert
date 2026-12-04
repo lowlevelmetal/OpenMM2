@@ -51,7 +51,13 @@ OUT(2) vec2 vUv1;
 OUT(3) float vFog;
 OUT(4) vec3 vWorldNormal; // kPixelLighting
 OUT(5) vec3 vWorldPos;    // kPixelLighting
-out float gl_ClipDistance[1]; // OpenMM2 grass shells: clipped at the grass distance
+#ifdef MM2_OPENGL
+out float gl_ClipDistance[1]; // OpenMM2 grass shells: clipped at the grass distance (GL_CLIP_DISTANCE0)
+#else
+// The same distance for Vulkan, where mesh.frag discards past it: the
+// shaders then need no shaderClipDistance (not every device has it).
+OUT(6) float vClip;
+#endif
 
 void main() {
     vec4 worldPos = draw.world * vec4(aPosition, 1.0);
@@ -60,8 +66,8 @@ void main() {
     // by distance would fade it at the triangle's corners, and the fields'
     // triangles are hundreds of metres across (mesh.frag shrinks the blades
     // per pixel instead). Clipped past the grass distance in view depth, a
-    // plane the rasteriser cuts exactly, so a field's far end is not drawn
-    // 16 times over.
+    // plane the rasteriser cuts exactly (OpenGL; Vulkan discards the
+    // pixels past it), so a field's far end is not drawn 16 times over.
     bool shell = (draw.flags & kGrassShell) != 0u;
     if (shell)
         worldPos.y += draw.specular * frame.ground.y;
@@ -77,7 +83,12 @@ void main() {
         float t = 0.5 - sin(asin(1.0 - 2.0 * y) / 3.0);
         reach = frame.ground.z * (0.6 + 0.4 * t) + 1.0;
     }
-    gl_ClipDistance[0] = shell ? reach + viewPos.z : 1.0;
+    float clip = shell ? reach + viewPos.z : 1.0;
+#ifdef MM2_OPENGL
+    gl_ClipDistance[0] = clip;
+#else
+    vClip = clip;
+#endif
     gl_Position = clipFixup(frame.proj * viewPos);
 
     vec4 color = draw.color;
