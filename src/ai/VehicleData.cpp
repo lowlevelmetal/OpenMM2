@@ -59,6 +59,35 @@ std::optional<VehicleData> parseMm1VehicleData(std::string_view model, std::stri
     return d;
 }
 
+// Ported from Open1560 (code/midtown/game.asm: aiMap::Init, the ambient
+// vehicles' loop), Copyright (C) 2020 Brick, GPL-3.0-or-later.
+std::vector<int> mm1AmbientTypeOrder(std::span<const int> shares, int count) {
+    std::vector<int> order;
+    const int types = static_cast<int>(shares.size());
+    if (types == 0 || count <= 0)
+        return order;
+    order.reserve(static_cast<std::size_t>(count));
+    const auto full = [&] { return static_cast<int>(order.size()) >= count; };
+    std::size_t lastPass = 0;
+    for (int pass = 0; !full(); ++pass) {
+        for (int t = 0; t < types && !full(); ++t) {
+            // __ftol of the type's share times the car count times 0.01.
+            const int quota =
+                static_cast<int>(static_cast<float>(shares[static_cast<std::size_t>(t)] * count) * 0.01f);
+            if (quota >= pass)
+                order.push_back(t);
+        }
+        // A pass that gives out no car ends MM1's loop (NumAmbients = the cars so far).
+        if (order.size() == lastPass)
+            break;
+        lastPass = order.size();
+    }
+    // OpenMM2: the rest of the pool takes the types in turn.
+    for (int t = 0; !full(); t = (t + 1) % types)
+        order.push_back(t);
+    return order;
+}
+
 std::optional<VehicleData> loadVehicleData(const vfs::Vfs& vfs, std::string_view model, std::string* error) {
     const std::string path = std::format("tune/vehicle/{}.aivehicledata", str::lower(model));
     auto bytes = vfs.readAll(path);

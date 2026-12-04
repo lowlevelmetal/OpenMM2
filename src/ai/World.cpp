@@ -36,32 +36,25 @@ constexpr const char* kDefaultDualLight = "sp_traflitdual_f";
 } // namespace
 
 std::vector<city::AiAmbientType> defaultAmbientTypes(const vfs::Vfs& vfs, const city::CityData& city) {
-    // OpenMM2 Enhanced: an MM1 city's traffic is MM1's cars. MM1 gave each as common as the others (1 in 13:
-    // 8% buses, 24% limos, 16% taxis); MM2's cities weight them (SF: 1% buses, 13% limos, 10% taxis, 19%
-    // sedans), so these are SF-like weights by model (my choice, not MM1's or MM2's data; an unlisted model 5).
+    // OpenMM2 Enhanced: an MM1 city's traffic is MM1's cars (those the player's MM1 data has), in MM1's order
+    // and at its shares (kMm1AmbientShares), which ai::Traffic hands out as MM1's aiMap::Init did.
     if (city.mm1) {
-        static const std::pair<std::string_view, float> kWeights[] = {
-            {"vasedans", 19}, {"vasedanl", 15}, {"vacompact", 11}, {"vapickup", 12}, {"vavan", 9},
-            {"vadiesels", 8}, {"vadelivery", 5}, {"vataxi", 6}, {"vataxicheck", 4}, {"valimo", 4},
-            {"valimoblack", 4}, {"valimoangel", 1}, {"vabus", 1}};
-        std::vector<std::string> mm1;
-        for (std::string_view m : kMm1AmbientModels)
-            if (vfs.exists(std::format("mm1/tune/{}.aivehicledata", m)) && vfs.exists(std::format("mm1/bms/{}/body_h.bms", m)))
-                mm1.emplace_back(m);
-        auto weight = [&](const std::string& model) {
-            for (const auto& [name, w] : kWeights)
-                if (str::iequals(model, name))
-                    return w;
-            return 5.0f;
-        };
-        float total = 0.0f;
-        for (const auto& m : mm1)
-            total += weight(m);
+        std::vector<std::size_t> have;
+        int total = 0;
+        for (std::size_t k = 0; k < kMm1AmbientModels.size(); ++k) {
+            const std::string_view m = kMm1AmbientModels[k];
+            if (vfs.exists(std::format("mm1/tune/{}.aivehicledata", m)) &&
+                vfs.exists(std::format("mm1/bms/{}/body_h.bms", m))) {
+                have.push_back(k);
+                total += kMm1AmbientShares[k];
+            }
+        }
         std::vector<city::AiAmbientType> types;
-        float run = 0.0f;
-        for (const auto& m : mm1) {
-            run += weight(m);
-            types.push_back({m, run / total, 0.0f});
+        int run = 0;
+        for (std::size_t k : have) {
+            run += kMm1AmbientShares[k];
+            types.push_back({std::string(kMm1AmbientModels[k]),
+                             static_cast<float>(run) / static_cast<float>(total), 0.0f});
         }
         if (!types.empty())
             return types;

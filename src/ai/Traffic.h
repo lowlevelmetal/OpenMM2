@@ -409,6 +409,9 @@ private:
     bool placeCar(int slot, int path, int dir, int lane, float dist);
     void returnToPool(int car);
     int pickType();
+    // The types of the pool's `count` cars by MM1's rule in an MM1 city; empty
+    // elsewhere (pickType draws them).
+    std::vector<int> mm1PoolTypes(int count) const;
 
     // aiGoalRandomDrive.
     bool chooseNext(Car& c);

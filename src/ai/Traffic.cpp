@@ -144,10 +144,13 @@ void Traffic::init() {
     // builds the aiVehicleInstance, whose ctor keeps an arbitrary number
     // (lvlInstance +0x18, the indicators' blink phase) and draws a paint job
     // (SetColor); Init then calls SetColor again, so the second draw is the
-    // car's paint; then the aiGoalRandomDrive ctor.
+    // car's paint; then the aiGoalRandomDrive ctor. (In an MM1 city the
+    // types come from MM1's rule instead, mm1PoolTypes.)
     float exceedCounter = 0.0f;
+    const std::vector<int> mm1Types = mm1PoolTypes(count);
     for (auto& c : m_cars) {
-        c.type = pickType();
+        const auto slot = static_cast<std::size_t>(&c - m_cars.data());
+        c.type = slot < mm1Types.size() ? mm1Types[slot] : pickType();
         // MM2's number is irand(int), a stateless LCG step, of the instance's
         // own address (no draw from the shared seed). OpenMM2 takes the same
         // step of the car's index scaled by the instance size, a stable
@@ -204,6 +207,33 @@ int Traffic::pickType() {
         }
     }
     return static_cast<int>(m_types.size()) - 1;
+}
+
+std::vector<int> Traffic::mm1PoolTypes(int count) const {
+    // OpenMM2 Enhanced, an MM1 city's map (city::AiMap::mm1): MM1's aiMap::Init
+    // gives the types out in turn by its shares (mm1AmbientTypeOrder) and
+    // draws nothing for them. A type that is not one of MM1's has no share.
+    std::vector<int> out;
+    if (!m_net.source() || !m_net.source()->mm1)
+        return out;
+    std::vector<int> shares, typeOf;
+    for (const auto& t : m_settings.types) {
+        int share = 0;
+        for (std::size_t k = 0; k < kMm1AmbientModels.size(); ++k)
+            if (str::iequals(t.model, kMm1AmbientModels[k]))
+                share = kMm1AmbientShares[k];
+        int type = static_cast<int>(m_types.size()) - 1; // as pickType
+        for (std::size_t i = 0; i < m_types.size(); ++i)
+            if (str::iequals(m_types[i].model, t.model)) {
+                type = static_cast<int>(i);
+                break;
+            }
+        shares.push_back(share);
+        typeOf.push_back(type);
+    }
+    for (int k : mm1AmbientTypeOrder(shares, count))
+        out.push_back(typeOf[static_cast<std::size_t>(k)]);
+    return out;
 }
 
 // --- Lane geometry (aiPath helpers) ----------------------------------------

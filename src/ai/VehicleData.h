@@ -5,8 +5,10 @@
 
 #include <array>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace mm2::ai {
 
@@ -50,10 +52,26 @@ std::optional<VehicleData> loadVehicleData(const vfs::Vfs& vfs, std::string_view
 // no CG: inferred halfway up the car (MM2's run 0.5-0.65 of the height).
 std::optional<VehicleData> parseMm1VehicleData(std::string_view model, std::string_view text);
 
-// MM1's traffic: aiMap::Init hands out its ambient cars from this list in
-// turn (no cheat), so each is as common as the others.
+// MM1's traffic: aiMap::Init hands out its ambient cars from this list (no
+// cheat) by the shares below, in turn (mm1AmbientTypeOrder).
 inline constexpr std::array<std::string_view, 13> kMm1AmbientModels{
     "vasedans", "vasedanl", "vavan",   "vadiesels",   "vacompact", "vapickup",   "vabus",
     "vadelivery", "valimo", "valimoblack", "vataxi", "vataxicheck", "valimoangel"};
+// aiMap::Init's share of the pool for each of kMm1AmbientModels, in percent
+// (the table it multiplies by the car count and 0.01; they add up to 100).
+// From Open1560 (code/midtown/game.asm: aiMap::Init), Copyright (C) 2020
+// Brick, GPL-3.0-or-later.
+inline constexpr std::array<int, 13> kMm1AmbientShares{10, 15, 5, 3, 12, 5, 3, 10, 3, 3, 14, 14, 3};
+
+// MM1's aiMap::Init (ported from Open1560's game.asm, GPL-3.0-or-later): the
+// type of each of the pool's `count` cars, as an index into `shares`
+// (percentages, one per type). Pass after pass over the types, pass r gives
+// one car to every type whose quota ftol(share * count * 0.01) is at least r,
+// until the pool is full; so each type gets its quota plus one, the cars
+// in turn. MM1 makes the pool smaller when a pass gives out no car (only
+// when the shares add up to less than 100); OpenMM2 fills the rest with the
+// types in turn instead. 32-bit float math (inferred: Direct3D leaves the
+// x87 at single precision).
+std::vector<int> mm1AmbientTypeOrder(std::span<const int> shares, int count);
 
 } // namespace mm2::ai

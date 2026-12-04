@@ -289,6 +289,52 @@ TEST(AiTraffic, CarsKeepTheirDistance) {
     EXPECT_EQ(minDistanceViolations, 0);
 }
 
+// MM1's aiMap::Init: every type gets its quota (share x count x 0.01) plus
+// one car, pass after pass, until the pool is full.
+TEST(Mm1Traffic, TypesComeInTurnByMm1sShares) {
+    const std::vector<int> order = ai::mm1AmbientTypeOrder(ai::kMm1AmbientShares, 100);
+    ASSERT_EQ(order.size(), 100u);
+    for (int t = 0; t < 13; ++t)
+        EXPECT_EQ(order[static_cast<std::size_t>(t)], t); // the first pass: each type once, in order
+    std::array<int, 13> counts{};
+    for (int t : order)
+        ++counts[static_cast<std::size_t>(t)];
+    // Pass 11 is cut short after vasedanl and vacompact.
+    EXPECT_EQ(counts, (std::array<int, 13>{11, 12, 6, 4, 12, 6, 4, 11, 4, 4, 11, 11, 4}));
+    // Shares adding up to less than 100: MM1's loop stops after a pass gives out nothing (here after 8
+    // cars); OpenMM2 hands out the rest in turn.
+    EXPECT_EQ(ai::mm1AmbientTypeOrder(std::array{50, 10}, 10),
+              (std::vector<int>{0, 1, 0, 1, 0, 0, 0, 0, 0, 1}));
+    EXPECT_TRUE(ai::mm1AmbientTypeOrder({}, 10).empty());
+    EXPECT_TRUE(ai::mm1AmbientTypeOrder(ai::kMm1AmbientShares, 0).empty());
+}
+
+// An MM1 city's pool (city::AiMap::mm1) takes its types by that rule; MM2's
+// draws each (pickType).
+TEST(Mm1Traffic, AnMm1CitysPoolTakesMm1sTypes) {
+    auto map = square();
+    map.mm1 = true;
+    const auto net = ai::RoadNetwork::build(map, {});
+    ai::TrafficLights lights;
+    lights.build(net);
+    ai::TrafficSettings settings;
+    settings.density = 1.0f;
+    settings.poolSize = 10;
+    settings.types = {{"vasedans", 0.5f, 0.0f}, {"vabus", 1.0f, 0.0f}};
+    ai::VehicleData car = sedan(), bus = sedan();
+    car.model = "vasedans";
+    bus.model = "vabus";
+    ai::Traffic traffic(net, lights, {car, bus}, settings, 1);
+    traffic.populateAll();
+    traffic.step(ai::kAiStepSeconds, {1000, 0, 1000}, {}, 0);
+    ASSERT_FALSE(traffic.cars().empty());
+    // Shares 10 and 3 of 10 cars: quotas 1 and 0 (1.0f is 100 x 0.01f in 32-bit floats).
+    const std::vector<int> order{0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
+    EXPECT_EQ(ai::mm1AmbientTypeOrder(std::array{10, 3}, 10), order);
+    for (const ai::AmbientCar& c : traffic.cars())
+        EXPECT_EQ(c.model, order[static_cast<std::size_t>(c.id)] == 0 ? "vasedans" : "vabus") << c.id;
+}
+
 TEST(Mm1VehicleData, ReadsMm1sAiVehicleDataBlock) {
     // An aiVehicleData block laid out as MM1's mm1/tune/<model>.aivehicledata (invented values).
     const char* text = "aiVehicleData :12345678 {\n"

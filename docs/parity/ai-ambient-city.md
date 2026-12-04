@@ -118,6 +118,7 @@ inferred 22, open 4, openmm2 20.
 | `World::create` (seeds) | `ResetRandomSeed` | fixed | Round 3: one stream for the traffic and the pedestrians (`Settings::random`, else the world's own from `seed`), the pool's draws first; was traffic `seed`, pedestrians `seed x 7919 + 1`. |
 | `World::create` (drive on the left fallback) | `aiCityData` | deviation | With no city AI map MM2 drives on the right; OpenMM2 falls back to the cruise maps' flag (retail city maps have the key). |
 | `defaultAmbientTypes`, `citySuffix` | — | deviation | OpenMM2 fallback when no AI map lists ambient types (MM2 would have none). |
+| `defaultAmbientTypes` (an MM1 city), `Traffic::mm1PoolTypes`, `mm1AmbientTypeOrder` | MM1's `aiMap::Init` (Open1560 game.asm) | openmm2 | An MM1 city's pool takes MM1's models by MM1's percentage table, in turn, with no draw for the type (docs/formats/mm1city.md). |
 | `loadPedTypes` | `pedAnimationInstance::Load` | inferred | Loads every type present; MM2 loads the named types on demand. Same tables. |
 | `loadCityAiConfig` | `aiCityData::aiCityData` | verified | city/<map>.aimap. |
 | `updateSignals`, `asText` | — | openmm2 | Glue. |

@@ -386,6 +386,22 @@ reads that file's [Speed Limit] and [Exceptions] but no code Open1560 holds
 uses them (inferred), so `AiMap::mm1` roads ignore them. MM2 also adds 5
 m/s per lane on freeways; MM1's limit has no lane term. The debug "Vehicle
 Speed" multiplier at AIMAP+0x94 is 1.0 unless the profile name is a cheat.
+
+Ambient traffic mix (`ai::mm1AmbientTypeOrder`, `ai::Traffic::mm1PoolTypes`):
+MM1's `aiMap::Init` (Open1560 game.asm) gives its 13 traffic cars out from a
+fixed list with a percentage each: vasedans 10, vasedanl 15, vavan 5,
+vadiesels 3, vacompact 12, vapickup 5, vabus 3, vadelivery 10, valimo 3,
+valimoblack 3, vataxi 14, vataxicheck 14, valimoangel 3. Pass after pass
+over the list, pass r gives one car to each model whose quota
+ftol(percentage x cars x 0.01) is at least r, until the pool is full, so a
+model gets its quota plus one car and the models come in turn (MM2 draws
+each car's type from the `[Ambient Types/Density]` probabilities instead).
+OpenMM2 hands an MM1 city's pool out that way, without MM2's draw, over
+the models the player's MM1 data has. The quota is worked out in 32-bit
+floats (inferred: Direct3D leaves the x87 at single precision; at full
+precision 100 x 0.01f truncates to 0, not 1). MM1 shrinks the pool when a
+pass gives out no car, which only happens when models are missing; OpenMM2
+then fills the rest with the models in turn.
 MM1's racer AI (aiGoalFollowWayPts) compared with ours (MM2's
 aiVehiclePhysics), checked against Open1560's asm: the corner speed is the
 same `sqrt(radius x 23.76)` with no racer factor (ours: cornerSpeedFactor
