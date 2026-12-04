@@ -222,7 +222,7 @@ against the session record; nothing new.
 
 | Item | What it needs |
 | --- | --- |
-| F2's pause | `mmGame::UpdateDebugInput` F2 pauses through `mmReplayManager` with the HUD off; OpenMM2's F2 is the fly camera (game-flow record) |
+| F2's pause | `mmGame::UpdateDebugInput` F2 pauses through `mmReplayManager` with the HUD off; OpenMM2's F2 opens its enhancements panel (game-flow record) |
 
 ## Notes for other areas
 

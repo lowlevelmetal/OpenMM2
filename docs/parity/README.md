@@ -155,7 +155,7 @@ cars' wheels and shadows, and police headlight beams are drawn as MM2 draws
 them; a restart happens at the start of the next frame; a paused game keeps
 its camera, sky, rain and HUD message going; 68 PKG xref props stand
 upright; the player's steering tune comes from `tune/<car>.asnode`. The one
-open case is F2's pause (OpenMM2's F2 is the fly camera).
+open case is F2's pause (OpenMM2's F2 opens its enhancements panel).
 
 ## Manifest
 

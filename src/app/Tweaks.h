@@ -2,7 +2,7 @@
 
 // OpenMM2 visual tweaks: optional enhancements that are not in MM2, each
 // off by default so the default picture is the original's. They are set in
-// a race's F1 panel (RaceScreen::drawEnhancementsUi) and stored in the
+// a race's F2 panel (RaceScreen::drawEnhancementsUi) and stored in the
 // settings file's [Tweaks] section. A new tweak is a row here plus the code that reads it.
 //
 // Two kinds of row:

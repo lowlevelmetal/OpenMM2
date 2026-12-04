@@ -294,16 +294,16 @@ public:
             m_lookMessage = 2.0f;
         }
         m_lookMessage = std::max(0.0f, m_lookMessage - static_cast<float>(m_frameDt));
-        // OpenMM2: F1 opens the enhancements panel (every OpenMM2 visual tweak, changed on the fly). The
-        // original key map, MM2's F1, is on Shift+F1 (mmPopup::ProcessKeymap).
-        // OpenMM2: a gamepad's Back (Select) button opens and closes the same panel.
+        // OpenMM2: F2 opens and closes the enhancements panel, every OpenMM2 visual tweak changed on the fly
+        // (MM2's F2 pause is not ported: docs/parity/mm2/game-flow.md). So does a gamepad's Back (Select).
         if ((!m_flyCamera || m_photo) && m_popup == Popup::None && backPressed(ctx))
             m_showEnhance = !m_showEnhance;
-        if ((!m_flyCamera || m_photo) && ctx.input.keyPressed(platform::Key::F1)) {
-            if (ctx.input.keyDown(platform::Key::LShift) || ctx.input.keyDown(platform::Key::RShift))
-                processKeymap(ctx);
-            else if (m_popup == Popup::None)
-                m_showEnhance = !m_showEnhance;
+        if ((!m_flyCamera || m_photo) && ctx.input.keyPressed(platform::Key::F2))
+            m_showEnhance = !m_showEnhance;
+        if (!m_flyCamera && ctx.input.keyPressed(platform::Key::F1)) {
+            // mmPopup::ProcessKeymap (F1, from the game, the paused game and
+            // the menu): PUKey, which F1 closes again.
+            processKeymap(ctx);
         }
         // MenuManager::ScanGlobalKeys: F4 in the popup sets the menu's state
         // to 6, which mmPopup::Update acts on in PUMain only: the race
@@ -411,7 +411,8 @@ public:
             if (m_cityRenderer)
                 m_cityRenderer->update(m_frameDt);
             updateForceFeedback(ctx, static_cast<float>(dt), true);
-            // The debug panel (F3) and the enhancements panel (F1) work while the race is paused (the photo mode).
+            // The debug panel (F3) and the enhancements panel (F2) work while the race is paused (the photo
+            // mode).
             if (ctx.input.keyPressed(platform::Key::F3))
                 m_showDebug = !m_showDebug;
             if (m_showDebug)
@@ -1670,10 +1671,10 @@ public:
             auto& ov = *ctx.overlay;
             ov.begin(ctx.display.uiScale);
             const ui::FontSpec font{"Arial Bold", 12, 12, 0, 400};
-            const std::string text =
-                std::format("PHOTO MODE   WASD move   Q E down up   Shift faster   right mouse look   wheel speed {:.0f} m/s   "
-                            "Z X zoom   F1 effects   F12 photo   H hide this   F8 exit",
-                            m_flySpeed);
+            const std::string text = std::format("PHOTO MODE   WASD move   Q E down up   Shift faster   "
+                                                 "right mouse look   wheel speed {:.0f} m/s   "
+                                                 "Z X zoom   F2 effects   F12 photo   H hide this   F8 exit",
+                                                 m_flySpeed);
             const float w = m_text.measure(ov, font, text);
             ov.rect(320 - w * 0.5f - 10, 8, w + 20, 22, render::packColor(13, 15, 24, 200));
             ov.rect(320 - w * 0.5f - 10, 8, w + 20, 2, render::packColor(255, 168, 38, 255));
@@ -8514,11 +8515,11 @@ private:
         m_camera.transform.m3 = m_position;
     }
 
-    // OpenMM2: the enhancements panel (F1). Every row of app/Tweaks.h's kTweaks, grouped by section: a
+    // OpenMM2: the enhancements panel (F2). Every row of app/Tweaks.h's kTweaks, grouped by section: a
     // checkbox for an on/off tweak, radio buttons for a three-level one (a combo past three), sliders for the
-    // fine-tuning values, a reset per section, the frame time as a graph. A change is written to the settings'
-    // [Tweaks] section and applied at once (rows the renderers read each frame; the others at the next race).
-    // Applies a display change between frames and saves it (the Options page does the same).
+    // fine-tuning values, a reset per section, the frame time as a graph. A change is written to the
+    // settings' [Tweaks] section and applied at once (rows the renderers read each frame; the others at the
+    // next race). Applies a display change between frames and saves it (the Options page does the same).
     void changeDisplay(Context& ctx, const std::function<void(render::DisplaySettings&)>& change) {
         render::DisplaySettings next = ctx.display;
         change(next);
@@ -8901,10 +8902,11 @@ private:
         sectionHeader("Camera and gamepad");
         changed |= drawTweaks(ctx, {"FreeLook", "GamepadMenus"});
         sectionHeader("Photo mode");
-        ImGui::TextWrapped("F8 pauses the race, hides the HUD and flies the camera free from your view. WASD move, Q and E "
-                           "down and up, Shift is faster, the right mouse button looks, the wheel sets the speed, Z and X "
-                           "zoom. F1 still opens this panel for the effects, the weather and the time of day; F12 saves the "
-                           "picture; F8 or Escape leaves.");
+        ImGui::TextWrapped(
+            "F8 pauses the race, hides the HUD and flies the camera free from your view. WASD move, Q and E "
+            "down and up, Shift is faster, the right mouse button looks, the wheel sets the speed, Z and X "
+            "zoom. F2 still opens this panel for the effects, the weather and the time of day; F12 saves the "
+            "picture; F8 or Escape leaves.");
         ImGui::Spacing();
         ImGui::BeginDisabled(multiplayer(ctx) || m_state != State::Running);
         if (ImGui::Button(m_photo ? "Leave photo mode" : "Start photo mode"))
@@ -9115,7 +9117,8 @@ private:
         else
             ImGui::TextWrapped("%s", m_rowHelp.c_str());
         ImGui::SetCursorPosY(ImGui::GetWindowHeight() - ImGui::GetTextLineHeightWithSpacing() - ImGui::GetStyle().WindowPadding.y);
-        ImGui::TextDisabled("F1 close  Shift+F1 keys  F8 photo mode  F9 original look  F10 fps  F11 full screen  F12 picture");
+        ImGui::TextDisabled(
+            "F2 close  F1 key map  F8 photo mode  F9 original look  F10 fps  F11 full screen  F12 picture");
         changed |= resetAll;
         if (changed) {
             applyGraphicsOptions(ctx);
@@ -9237,12 +9240,13 @@ private:
     bool m_flyCamera = std::getenv("OPENMM2_DEBUG_FLY") != nullptr;
     bool m_showDebugOnly = std::getenv("OPENMM2_DEBUG_NOHUD") != nullptr;
     bool m_showDebug = std::getenv("OPENMM2_DEBUG_HUD") != nullptr;
-    bool m_showEnhance = std::getenv("OPENMM2_DEBUG_ENHANCE") != nullptr;
-    bool m_settingsDirty = false; // a F1 panel change not yet saved (drawEnhancementsUi)
-    int m_enhTab = std::getenv("OPENMM2_DEBUG_ENHANCE_TAB") ? std::atoi(std::getenv("OPENMM2_DEBUG_ENHANCE_TAB")) : 0; // the F1 panel's category (the variable: a development aid)
-    std::string m_rowHelp;        // the help of the F1 panel's row under the pointer
-    float m_panelScale = 1.0f;    // the F1 panel's size against a 1080-line screen
-    // F1: the enhancements panel
+    bool m_showEnhance = std::getenv("OPENMM2_DEBUG_ENHANCE") != nullptr; // the enhancements panel (F2)
+    bool m_settingsDirty = false; // a panel change not yet saved (drawEnhancementsUi)
+    int m_enhTab = std::getenv("OPENMM2_DEBUG_ENHANCE_TAB")
+                       ? std::atoi(std::getenv("OPENMM2_DEBUG_ENHANCE_TAB"))
+                       : 0;    // the panel's category (the variable: a development aid)
+    std::string m_rowHelp;     // the help of the panel's row under the pointer
+    float m_panelScale = 1.0f; // the panel's size against a 1080-line screen
     // The player's controls: the [Controls] options and the chosen
     // controller's bindings read each frame (mmInput, app/GameInput).
     controls::GameInput m_gameInput;

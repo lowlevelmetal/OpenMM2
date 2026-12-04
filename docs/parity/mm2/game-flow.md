@@ -122,7 +122,7 @@ movers, `aiMap::Update`), `Reset` (a restart).
 | `mmGame::Update` | ported | `RaceScreen::update`, `Session::update` | the water flag is the splash's latched active flag (new: was the depth each frame); water and fall checked after the ending too (new); one-step offset accepted |
 | `mmGame::DropThruCityHandler` | ported | `Session::dropThroughCity` | below y = -50: the mode's Reset (single player), the water handler (multiplayer); string 29 only goes to a debug print |
 | `mmGame::HitWaterHandler` | ported | RaceScreen `Respawn` | `mmPlayer::Reset`, back to the reset place |
-| `mmGame::UpdateDebugInput` | ported (new) | `RaceScreen::update`, `debugKeys` | Escape stops the announcer then `ProcessEscape`; F1 the keymap; F4 restart (single player); F6 roster (network); Ctrl+Alt+Shift+F7 the single-player chat line; F2's pause is not ported (open: OpenMM2's fly camera holds F2) |
+| `mmGame::UpdateDebugInput` | ported (new) | `RaceScreen::update`, `debugKeys` | Escape stops the announcer then `ProcessEscape`; F1 the keymap; F4 restart (single player); F6 roster (network); Ctrl+Alt+Shift+F7 the single-player chat line; F2's pause is not ported (open: OpenMM2's enhancements panel holds F2) |
 | `mmGame::UpdatePaused` | not needed | | never called in build 3393: it sits in the game's UpdatePaused slot, and `asNode::UpdatePaused` is only reached from its own recursion and `AudManager::Update`; a paused game takes its keys through `mmGame::Update`'s `UpdateGameInput` (round 3 [order](../round3/order.md) audit, which removed the raw C / V keys OpenMM2 had taken from it). F2's unpause belongs with F2's pause (open, above) |
 | `mmGame::UpdateHorn` | ported | `PlayerCarAudio::updateHorn` | the player's siren lights (vpcop, vpsemi) are not drawn: open (rendering) |
 | `mmGame::UpdateGameInput` | ported | `RaceScreen::updateGameInput` | session record; the CD player events are the open `mmCDPlayer` item |
@@ -493,7 +493,7 @@ the game tree: it records the player's inputs every frame and
 | MM2 | What it needs |
 | --- | --- |
 | `aiMap::Reset` in `mmGame::Reset` | the ambient traffic, pedestrians and lights back to their start (seed 1) on a restart (ai subsystem: an `ai::World::reset`) |
-| F2 pause (`mmGame::UpdateDebugInput`, `UpdatePaused`) | F2 is OpenMM2's fly camera; MM2 pauses a single-player game (with the HUD off) |
+| F2 pause (`mmGame::UpdateDebugInput`, `UpdatePaused`) | F2 opens OpenMM2's enhancements panel; MM2 pauses a single-player game (with the HUD off) |
 | F4 inside the menu (`mmPopup::Update` state 6) | closes the menu and restarts |
 | `mmHudMap::Reset` in the water handlers | the map mode back to the driver's |
 | `mmSingleCircuit::UpdateScore` readout timing | the place shown only from "Go!" and counting later finishers after the finish |
