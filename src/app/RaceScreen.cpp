@@ -295,8 +295,10 @@ public:
                       body.m3.x, body.m3.y + 0.5f, body.m3.z, angle, static_cast<int>(m_result.config.timeOfDay),
                       static_cast<int>(m_result.config.weather), m_result.config.city, eye.x, eye.y, eye.z);
         }
-        // OpenMM2: F9 switches between the tweaked look and the original.
-        if (ctx.input.keyPressed(platform::Key::F9) && m_state == State::Running) {
+        // OpenMM2: F9 switches between the tweaked look and the original. With no tweak of the look set (the
+        // defaults) there is nothing to compare, and it does nothing (no banner over MM2's own picture).
+        if (ctx.input.keyPressed(platform::Key::F9) && m_state == State::Running &&
+            (ctx.originalLook || lookValue(ctx.settings.ini) != 0)) {
             ctx.originalLook = !ctx.originalLook;
             applyTweaksToCars(ctx);
             m_lookMessage = 2.0f;
@@ -1667,6 +1669,13 @@ public:
         for (auto& c : m_cops)
             if (c.renderer)
                 setupVehicleRenderer(ctx, *c.renderer);
+        for (auto& [id, rv] : m_remotes) // the network players' cars and the host's police (a client's)
+            for (game::VehicleRenderer* r : {rv.renderer.get(), rv.trailer.get()})
+                if (r)
+                    setupVehicleRenderer(ctx, *r);
+        for (auto& [id, cop] : m_netCops)
+            if (cop.renderer)
+                setupVehicleRenderer(ctx, *cop.renderer);
         if (m_aiRenderer) {
             const IniFile& tweaks = drawnTweaks(ctx.settings.ini, ctx.originalLook);
             m_aiRenderer->setEnhancedCarLighting(tweakOn(tweaks, "EnhancedCarLighting"));
