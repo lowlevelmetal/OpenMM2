@@ -381,7 +381,8 @@ constexpr int kDefaultCloudShadows = 2;
 class GraphicsPage final : public SettingsPage {
 public:
     explicit GraphicsPage(Frontend& fe)
-        : SettingsPage(fe, "jpg/gfx_bk.jpg", menu_id::kGraphics), m_pending(fe.ctx.display) {
+        : SettingsPage(fe, "jpg/gfx_bk.jpg", menu_id::kGraphics), m_pending(fe.ctx.display),
+          m_seenWindowMode(fe.ctx.display.windowMode) {
         Context& ctx = fe.ctx;
         const auto& s = ctx.game->strings;
         const int id = menu_id::kGraphics;
@@ -476,6 +477,8 @@ public:
         menu.setInitialFocus(&resolution);
     }
 
+    void update(Frontend& fe, double) override { followWindowMode(fe.ctx); }
+
     void drawBelow(Frontend&, ui::UiFrame& f) override {
         // Panel for the options MM2 did not have, on the empty lower-left art.
         f.overlay.rect(30, 192, 242, 188, render::packColor(8, 2, 46, 215));
@@ -521,6 +524,7 @@ protected:
     // GraphicsOptions::DoneAction: the display mode changes here.
     void done(Frontend& fe) override {
         Context& ctx = fe.ctx;
+        followWindowMode(ctx);
         m_pending.sanitize();
         const render::DisplaySettings old = ctx.display;
         // Backend, GPU and validation changes need a new renderer; everything
@@ -667,6 +671,17 @@ private:
         return 0;
     }
 
+    // OpenMM2: F11 switches the window mode while the page is open (app::run applies it at once). The
+    // page takes the new mode as its own, so DISPLAY shows it and DONE keeps it instead of putting back
+    // the mode the page was opened with; a later change in DISPLAY still wins.
+    void followWindowMode(const Context& ctx) {
+        if (ctx.display.windowMode == m_seenWindowMode)
+            return;
+        m_seenWindowMode = ctx.display.windowMode;
+        m_pending.windowMode = ctx.display.windowMode;
+        m_resolutions = resolutions();
+    }
+
     void setResolution(int i) {
         const auto& r = m_resolutions[static_cast<std::size_t>(i)];
         if (m_pending.windowMode == platform::WindowMode::Windowed) {
@@ -683,6 +698,7 @@ private:
     }
 
     render::DisplaySettings m_pending;
+    platform::WindowMode m_seenWindowMode; // ctx.display's window mode when the page last looked
     std::vector<platform::DisplayInfo> m_displays;
     std::vector<Resolution> m_resolutions;
 };
