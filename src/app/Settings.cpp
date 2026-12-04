@@ -71,10 +71,11 @@ bool Settings::save(const std::filesystem::path& path) {
     ini.setBool("Network", "UPnP", upnp);
     ini.setBool("Game", "MetricUnits", metricUnits);
     ini.setBool("Game", "PedestrianGibs", pedestrianGibs);
-    ini.remove("Game", "PhysicsRealism"); // MM1's car physics' realism (the MM1 cars were removed)
-    // [Tweaks] keys no row reads any more (earlier versions' OtherCarShine, ClearCoat, RayTracing, Vignette, Haze...).
+    // [Tweaks] keys no row reads any more (earlier versions' OtherCarShine, ClearCoat, RayTracing, Vignette,
+    // Haze...). Matched without regard to case, as IniFile reads them: a hand-written "sunshadows" is
+    // SunShadows's.
     for (const std::string& key : ini.keys(kTweaksSection))
-        if (!findTweak(key))
+        if (std::ranges::none_of(kTweaks, [&key](const Tweak& t) { return str::iequals(t.key, key); }))
             ini.remove(kTweaksSection, key);
     return ini.save(path);
 }

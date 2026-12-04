@@ -1,6 +1,7 @@
 #include "app/CommandLine.h"
 #include "app/GameData.h"
 #include "app/Settings.h"
+#include "app/Tweaks.h"
 
 #include <gtest/gtest.h>
 
@@ -84,6 +85,22 @@ TEST(Settings, PedestrianGibsAreOffByDefaultAndKept) {
     ASSERT_TRUE(t.save(path));
     s.load(path);
     EXPECT_FALSE(s.pedestrianGibs);
+    std::filesystem::remove(path);
+}
+
+// Saving drops the [Tweaks] keys no row reads, matching them as IniFile reads
+// them: whatever their case.
+TEST(Settings, SaveDropsOnlyUnknownTweaks) {
+    const auto path = std::filesystem::temp_directory_path() / "openmm2_settings_tweaks.ini";
+    app::Settings s;
+    s.ini.parse("[Tweaks]\nsunshadows=2\nNoSuchTweak=1\nFREELOOK=1\n");
+    ASSERT_EQ(app::tweakValue(s.ini, "SunShadows"), 2);
+    ASSERT_TRUE(s.save(path));
+    app::Settings t;
+    t.load(path);
+    EXPECT_EQ(app::tweakValue(t.ini, "SunShadows"), 2);
+    EXPECT_TRUE(app::tweakOn(t.ini, "FreeLook"));
+    EXPECT_FALSE(t.ini.get(app::kTweaksSection, "NoSuchTweak").has_value());
     std::filesystem::remove(path);
 }
 
