@@ -442,6 +442,14 @@ public:
     bool audible() const { return hasSlot(); }
     bool sirenOn() const { return m_siren && m_siren->on(); }
     bool explosionPlaying() const { return m_siren && m_siren->explosionPlaying(); }
+    // OpenMM2 Enhanced, MM1's police line: aiAudioManager::LoadCopVoice loads `wave` into each cop's voice
+    // sound with priority 20 (its echo set up but left off). The sound plays on the effects bus, as MM1's
+    // AudSound does, so COMMENTARY does not mute it.
+    bool loadVoice(Mixer& mixer, SoundBank& bank, std::string_view wave);
+    // mmPoliceCarAudio::PlayVoice: if the car holds its sounds (aiAudioManager::AssignSounds gives the voice
+    // to the cops that do) and the line is not already playing, plays it once. The volume is the car's
+    // attenuation x 1.25, at most 1; the pan is left alone. Returns false if it did not start.
+    bool playVoice();
 
     static constexpr float kMaxDistance = 150.0f; // vehCarAudio::Init SetDropOffs(0, 150)
 
@@ -464,6 +472,7 @@ private:
     std::optional<SirenPlayer> m_siren;
     std::optional<SemiDef> m_semi;
     SoundSlot m_reverseBeep, m_airBlow;
+    SoundSlot m_voice; // MM1's police line (mmPoliceCarAudio +0xe4)
     Audio3D m_3d;
     int m_priority = 9;
     // The last values UpdateAudio3D computed (Aud3DObject +0xc, +0x10, +4).

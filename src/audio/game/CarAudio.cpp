@@ -1773,10 +1773,29 @@ void OpponentCarAudio::stop() {
     m_engine.stop();
     m_surfaces.stop();
     m_impacts.stop();
-    for (auto* s : {&m_horn, &m_reverseBeep, &m_airBlow})
+    for (auto* s : {&m_horn, &m_reverseBeep, &m_airBlow, &m_voice})
         s->stop();
     if (m_siren)
         m_siren->stopAll();
+}
+
+bool OpponentCarAudio::loadVoice(Mixer& mixer, SoundBank& bank, std::string_view wave) {
+    m_voice = SoundSlot();
+    return m_voice.load(mixer, bank, wave, Bus::Effects, 20);
+}
+
+bool OpponentCarAudio::playVoice() {
+    if (!m_voice.valid() || !hasSlot() || m_voice.playing())
+        return false;
+    // The attenuation (+0x30) x the voice volume (+0xf0, 1) x 1.25 (flt_61C49C), at most 1 (without a 3D
+    // sound card, which would take the voice volume alone).
+    constexpr float kVoiceVolume = 1.0f;
+    float volume = m_attenuation * kVoiceVolume * 1.25f;
+    if (!(volume <= 1.0f))
+        volume = 1.0f;
+    m_voice.setVolume(volume);
+    m_voice.playOnce();
+    return true;
 }
 
 // --- AmbientCarAudio ----------------------------------------------------------------------

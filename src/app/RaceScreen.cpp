@@ -3176,6 +3176,7 @@ private:
                     m_cd->stop();
                     m_cdMusicPending = true;
                 }
+                m_copVoiceDelay = kNoCopVoice; // aiAudioManager::LoadCopVoice: no police line queued
                 m_musicFinished = m_musicResults = false;
                 m_drawnPhys.clear(); // OpenMM2: drawn where everything now is
                 m_drawnAi.clear();
@@ -3278,10 +3279,15 @@ private:
 
     // The announcer's lines the modes ask for (mmRaceSpeech, mmCCSpeech).
     void announce(game::session::SpeechCue cue, float value) {
-        if (!m_announcerOk)
-            return;
         using game::session::SpeechCue;
         const bool lessons = m_result.config.mode == game::GameMode::CrashCourse;
+        // MM1 (mmSingleBlitz::UpdateGame, mmGameSingle::UpdateGame): aiAudioManager::QueueInCopVoice(2.5),
+        // and mmVoiceCommentary::PlayEndRaceDamage only when no police line was queued. The police line is
+        // the cop car's own sound, so it plays with COMMENTARY off too.
+        if (cue == SpeechCue::DamagePenalty && !lessons && m_city && m_city->mm1 && queueMm1CopVoice(2.5f))
+            return;
+        if (!m_announcerOk)
+            return;
         switch (cue) {
         case SpeechCue::PreRace:
             if (lessons)
@@ -3300,24 +3306,73 @@ private:
         case SpeechCue::DamagePenalty:
             if (!lessons)
                 m_announcer.playDamagePenalty();
-            // MM1 (mmSingleBlitz::UpdateGame -> aiAudioManager::QueueInCopVoice): the nearest cop within 63 m
-            // (squared distance under 4000) has a line 2.5 s later.
-            if (!lessons && m_city && m_city->mm1 && m_player) {
-                const Vec3 p = m_player->sim().modelMatrix().m3;
-                bool near = false;
-                for (const auto& c : m_cops) {
-                    const Vec3 d = c.sim->sim().modelMatrix().m3 - p;
-                    near = near || d.dot(d) < 4000.0f;
-                }
-                if (near)
-                    m_announcer.playCopVoice();
-            }
             break;
         case SpeechCue::LessonResults:
             if (lessons)
                 m_announcer.playCrashCourseResults(value != 0.0f);
             break;
         }
+    }
+
+    // OpenMM2 Enhanced, MM1's police line (aiAudioManager). GetClosestCop: the
+    // closest cop with its siren on (mmPoliceCarAudio +0x10d), -1 for none. As
+    // coded, a cop with its siren off drops the one found so far, so only the
+    // cops after the last such one count.
+    int mm1ClosestCop() const {
+        if (!m_player || m_cops.empty())
+            return -1;
+        int closest = 0;
+        for (int i = 0; i < static_cast<int>(m_cops.size()); ++i) {
+            const auto& sound = m_cops[static_cast<std::size_t>(i)].audio;
+            if (!sound || !sound->sirenOn()) {
+                closest = -1;
+                continue;
+            }
+            if (closest == -1)
+                closest = i;
+            if (copDistance2(closest) > copDistance2(i))
+                closest = i;
+        }
+        return closest;
+    }
+    // aiVehiclePolice::GetDistanceToPlayer2: the squared distance.
+    float copDistance2(int i) const {
+        const Vec3 d = m_cops[static_cast<std::size_t>(i)].sim->sim().modelMatrix().m3 -
+                       m_player->sim().modelMatrix().m3;
+        return d.dot(d);
+    }
+    // QueueInCopVoice(delay): with no line queued and the closest cop at most
+    // 4000 away (flt_61B394, squared: about 63 m), a line `delay` s ahead.
+    bool queueMm1CopVoice(float delay) {
+        if (m_copVoiceDelay != kNoCopVoice)
+            return false;
+        const int cop = mm1ClosestCop();
+        if (cop == -1 || !(copDistance2(cop) <= 4000.0f))
+            return false;
+        m_copVoiceDelay = delay;
+        return true;
+    }
+    // aiAudioManager::Update: a queued line counts down, and once due waits
+    // for the player to (all but) stop (*PlayerSpeed at most 1). Then
+    // PlayCopVoice: the closest cop, if still within 4000, says it
+    // (aiVehiclePolice::PlayVoice); either way nothing is queued after. The
+    // line is drawn here (LoadCopVoice draws it at the race's reset, for every
+    // cop, which comes to the same with one line a race; its 10 s between
+    // draws is not kept: inferred).
+    void updateMm1CopVoice(Context& ctx, float dt) {
+        if (m_copVoiceDelay == kNoCopVoice || !m_player)
+            return;
+        m_copVoiceDelay -= dt;
+        if (!(m_copVoiceDelay <= 0.0f) || !(m_player->sim().speed() <= 1.0f))
+            return;
+        m_copVoiceDelay = kNoCopVoice;
+        const int cop = mm1ClosestCop();
+        if (cop == -1 || !(copDistance2(cop) <= 4000.0f) || !m_bank || !ctx.mixer)
+            return;
+        auto& car = *m_cops[static_cast<std::size_t>(cop)].audio;
+        const std::string line = audio::game::mm1CopVoiceLine(audio::randomizeSeed(), m_copVoiceLast);
+        if (car.loadVoice(*ctx.mixer, *m_bank, "mm1:" + str::lower(line)))
+            car.playVoice();
     }
 
     // The modes' RegisterFinish: a finish under the race's table settings is
@@ -5419,6 +5474,7 @@ private:
             m_mm1Ambient.update(m_player->sim().speed(), m_tunnel);
         else
             m_mm1Ambient.stop();
+        updateMm1CopVoice(ctx, dt);
         if (m_gizmos)
             m_gizmos->updateAudio(m_camera.transform, dt, m_tunnel);
         if (m_mm1Bridges)
@@ -9742,6 +9798,10 @@ private:
     bool m_cdMusicPending = false;
     audio::Mm1CdMusic::Position m_cdPopupPosition; // mmPopup's PopupCDTrack, Minute, Second, Frame
     bool m_cruiseMusic = false;                    // the race plays MM2's cruise songs
+    // MM1's police line (aiAudioManager +0x114): seconds until it plays, kNoCopVoice when none is queued.
+    static constexpr float kNoCopVoice = -1000.0f;
+    float m_copVoiceDelay = kNoCopVoice;
+    std::string m_copVoiceLast; // aiAudioManager::CatName's last name (+0x90)
     bool m_musicFinished = false, m_musicResults = false;
     Vec3 m_position;
     float m_yaw = 0.0f, m_pitch = 0.0f;

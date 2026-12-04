@@ -68,10 +68,6 @@ public:
     std::string playFinalCheckpoint();
     std::string playFinalLap();
     std::string playDamagePenalty();
-    // OpenMM2 Enhanced (MM1's aiAudioManager::QueueInCopVoice / PlayCopVoice, LoadCopVoice): the nearest cop's
-    // line 2.5 s later, a random one of acopapp (20 lines) or acopappscott (23), half each. The caller checks
-    // that a cop is within 63 m (squared distance under 4000).
-    std::string playCopVoice();
     std::string playRaceProgress();
     // PlayResults(position, racers): 1st wins, a place above half the field
     // is "mid", anything else "poor".
@@ -129,7 +125,6 @@ private:
     enum class Kind { None, Race, CopsAndRobbers, CrashCourse };
     // loadMm1: the longest run of numbered lines `prefix`NN, as a group (-1 when there is none).
     int addMm1Group(std::string_view prefix);
-    int m_copVoice[2] = {-1, -1};
     int addMm1Range(std::string_view prefix, int first, int last);
     // MM1's mmVoiceCommentary::GetRandomPreRace: the groups it draws from.
     std::string playMm1PreRace();
@@ -190,6 +185,17 @@ private:
     std::vector<Queued> m_queue; // AudSpeech::AllocateQueuePlayData: one slot to start with
     SoundSlot m_current;
 };
+
+// OpenMM2 Enhanced, MM1's police line (aiAudioManager::LoadCopVoice and
+// CatName): the wave name ("ACOPAPP07"), without its extension. LoadCopVoice
+// seeds aiAudioManager's Random with time(0) (`seed`) and takes ACOPAPP (20
+// lines) when Number() x 0.1 is at most 0.05, else ACOPAPPSCOTT (23 lines);
+// CatName seeds the same Random with time(0) again and takes line
+// floor(Number() x count) + 1, the next one (wrapping to 1) when that is
+// `last`, the previous name, which it then updates. Both draws use the same
+// seed, so ACOPAPP gives lines 1-11 and ACOPAPPSCOTT lines 12-23 (or the next
+// one after a repeat).
+std::string mm1CopVoiceLine(std::int32_t seed, std::string& last);
 
 // One creature's voice: AudCreature, with its AudCreatureAvoid blocks (the
 // near-miss lines) and its AudCreatureImpact (the impact lines). MM2 keeps

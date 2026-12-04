@@ -205,8 +205,6 @@ void Announcer::beginMm1Race(AnnouncerMode mode, int raceIndex, std::string_view
     // PlayFinalCheckPoint: ARACECHECK lines 6-8; PlayFinalLap: ARACELAPS lines 2-3 (CatName(prefix, count, add)).
     m_finalCheckpoint = addMm1Range("aracecheck", 6, 8);
     m_finalLap = addMm1Range("aracelaps", 2, 3);
-    m_copVoice[0] = addMm1Group("acopapp");
-    m_copVoice[1] = addMm1Group("acopappscott");
 }
 
 int Announcer::addMm1Range(std::string_view prefix, int first, int last) {
@@ -248,14 +246,29 @@ std::string Announcer::playMm1PreRace() {
     return play(group, kPreRaceDelay);
 }
 
-std::string Announcer::playCopVoice() {
-    if (!m_mm1 || m_kind != Kind::Race)
-        return {};
-    // LoadCopVoice: Random::Number() x 0.1 against 0.05 picks acopapp, else acopappscott.
-    const int group = randomizeNumber(1.0f) <= 0.5 ? m_copVoice[0] : m_copVoice[1];
-    if (group == -1)
-        return {};
-    return play(group, 2.5f);
+std::string mm1CopVoiceLine(std::int32_t seed, std::string& last) {
+    // LoadCopVoice: Random::Seed(time(0)), Number() x 0.1 (flt_61B384) against 0.05 (flt_61B388).
+    AngelRandom choice(seed);
+    const bool scott = !(choice.number() * static_cast<double>(0.1f) <= static_cast<double>(0.05f));
+    const std::string_view prefix = scott ? "ACOPAPPSCOTT" : "ACOPAPP";
+    const int count = scott ? 23 : 20;
+    constexpr int add = 0;
+    // CatName(prefix, count, add): Seed(time(0)) again; (float)(count x 0.01) x Number() x -100, truncated
+    // (__ftol), gives minus the line's offset.
+    AngelRandom random(seed);
+    const float scale = static_cast<float>(count) * 0.01f;
+    const auto offset = static_cast<int>(random.number() * static_cast<double>(scale) * -100.0);
+    int n = add - offset + 1;
+    std::string name = Announcer::lineName(prefix, n);
+    if (count > 1 && name == last) {
+        n += 1 - add;
+        if (n > count)
+            n = 1;
+        n += add;
+        name = Announcer::lineName(prefix, n);
+    }
+    last = name;
+    return name;
 }
 
 void Announcer::beginSession(int index) {

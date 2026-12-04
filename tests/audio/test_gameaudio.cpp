@@ -14,6 +14,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <set>
+#include <string>
 
 using namespace mm2;
 using namespace mm2::audio;
@@ -1005,4 +1007,31 @@ TEST(Mm1CarAudio, OpponentTuneAndMalformedNumbers) {
     std::string error;
     EXPECT_FALSE(parseMm1OpponentCarAudio("mmOpponentCarAudio :00000000 {\n}\n", &error));
     EXPECT_FALSE(error.empty());
+}
+
+// aiAudioManager::LoadCopVoice and CatName draw from Randoms seeded alike, so the prefix and the line go
+// together: ACOPAPP 1-11 when the draw is at most 0.5, ACOPAPPSCOTT 12-23 above it; a repeat moves up one.
+TEST(Mm1CopVoice, LineFollowsLoadCopVoiceAndCatName) {
+    std::set<std::string> seen;
+    for (std::int32_t seed = 0; seed < 2000; ++seed) {
+        std::string last;
+        const std::string line = mm1CopVoiceLine(seed, last);
+        EXPECT_EQ(line, last);
+        const double u = AngelRandom(seed).number();
+        const bool scott = !(u * static_cast<double>(0.1f) <= static_cast<double>(0.05f));
+        const std::string prefix = scott ? "ACOPAPPSCOTT" : "ACOPAPP";
+        ASSERT_TRUE(line.starts_with(prefix)) << line;
+        EXPECT_EQ(line.size(), prefix.size() + 2);
+        const int n = std::stoi(line.substr(prefix.size()));
+        EXPECT_EQ(n, static_cast<int>(std::floor(u * (scott ? 23 : 20))) + 1) << seed;
+        EXPECT_TRUE(scott ? n >= 12 && n <= 23 : n >= 1 && n <= 11) << line;
+        seen.insert(line);
+    }
+    EXPECT_GT(seen.size(), 20u);
+    // The same line twice in a row: the next one.
+    std::string last;
+    const std::string first = mm1CopVoiceLine(7, last);
+    const std::string second = mm1CopVoiceLine(7, last);
+    EXPECT_NE(first, second);
+    EXPECT_EQ(second, last);
 }
