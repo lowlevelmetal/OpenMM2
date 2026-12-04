@@ -7,8 +7,15 @@
 
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <numbers>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 using namespace mm2;
 using namespace mm2::game::world;
@@ -45,6 +52,31 @@ city::Mm1City cityWithOneBridge() {
     c.bridges.push_back(set);
     return c;
 }
+
+// A tune folder of its own for each test and process (two build trees may
+// run the tests at once), removed when the test ends however it ends.
+struct TempTune {
+    std::filesystem::path dir;
+    TempTune() {
+#ifdef _WIN32
+        const auto pid = static_cast<unsigned long>(_getpid());
+#else
+        const auto pid = static_cast<unsigned long>(getpid());
+#endif
+        dir = std::filesystem::temp_directory_path() /
+              std::format("openmm2_mm1bridges_{}_{}",
+                          ::testing::UnitTest::GetInstance()->current_test_info()->name(), pid);
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        std::filesystem::create_directories(dir / "mm1" / "tune");
+    }
+    ~TempTune() {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+    TempTune(const TempTune&) = delete;
+    TempTune& operator=(const TempTune&) = delete;
+};
 
 } // namespace
 
@@ -156,16 +188,15 @@ TEST(Mm1Bridges, CruiseAndNetworkStartUp) {
 TEST(Mm1Bridges, SetCyclesAndTriggers) {
     // Without banger data the parts still move (no bodies).
     const auto city = cityWithOneBridge();
-    const auto dir = std::filesystem::temp_directory_path() / "openmm2_mm1bridges";
-    std::filesystem::create_directories(dir / "mm1" / "tune");
+    const TempTune tune;
     {
-        std::ofstream f(dir / "mm1" / "tune" / "race1.mmbridgemgr");
+        std::ofstream f(tune.dir / "mm1" / "tune" / "race1.mmbridgemgr");
         f << "mmBridgeMgr :0 {\n    Bridges [\n        mmBridgeSet :0 {\n"
              "            DownInterval 2\n            UpInterval 1\n            Triggered 1\n"
              "            TriggerPos 100 0 -532.5\n            TriggerDist2 100\n        }\n    ]\n}\n";
     }
     vfs::Vfs vfs;
-    vfs.mount(std::make_shared<vfs::DirectoryFs>(dir));
+    vfs.mount(std::make_shared<vfs::DirectoryFs>(tune.dir));
     game::bangers::BangerDataLibrary data(vfs);
     game::bangers::BangerSet bounds(data);
     Mm1Bridges::Options o;
@@ -195,5 +226,4 @@ TEST(Mm1Bridges, SetCyclesAndTriggers) {
     EXPECT_EQ(b.gateBases().size(), 4u);
     b.reset();
     EXPECT_EQ(b.sets()[0].state, 3);
-    std::filesystem::remove_all(dir);
 }
