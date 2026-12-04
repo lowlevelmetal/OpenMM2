@@ -114,6 +114,11 @@ Settings live in `openmm2.ini`:
 | Windows | `%APPDATA%\OpenMM2` | `%LOCALAPPDATA%\OpenMM2` |
 | Portable | `user\` next to the executable | `user\` next to the executable |
 
+A game built from source uses the per-user folders too, unless it was
+configured with `-DOPENMM2_PORTABLE_BUILD=ON`, which puts a `portable.txt`
+next to the built executable (the first build after configuring with `OFF`
+removes it again).
+
 The Windows installer records its choice in `openmm2-install.ini` next to
 `openmm2.exe`; per-user settings take precedence over it.
 

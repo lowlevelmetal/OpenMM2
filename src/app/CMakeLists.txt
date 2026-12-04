@@ -31,13 +31,31 @@ add_library(OpenMM2::app ALIAS mm2_app)
 add_executable(openmm2 main.cpp)
 target_link_libraries(openmm2 PRIVATE mm2_app SDL3::SDL3)
 set_target_properties(openmm2 PROPERTIES WIN32_EXECUTABLE TRUE)
-# A built game is portable: settings and driver profiles live in "user" next to the executable (src/core/Paths.h).
-# The installers do not copy this file, so an installed game keeps using the per-user folders.
-option(OPENMM2_PORTABLE_BUILD "Put portable.txt next to the built openmm2 executable" ON)
+# OpenMM2 developer option, off by default so that a built game uses the per-user folders as an installed one does:
+# put portable.txt next to the built executable, which keeps its settings, profiles, imported game data and logs in
+# "user" there instead (src/core/Paths.h). No package takes this file: the portable ZIP adds its own
+# (packaging/windows/CPackPortable.cmake) and the installers have none.
+option(OPENMM2_PORTABLE_BUILD "Put portable.txt next to the built openmm2 executable" OFF)
 if(OPENMM2_PORTABLE_BUILD)
+    if(WIN32)
+        set(OPENMM2_USER_FOLDERS "%APPDATA%\\OpenMM2 and %LOCALAPPDATA%\\OpenMM2")
+    else()
+        set(OPENMM2_USER_FOLDERS "~/.config/openmm2 and ~/.local/share/openmm2")
+    endif()
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/portable.txt" CONTENT
+         "This file makes this build of OpenMM2 portable: settings, driver profiles, imported game data, replays
+and logs are kept in the \"user\" folder next to the executable instead of @OPENMM2_USER_FOLDERS@.
+The build puts it here because it was configured with -DOPENMM2_PORTABLE_BUILD=ON; configure with
+-DOPENMM2_PORTABLE_BUILD=OFF to use the per-user folders.
+" @ONLY)
     add_custom_command(TARGET openmm2 POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/packaging/windows/portable.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_BINARY_DIR}/portable.txt"
                 "$<TARGET_FILE_DIR:openmm2>/portable.txt"
+        VERBATIM)
+else()
+    # Remove the one a build configured with the option left there.
+    add_custom_command(TARGET openmm2 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:openmm2>/portable.txt"
         VERBATIM)
 endif()
 
