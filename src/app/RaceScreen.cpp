@@ -1680,7 +1680,6 @@ public:
         if (m_aiRenderer) {
             const IniFile& tweaks = drawnTweaks(ctx.settings.ini, ctx.originalLook);
             m_aiRenderer->setEnhancedCarLighting(tweakOn(tweaks, "EnhancedCarLighting"));
-            m_aiRenderer->setShowPedestrians(ctx.settings.ini.getBool("Graphics", "ShowPedestrians", true));
         }
     }
     // Which look F9 switched to, for two seconds at the top of the screen.
@@ -9061,7 +9060,10 @@ private:
 
         sectionHeader("Scenery");
         changed |= graphicsToggle(ctx, "Textured sky", "TexturedSky", true, "The sky's clouds; off is a plain gradient.");
-        changed |= graphicsToggle(ctx, "Pedestrians", "ShowPedestrians", true, "The people on the pavements.");
+        // MM2's SHOW PEDESTRIANS: aiMap::Init creates none without it (loadAi), so it applies from the next
+        // race (hiding them now would leave unseen people to be hit, heard and burst).
+        changed |= graphicsToggle(ctx, "Pedestrians", "ShowPedestrians", true,
+                                  "The people on the pavements. Applies from the next race.");
         // OpenMM2's PED GIBS option (updateGibs; [Game] PedestrianGibs), the Graphics page's lower-left panel's
         // before that panel's options moved here. Off as before with the Quality tab's reset.
         changed |= rowToggle("PED GIBS", "##pedgibs", ctx.settings.pedestrianGibs,
