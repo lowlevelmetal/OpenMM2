@@ -22,6 +22,9 @@ std::optional<data::DatFile> readDat(const vfs::Vfs& vfs, const std::string& pat
     return data::parseDat(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
 }
 
+// OpenMM2 (Hud::drawWorld's depth redraw): drawFlat draws depth alone.
+bool g_depthOnly = false;
+
 // Draws a mesh without depth writes (HUD geometry: arrow, map, icons,
 // dashboard), or, with `prop`, as an unlit, fogged, back-face-culled world
 // object (the checkpoint stands, drawn pre-lit by mmCheckpointInstance).
@@ -59,6 +62,12 @@ void drawFlat(render::Device& dev, TextureLibrary& textures, const GpuMesh& mesh
             // without culling they z-fight and the text reads mirrored.
             call.constants.flags |= render::DrawFlag::Fog;
             call.state.cull = render::CullMode::Back;
+            call.state.depthWrite = true;
+        }
+        if (g_depthOnly) {
+            call.state.colorWrite = false;
+            call.state.depthTest = true; // (depth is written only with the test on)
+            call.state.depthCompare = render::CompareOp::Always;
             call.state.depthWrite = true;
         }
         dev.draw(call);
@@ -586,6 +595,33 @@ void Hud::drawWorld(const Session& session, const Camera& camera, const PlayerSt
         drawDash(camera, player, steering);
         if (m_dashFrameValid)
             m_device.setFrameConstants(m_sceneFrame);
+    }
+    // OpenMM2 post-processing (not in MM2): the arrow and the dash have no
+    // depth (drawn without, as MM2 does), so the filters that read the
+    // scene's depth (motion blur, wet roads, ambient occlusion, sun shafts,
+    // TAA) would take them for the world behind them. Drawn again as depth
+    // alone, through projections whose depth is the near plane's (1e-5 of
+    // 0..1) everywhere, they read as what they are: in front, moving with
+    // the camera. Nothing depth tested is drawn in the main view after the
+    // HUD (the map and the mirror clear their own rectangles).
+    if (m_options.visible && m_dashFrameValid && m_device.postProcess().readsDepth()) {
+        auto atNear = [](Mat44 p) {
+            for (int i = 0; i < 4; ++i)
+                p.m[i][2] = p.m[i][3] * 1e-5f; // z = 1e-5 w
+            return p;
+        };
+        g_depthOnly = true;
+        render::FrameConstants f = m_sceneFrame;
+        f.proj = atNear(m_sceneFrame.proj);
+        m_device.setFrameConstants(f);
+        drawArrow(session, camera);
+        if (m_options.dashboard) {
+            f.proj = atNear(m_dashProj);
+            m_device.setFrameConstants(f);
+            drawDash(camera, player, steering);
+        }
+        g_depthOnly = false;
+        m_device.setFrameConstants(m_sceneFrame);
     }
 }
 

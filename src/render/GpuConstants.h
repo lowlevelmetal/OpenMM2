@@ -281,7 +281,9 @@ inline GpuTaaConstants taaConstants(const Mat44& proj, const Mat34& camera, cons
         c.params[3] = 0.0f;
     c.jitter[0] = jitter.x * 0.5f;
     c.jitter[1] = (bottomUp ? 0.5f : -0.5f) * jitter.y;
-    c.jitter[2] = 1.5f; // the cockpit and the dashboard move with the camera
+    // The cockpit and the dashboard move with the camera (the dash's depth
+    // is the near plane's: Hud::drawWorld).
+    c.jitter[2] = 1.5f;
     if (focus) {
         const Vec3 v = camera.fastInverse().transform(*focus);
         c.focus[0] = v.x;

@@ -8,8 +8,10 @@
 // current frame's 3 x 3 neighbourhood (a clip towards its mean in YCoCg,
 // within its spread), so moving cars and newly revealed places do not
 // ghost. Points near the camera and the car it follows move with the
-// camera: their history is where they are now. A drawn-in rectangle (the
-// mirror, with its own camera) keeps the current frame only.
+// camera: their history is where they are now (the dash and the HUD arrow
+// among them: Hud::drawWorld puts their depth at the near plane). A
+// drawn-in rectangle (the mirror, with its own camera) keeps the current
+// frame only.
 
 TEXTURE0 uTexture0; // the scene so far (scene resolution, jittered)
 TEXTURE1 uTexture1; // distances (r; scene resolution, jittered)
