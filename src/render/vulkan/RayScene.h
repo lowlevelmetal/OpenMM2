@@ -92,7 +92,8 @@ struct RayKeyHash {
 
 class RayScene {
 public:
-    static constexpr std::uint32_t kSlots = 2; // frames in flight: one top level structure each
+    // The frames in flight (VulkanDevice checks): one top level structure each.
+    static constexpr std::uint32_t kSlots = 2;
 
     // `defer` runs a deletion once the frames that may use the object are
     // done (VulkanDevice::deferDelete).
@@ -138,7 +139,6 @@ public:
     VkAccelerationStructureKHR empty() const { return m_empty.accel.as; }
     void buildEmpty(VkCommandBuffer cmd);
 
-    std::size_t instanceCount() const { return m_static.size() + m_dynamic.size(); }
     // Slot `slot`'s material table (the shaders' set 4 binding 1); it
     // changes when it had to grow.
     // (The empty structure's one-entry table before any build.)

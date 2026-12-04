@@ -45,6 +45,9 @@ namespace mm2::render {
 namespace {
 
 constexpr std::uint32_t kFramesInFlight = 2;
+// RayScene::beginCapture destroys and reuses a slot's structures at once:
+// the frame that last used the slot must have finished.
+static_assert(vk::RayScene::kSlots == kFramesInFlight);
 constexpr VkDeviceSize kRingChunkSize = 4u << 20;
 constexpr VkDeviceSize kStagingChunkSize = 16u << 20;
 constexpr VkDeviceSize kLoadFlushThreshold = 128u << 20;
@@ -400,9 +403,7 @@ private:
     VkShaderModule m_shaftsFs = VK_NULL_HANDLE, m_blurFs = VK_NULL_HANDLE, m_taaFs = VK_NULL_HANDLE;
     VkPipeline m_blurPipeline = VK_NULL_HANDLE;
     VkPipeline m_taaPipeline = VK_NULL_HANDLE;
-    bool m_ssrThisFrame = false; // m_ssrScene holds this frame's wet scene
     VkPipeline m_depthCopyPipeline = VK_NULL_HANDLE, m_aoPipeline = VK_NULL_HANDLE, m_aoBlurPipeline = VK_NULL_HANDLE;
-    bool m_aoThisFrame = false; // m_aoScene holds this frame's shaded scene
 
     // Sun shadows (beginShadowPass)
     VkRenderPass m_shadowPass = VK_NULL_HANDLE;
@@ -1637,7 +1638,6 @@ bool VulkanDevice::createPostTargets() {
             return false;
     }
     m_bloomThisFrame = false;
-    m_aoThisFrame = false;
     if (m_depthSampleable) {
         const std::uint32_t sw = m_sceneExtent.width, sh = m_sceneExtent.height;
         if (!make(m_aoDepth, VK_FORMAT_R32_SFLOAT, m_postPassR32, sw, sh, "ao distance") ||
@@ -1676,14 +1676,12 @@ void VulkanDevice::destroyPostTargets() {
     for (PostTarget* t : {&m_aoDepth, &m_aoRaw, &m_aoScene, &m_ssrScene, &m_shaftScene, &m_blurScene, &m_taa[0], &m_taa[1]})
         destroy(*t);
     m_taaValid = false;
-    m_ssrThisFrame = false;
     m_postCurrent = nullptr;
     if (m_sceneDepthSet) {
         vkFreeDescriptorSets(m_device, m_postSetPool, 1, &m_sceneDepthSet);
         m_sceneDepthSet = VK_NULL_HANDLE;
     }
     m_bloomThisFrame = false;
-    m_aoThisFrame = false;
 }
 
 void VulkanDevice::drawPostPass(VkCommandBuffer cmd, const PostTarget& dst, VkPipeline pipeline, VkDescriptorSet set1,
@@ -1718,8 +1716,6 @@ const VkTex& VulkanDevice::postSourceTex() const { return m_postCurrent ? m_post
 
 void VulkanDevice::runAo(VkCommandBuffer cmd) {
     const PostProcess& post = postProcess();
-    m_aoThisFrame = false;
-    m_ssrThisFrame = false;
     m_postCurrent = nullptr;
     // The distance image feeds the ambient occlusion, the wet roads and the
     // sun shafts.
@@ -1770,13 +1766,11 @@ void VulkanDevice::runAo(VkCommandBuffer cmd) {
         drawPostPass(cmd, m_aoRaw, m_aoPipeline, m_aoDepth.set, VK_NULL_HANDLE, &aoc, sizeof(aoc));
         const auto blur = detail::aoBlurConstants(post, m_aoRaw.tex.width, m_aoRaw.tex.height);
         drawPostPass(cmd, m_aoScene, m_aoBlurPipeline, m_aoRaw.set, m_sceneSet, &blur, sizeof(blur));
-        m_aoThisFrame = true;
         m_postCurrent = &m_aoScene;
     }
     if (wet) {
         const auto sc = detail::ssrConstants(proj, *sceneCamera(), post, sceneSky());
         drawPostPass(cmd, m_ssrScene, m_ssrPipeline, postSourceSet(), m_aoDepth.set, &sc, sizeof(sc));
-        m_ssrThisFrame = true;
         m_postCurrent = &m_ssrScene;
     }
     if (sun) {
@@ -3680,7 +3674,6 @@ void VulkanDevice::draw(const DrawCall& drawn) {
     }
     if (call.state.depthBias)
         vkCmdSetDepthBias(cmd, -call.depthBias, 0.0f, -call.depthBiasSlope);
-    (void)drawn;
 
     if (vb->buffer != m_boundVb || call.vertices.offset != m_boundVbOffset) {
         const VkDeviceSize off = call.vertices.offset;

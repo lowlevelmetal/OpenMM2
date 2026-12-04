@@ -253,9 +253,7 @@ private:
     float m_prevTime = 0.0f;
     const PostTarget* m_postCurrent = nullptr; // the last post image written this frame (null: the scene)
     GLuint m_progSsr = 0, m_progShafts = 0, m_progBlur = 0;
-    bool m_ssrThisFrame = false; // m_ssrScene holds this frame's wet scene
     GLuint m_depthTex = 0, m_depthFbo = 0;
-    bool m_aoThisFrame = false; // m_aoScene holds this frame's shaded scene
     // Sun shadows (beginShadowPass): the shadow map, unit 2 of mesh draws.
     GLuint m_shadowTex = 0, m_shadowFbo = 0;
     std::uint32_t m_shadowSize = 0;
@@ -788,7 +786,6 @@ void GlDevice::createPostTargets() {
         log::error("gl: depth copy framebuffer incomplete");
     gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
     m_bloomThisFrame = false;
-    m_aoThisFrame = false;
 }
 
 void GlDevice::destroyPostTargets() {
@@ -806,7 +803,6 @@ void GlDevice::destroyPostTargets() {
     for (PostTarget* t : {&m_aoDepth, &m_aoRaw, &m_aoScene, &m_ssrScene, &m_shaftScene, &m_blurScene, &m_taa[0], &m_taa[1]})
         destroy(*t);
     m_taaValid = false;
-    m_ssrThisFrame = false;
     m_postCurrent = nullptr;
     if (m_depthFbo)
         gl.DeleteFramebuffers(1, &m_depthFbo);
@@ -814,7 +810,6 @@ void GlDevice::destroyPostTargets() {
         gl.DeleteTextures(1, &m_depthTex);
     m_depthFbo = m_depthTex = 0;
     m_bloomThisFrame = false;
-    m_aoThisFrame = false;
 }
 
 void GlDevice::beginPostPasses() {
@@ -861,8 +856,6 @@ GLuint GlDevice::postSourceTex() const { return m_postCurrent ? m_postCurrent->t
 
 void GlDevice::runAo() {
     const PostProcess& post = postProcess();
-    m_aoThisFrame = false;
-    m_ssrThisFrame = false;
     m_postCurrent = nullptr;
     // The distance image feeds the ambient occlusion, the wet roads and the
     // sun shafts.
@@ -905,13 +898,11 @@ void GlDevice::runAo() {
         drawPostPass(m_aoRaw, m_progAo, m_aoDepth.tex, linear, 0, 0, &aoc, sizeof(aoc));
         const auto blur = detail::aoBlurConstants(post, m_aoRaw.width, m_aoRaw.height);
         drawPostPass(m_aoScene, m_progAoBlur, m_aoRaw.tex, linear, m_sceneTex, linear, &blur, sizeof(blur));
-        m_aoThisFrame = true;
         m_postCurrent = &m_aoScene;
     }
     if (wet) {
         const auto sc = detail::ssrConstants(proj, *sceneCamera(), post, sceneSky());
         drawPostPass(m_ssrScene, m_progSsr, postSourceTex(), linear, m_aoDepth.tex, linear, &sc, sizeof(sc));
-        m_ssrThisFrame = true;
         m_postCurrent = &m_ssrScene;
     }
     if (sun) {
