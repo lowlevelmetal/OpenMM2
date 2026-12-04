@@ -542,6 +542,7 @@ earlier `BrakeMeter` fitted to the old physics is gone.
 | The race result is the game's: `aiRouteRacer::Finished` counts a racer when it crosses the line `aiMap::SetWaypoints` set (the race's last checkpoint, a circuit's first) within 20 m of its point, on its last lap past its last waypoint (front bumper + 1 m across); the AI drives on to its .opp destination and stops there, which some routes put short of the line (those racers never finish) | MM2 |
 | No progress for 10 s, or fallen 15 m below the line: put back on the line (placed as MM2 places racers: the reset position on the road + 0.9 m), further along each time it recurs, the route registered again from the waypoint and lap reached; not once the racer has reached its destination | **OpenMM2** recovery, not in MM2 |
 | Rubber-banding | none in MM2 |
+| Chicago (MM1): the racers drive with this driver over MM1's road network converted for MM2's AI; MM1's race rows lie along roads and its grids before the first corner, so a row on a road takes the end of its road nearer the next row and the route begins with the grid's road, and MM1's MaxThrottle numbers are mapped onto MM2's range (formats/mm1city.md, "Races"). MM1's own racer driver is not ported | **OpenMM2**, inferred |
 
 ### Police (`aiPoliceOfficer`, `aiPoliceForce`)
 

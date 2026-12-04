@@ -546,6 +546,30 @@ hold none, and the nearest intersection could lie behind: a row on a road
 now takes the end of its road nearer the next row
 (`Opponent::routeFromPath`; MM2 itself stops the game there).
 
+The start leg: MM2's grids stand in their first waypoint's intersection
+room and its route window starts on the leg after it; MM1's grids stand on
+the street before the first corner (circuit 0: the start row is 150 m up
+the road from the first waypoint), so the racers aimed straight across the
+block at the road beyond. In an MM1 city with a cell locator, a grid on a
+road (no intersection in its room, a lane within 30 m) therefore begins its
+route with that road's end farther from the next row, and a grid in an
+intersection's room with that intersection, unless the first waypoint is
+already it (`Opponent::routeFromPath`'s `mm1` argument). The course that
+measures a racer's progress and puts a stuck one back leaves that start leg
+out (`Opponent::create`): it begins behind the grid, and progress along it
+would only grow on driving back (inferred). MM1 itself starts each racer on
+a link it builds from its own grid place to the first waypoint's
+intersection (aiGoalFollowWayPts's constructor, aiPath::AddPathVerts),
+which this stands in for.
+
+Not ported: MM1's own racer driver, aiVehicleOpponent with its goals
+aiGoalStop, aiGoalBackup and aiGoalFollowWayPts (PlanRoute, DetectCollision
+and AvoidCollision, CalcSpeed, and SolveTargetPoint, which aims along
+aiRailSet::CalcCopRailPosition at the look-ahead DetermineOppMapComponent
+gives), with aiStuck, and MM1's car physics under it. Chicago's racers
+drive with MM2's driver (docs/ai.md, "Opponent") on MM2's cars and
+physics.
+
 ## Props
 
 `game::loadMm1Props` turns every `.bng` record into an MM2 banger

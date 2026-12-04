@@ -248,21 +248,27 @@ a time. Ported from MM2 `Aud3DObject` and `Aud3DObjectManager`:
 ## Midtown Madness 1's sounds (Chicago, OpenMM2)
 
 In an MM1 city the race plays MM1's own sounds where MM1 had them. The sources are Open1560's
-`code/midtown/game.asm` and its C++. The samples come from MM1's `AUDIO.AR`, mounted under `mm1/` and indexed
-by `SoundBank` as `mm1:<name>`, so they never replace MM2's. The tune files come from `CORE.AR`. For the state
-of each part see `docs/mm1-audio-ai-plan.md`; for the music see `docs/music.md`.
+`code/midtown/game.asm` and its C++ (Open1560, Copyright (C) 2020 Brick, GPL-3.0-or-later). The samples come
+from MM1's `AUDIO.AR`, mounted under `mm1/` and indexed by `SoundBank` as `mm1:<name>`, so they never replace
+MM2's; without it (`mm1:tireskid1` not found) the cars keep MM2's sounds. The tune files come from `CORE.AR`.
+For the music see `docs/music.md`; the El train's, the plane's and the drawbridges' sounds are in
+`docs/formats/mm1city.md`.
 
 | Behaviour | Evidence |
 |---|---|
-| The cars (`CarAudioOptions::mm1Sounds`): the player's engine, clutch and horn from `tune/<car>.mmplayercaraudio`, the AI cars' from `tune/<car>_opp` / `_cop.mmopponentcaraudio` (else the car's own, else `default`). The numbers are read as MiniParser does: FloatVal with atof, IntVal with atoi, a numeric prefix, 0 for none | MM1 (mmPlayerCarAudio, mmOpponentCarAudio, Open1560 `data7/miniparser.cpp`); `parseMm1PlayerCarAudio`, `parseMm1OpponentCarAudio` |
+| The cars (`CarAudioOptions::mm1Sounds`): the player's engine, clutch and horn from `tune/<car>.mmplayercaraudio`, the AI cars' from `tune/<car>_opp` / `_cop.mmopponentcaraudio` (else the car's own, else `default`). The numbers are read as MiniParser does: FloatVal with atof, IntVal with atoi, a numeric prefix, 0 for none. The clutch plays only on a change between reverse and first | MM1 (mmPlayerCarAudio, mmOpponentCarAudio, mmEngineAudio::UpdateRPM, Open1560 `data7/miniparser.cpp`); `parseMm1PlayerCarAudio`, `parseMm1OpponentCarAudio`, `PlayerCarAudio::update` |
 | The engine: volume clamp(rpm x mult, min, max), pitch likewise; the "low" sample runs on (0 - rpm). There is no engine silence: the engine keeps running after a wreck (inferred: MM1 has no call that cuts it, where MM2 has vehEngineAudio::Silence) | MM1 (mmEngineAudio::UpdateRPM, mmCarSim::Update); `EngineSound::evaluate` |
 | Surfaces, skids, suspension, tyre wobble: grass and cobble rolls, snow on Surfacesnow, the skid sample by surface and weather with the road's variants above 35 m/s, Suspension3, TireWobble1. Which MM2 surface index stands for which MM1 surface is inferred | MM1 (mmSurfaceAudio); `loadSurfaces`, `mm1SkidSample` |
-| Impacts: the bangers (strength 3 and up) and the walls' soft, medium and huge bands (2, 5, 15); volume clamp(strength x (1 / div), min, max). The strength is the impulse over the car's mass (inferred) | MM1 (mmImpactAudio::PlayBanger, PlayWall, SetBangerVolumeRange); `mm1ImpactTable`, `ImpactSounds::play` |
-| The police sirens and explosion | MM1 (mmPoliceCarAudio); `SirenPlayer::loadMm1` |
+| Impacts: the bangers (strength 3 and up; the props MM1 has no sound for keep MM2's) and the walls' soft, medium and huge bands (2, 5, 15); volume clamp(strength x (1 / div), min, max). Car-on-car hits are silent, as MM1's PlayCar is empty. The strength is the impulse over the car's mass (inferred) | MM1 (mmImpactAudio::PlayBanger, PlayWall, PlayCar, GetBangerPtrs, SetBangerVolumeRange); `mm1ImpactTable`, `ImpactSounds::play` |
+| The police sirens and explosion: four siren loops at 0.95, switched by MM1's slow and fast fluctuators on timers and the squared distance to the listener | MM1 (mmPoliceCarAudio, FluctuateSlowSiren, FluctuateFastSiren); `SirenPlayer::loadMm1` |
 | A wrecked blitz: when a siren-on cop is within 4000 (squared) of the player, its police line is queued instead of the announcer's damage line. The line plays 2.5 s later, once the player is down to 1 m/s, from that cop's car (effects bus, so with COMMENTARY off too) at its attenuation x 1.25. The line is ACOPAPP or ACOPAPPSCOTT, drawn when it plays (MM1 draws it at the race's reset, inferred to come to the same) | MM1 (aiAudioManager::QueueInCopVoice, Update, GetClosestCop, PlayCopVoice, LoadCopVoice, CatName; mmPoliceCarAudio::PlayVoice); `RaceScreen::queueMm1CopVoice`, `mm1CopVoiceLine`, `OpponentCarAudio::playVoice` |
 | The commentary: every group is the lines CatName(prefix, count, add) names, drawn as CatName draws them; the pre-race choice is GetRandomPreRace's. The other events, their timing and the odds between a car's own results lines and the general ones follow MM2's announcer (inferred) | MM1 (mmVoiceCommentary); `Announcer::beginMm1Race`, `mm1CatName` |
 | The Amb5 city loop, faded with the player's speed, plays only in clear weather, offline and with ambient traffic (a traffic density above 0 stands in for AIMAP.NumAmbients > 0, inferred) | MM1 (mmGame::Init, mmAmbientAudio::Update); `Mm1AmbientAudio`, `RaceScreen::updateAudio` |
 | Rain and thunder use MM1's samples | `RainAudio::load` |
+
+Not ported from MM1: the ambient traffic's engines and horns and the semi's reverse beeper (MM2's sounds play),
+the network players' `<car>.mmnetworkcaraudio` (MM1 cities are not offered for network games), MM1's menu sounds,
+race tags and vehicle-select voice lines, and the CD music's results track (`docs/music.md`).
 
 ## Not implemented
 
