@@ -55,7 +55,7 @@ public:
     // May be called several times a frame (OpenMM2's shadow and reflection
     // views): call beginFrame() first each frame, and the skinned
     // pedestrians are shared by the frame's draws.
-    void beginFrame() { m_skinnedPeds.clear(); }
+    void beginFrame() { ++m_frame; }
     // OpenMM2 fades (the main view, with its frame time `dt`): the cars and
     // pedestrians thin out before NoDraw, a pedestrian crossfades between
     // its model and its stick figure about 35 m, and a traffic car fades in
@@ -130,6 +130,7 @@ private:
     // taken away.
     float m_fadeDt = 0.0f, m_fadeClock = 0.0f;
     std::uint32_t m_fadeFrame = 0;
+    std::uint32_t m_frame = 0; // beginFrame's count
     struct CarTrack {
         int spawns = -1;
         float born = -100.0f;        // m_fadeClock when it was placed
@@ -179,11 +180,13 @@ private:
     std::map<std::string, std::optional<asset::PedType>> m_pedTypes;
     std::vector<Mat34> m_bones;
     std::vector<render::Vertex3D> m_skinned;
-    // OpenMM2: this frame's skinned pedestrians, by id (beginFrame clears).
+    // OpenMM2: the skinned pedestrians, by id (a pool index), and the frame
+    // each was skinned in (m_frame; only this frame's are used).
     struct SkinnedPed {
         render::BufferSlice vertices, indices;
+        std::uint32_t frame = ~0u;
     };
-    std::unordered_map<int, SkinnedPed> m_skinnedPeds;
+    std::vector<SkinnedPed> m_skinnedPeds;
     ObjectDetail m_detail;
     Stats m_stats;
     const RoomVisibility* m_rooms = nullptr;

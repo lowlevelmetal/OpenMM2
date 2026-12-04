@@ -132,16 +132,20 @@ void AiRenderer::drawPed(const ai::Pedestrian& ped, const Mat34& transform, cons
     const auto& mesh = type.mesh;
     // OpenMM2: posed and skinned once a frame, by whichever view draws it
     // first (the sun's, the reflections' and the camera's share it).
-    auto [cached, fresh] = m_skinnedPeds.try_emplace(ped.id);
-    if (fresh) {
+    SkinnedPed uncached;
+    if (ped.id >= 0 && static_cast<std::size_t>(ped.id) >= m_skinnedPeds.size())
+        m_skinnedPeds.resize(static_cast<std::size_t>(ped.id) + 1);
+    SkinnedPed& skinned = ped.id >= 0 ? m_skinnedPeds[static_cast<std::size_t>(ped.id)] : uncached;
+    if (skinned.frame != m_frame) {
         asset::posePed(type.skeleton, anim, ped.frame, m_bones);
         skinPed(mesh, transform);
-        cached->second.vertices =
-            m_device.uploadTransient(render::BufferKind::Vertex, std::span<const render::Vertex3D>(m_skinned));
-        cached->second.indices =
+        skinned.vertices = m_device.uploadTransient(render::BufferKind::Vertex,
+                                                    std::span<const render::Vertex3D>(m_skinned));
+        skinned.indices =
             m_device.uploadTransient(render::BufferKind::Index, std::span<const std::uint32_t>(mesh.indices));
+        skinned.frame = m_frame;
     }
-    const render::BufferSlice vb = cached->second.vertices, ib = cached->second.indices;
+    const render::BufferSlice vb = skinned.vertices, ib = skinned.indices;
     for (std::size_t m = 0; m < mesh.materials.size(); ++m) {
         const auto& mat = mesh.materials[m];
         if (!mat.indexCount)
