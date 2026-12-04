@@ -482,22 +482,15 @@ public:
         // collision manager runs.
         if (m_trafficBodies)
             m_trafficBodies->beforeStep();
-        // vehCar::Update: cars in a water room float once below its level.
-        // OpenMM2 Enhanced: in MM1's river and lake the car sinks (MM2's float, buoyancy 0.7 settling to 0.4 per
-        // point against gravity's 0.306, keeps it up): 0.25 lets it go down about 0.7 m/s.
-        auto setWater = [this](phys::CarSim& sim) {
-            sim.setWaterLevel(waterLevelAt(sim.modelMatrix().m3));
-            if (m_city && m_city->mm1)
-                sim.splash.buoyancy = std::min(sim.splash.buoyancy, 0.25f);
-        };
+        // vehCar::Update: cars in a water room float once below its level (setCarWater).
         if (m_player)
-            setWater(m_player->sim());
+            setCarWater(m_player->sim());
         for (auto& o : m_opponents)
             if (o.sim)
-                setWater(o.sim->sim());
+                setCarWater(o.sim->sim());
         for (auto& c : m_cops)
             if (c.sim)
-                setWater(c.sim->sim());
+                setCarWater(c.sim->sim());
         // dgTrailerJoint::Update's debug key: Ctrl+B breaks every trailer
         // hitch (held until a physics sample has seen it).
         {
@@ -2315,6 +2308,17 @@ private:
         if (!m_city->water || !(levelRoomFlagsAt(p) & city::LevelRoomFlag::WaterOfDeath))
             return std::nullopt;
         return m_city->water->height;
+    }
+
+    // vehCar::Update's water for a car this machine simulates: it floats once below the level.
+    // OpenMM2 Enhanced: in MM1's river and lake the car sinks (MM2's float, buoyancy 0.7 settling to 0.4 per
+    // point against gravity's 0.306, keeps it up): 0.25 lets it go down about 0.7 m/s. Every simulated car
+    // takes the same rule (the host's cars of its clients and a client's predicted cars too), so that every
+    // machine floats or sinks a car alike.
+    void setCarWater(phys::CarSim& sim) const {
+        sim.setWaterLevel(waterLevelAt(sim.modelMatrix().m3));
+        if (m_city && m_city->mm1)
+            sim.splash.buoyancy = std::min(sim.splash.buoyancy, 0.25f);
     }
 
     // mmGame::InitWeather: the tyres' WeatherFriction is 0.8 in rain, 0.75 in
@@ -6581,7 +6585,7 @@ private:
             if (rv.predicted) {
                 // Simulated here (predictNearCars): it runs on its input.
                 sim.body.declare(3, 0x1b); // mmNetObject::Update
-                sim.setWaterLevel(waterLevelAt(sim.modelMatrix().m3));
+                setCarWater(sim);
             } else {
                 placeNetCar(rv, rc);
                 sim.body.declare(3, others == "ghost" ? 0x0b : 0x1b); // mmNetObject::Update
@@ -6910,7 +6914,7 @@ private:
             sim.body.declare(3, 0x1b); // mmNetObject::Update
             if (auto* trailer = rv.sim->trailer())
                 trailer->body.declare(3, 0x1b);
-            sim.setWaterLevel(waterLevelAt(sim.modelMatrix().m3));
+            setCarWater(sim);
             sim.damage.enabled = damage; // EnableRacers / DisableRacers
         }
         dropRemoteCars(present);
