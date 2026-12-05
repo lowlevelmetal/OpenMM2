@@ -9078,7 +9078,7 @@ private:
         // button, pressed, applies its scale.
         int best = -1;
         for (int i = 0; i < 7; ++i)
-            if (std::abs(kScales[i] - ctx.display.renderScale) < 0.005f)
+            if (std::abs(kScales[i] - ctx.display.renderScale) < 1e-5f) // as saved: {:g}, read back exactly
                 best = i;
         if (rowButtons("Render scale", "##renderscale", best, {"50%", "67%", "75%", "100%", "125%", "150%", "200%"},
                        "The 3D view's resolution against the window's. Below 100% it is upscaled: faster and softer. Above "
