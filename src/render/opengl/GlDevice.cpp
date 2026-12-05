@@ -1175,11 +1175,14 @@ bool GlDevice::beginShadowPass(std::uint32_t size, bool keep) {
     m_shadowUsed = m_frameCount;
     m_shadowKept = keep && m_shadowSize == size && m_shadowFbo;
     if (m_shadowSize != size || !m_shadowFbo) {
+        // The map of another size goes first, also when the new one is
+        // refused below, so a refused size does not keep the old one.
+        if (m_shadowFbo || m_shadowTex)
+            destroyShadowMap();
         // A size this GL cannot make is not tried again every frame (until
         // the scene targets are made again).
         if (size == m_shadowFailedSize)
             return false;
-        destroyShadowMap();
         if (size > m_info.maxTextureSize) {
             m_shadowFailedSize = size;
             log::warn("gl: a {}x{} shadow map is larger than this GL allows ({})", size, size,
