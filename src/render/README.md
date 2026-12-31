@@ -66,7 +66,13 @@ Set `Validation=true` in `[Display]` or `OPENMM2_VK_VALIDATION=1` to enable
 **OpenGL 3.3 core** (`opengl/`): function pointers via
 `SDL_GL_GetProcAddress` (no loader dependency), sampler objects, one VAO per
 vertex format, uniform-buffer rings orphaned per frame, `KHR_debug` output
-when validation is on.
+when validation is on. On macOS the rings are written through unsynchronised
+mappings: there `glBufferSubData` on a buffer an earlier draw of the frame
+uses ends the render pass (`GlDevice::ringWrite`). Mesh draws that use none
+of OpenMM2's effects take `shaders/mesh_plain.frag`, a short equivalent of
+`mesh.frag` for them; without the alpha test or a fade it has no `discard`,
+so tile-based GPUs can skip hidden surfaces (`GlDevice::meshProgram`).
+`OPENMM2_DEBUG_FULL_SHADER=1` keeps to `mesh.frag`, to compare the pictures.
 
 ## Display options
 
