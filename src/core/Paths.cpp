@@ -10,6 +10,10 @@
 #else
 #include <unistd.h>
 #endif
+#ifdef __APPLE__
+#include <cstdint>
+#include <mach-o/dyld.h>
+#endif
 
 namespace mm2::paths {
 namespace {
@@ -52,6 +56,17 @@ std::filesystem::path executableDir() {
             return std::filesystem::path(std::wstring(buf.data(), n)).parent_path();
         buf.resize(buf.size() * 2);
     }
+#elif defined(__APPLE__)
+    std::uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size); // reports the size needed
+    std::vector<char> buf(size + 1, '\0');
+    if (_NSGetExecutablePath(buf.data(), &size) != 0)
+        return std::filesystem::current_path();
+    std::error_code ec;
+    auto exe = std::filesystem::canonical(buf.data(), ec);
+    if (ec)
+        return std::filesystem::path(buf.data()).parent_path();
+    return exe.parent_path();
 #else
     std::error_code ec;
     auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
