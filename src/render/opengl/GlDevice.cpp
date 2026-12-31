@@ -200,6 +200,7 @@ private:
     void rebuildSamplers();
     std::pair<GLuint, std::size_t> ringAlloc(Ring& ring, std::size_t size, std::size_t align, std::uint32_t* handle);
     void resetRing(Ring& ring);
+    void ringWrite(GLuint buffer, std::size_t offset, const void* data, std::size_t size);
     void applyState(const PipelineState& s, const DrawCall& call);
     void invalidateState() { m_stateValid = false; }
     std::uint32_t targetHeight() const {
@@ -681,13 +682,32 @@ void GlDevice::resetRing(Ring& ring) {
     ring.current = 0;
 }
 
+void GlDevice::ringWrite(GLuint buffer, std::size_t offset, const void* data, std::size_t size) {
+    if (size == 0)
+        return;
+    gl.BindBuffer(GL_COPY_WRITE_BUFFER, buffer);
+#ifdef __APPLE__
+    // Apple's OpenGL (on Metal) ends the render pass and submits a command
+    // buffer when glBufferSubData touches a buffer an earlier draw of the
+    // frame uses, which is every draw here. A slice is written once per frame
+    // and resetRing orphans the storage, so no synchronisation is needed.
+    if (void* dst = gl.MapBufferRange(
+            GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size),
+            GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT)) {
+        std::memcpy(dst, data, size);
+        if (gl.UnmapBuffer(GL_COPY_WRITE_BUFFER))
+            return;
+    }
+#endif
+    gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size),
+                     data);
+}
+
 BufferSlice GlDevice::uploadTransient(BufferKind kind, std::span<const std::byte> data) {
     Ring& ring = kind == BufferKind::Vertex ? m_vertexRing : m_indexRing;
     std::uint32_t handle = 0;
     const auto [buf, offset] = ringAlloc(ring, std::max<std::size_t>(data.size(), 4), 16, &handle);
-    gl.BindBuffer(GL_COPY_WRITE_BUFFER, buf);
-    gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(data.size()),
-                     data.data());
+    ringWrite(buf, offset, data.data(), data.size());
     m_stats.transientBytes += data.size();
     return {BufferHandle{handle}, static_cast<std::uint32_t>(offset)};
 }
@@ -940,8 +960,7 @@ void GlDevice::drawPostPass(const PostTarget& dst, GLuint program, GLuint tex0, 
     }
     gl.ActiveTexture(GL_TEXTURE0);
     const auto [ubuf, uoff] = ringAlloc(m_uniformRing, size, static_cast<std::size_t>(m_uboAlign), nullptr);
-    gl.BindBuffer(GL_COPY_WRITE_BUFFER, ubuf);
-    gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(uoff), static_cast<GLsizeiptr>(size), constants);
+    ringWrite(ubuf, uoff, constants, size);
     gl.BindBufferRange(GL_UNIFORM_BUFFER, 1, ubuf, static_cast<GLintptr>(uoff), static_cast<GLsizeiptr>(size));
     gl.DrawArrays(GL_TRIANGLES, 0, 3);
     m_boundTex[0] = m_boundTex[1] = ~0u;
@@ -1359,8 +1378,7 @@ void GlDevice::beginOverlay(const Vec4& clearColor) {
         gl.ActiveTexture(GL_TEXTURE0);
         m_boundShadowTex = ~0u; // the next mesh draw binds its own unit 2
         const auto [ubuf, uoff] = ringAlloc(m_uniformRing, sizeof(pc), static_cast<std::size_t>(m_uboAlign), nullptr);
-        gl.BindBuffer(GL_COPY_WRITE_BUFFER, ubuf);
-        gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(uoff), sizeof(pc), &pc);
+        ringWrite(ubuf, uoff, &pc, sizeof(pc));
         gl.BindBufferRange(GL_UNIFORM_BUFFER, 1, ubuf, static_cast<GLintptr>(uoff), sizeof(pc));
         gl.DrawArrays(GL_TRIANGLES, 0, 3);
     }
@@ -1458,8 +1476,7 @@ void GlDevice::clear(const ClearValues& cv) {
 void GlDevice::setFrameConstants(const FrameConstants& fc) {
     const detail::GpuFrameConstants g = detail::toGpu(fc);
     const auto [buf, offset] = ringAlloc(m_uniformRing, sizeof(g), static_cast<std::size_t>(m_uboAlign), nullptr);
-    gl.BindBuffer(GL_COPY_WRITE_BUFFER, buf);
-    gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(offset), sizeof(g), &g);
+    ringWrite(buf, offset, &g, sizeof(g));
     gl.BindBufferRange(GL_UNIFORM_BUFFER, 0, buf, static_cast<GLintptr>(offset), sizeof(g));
 }
 
@@ -1624,8 +1641,7 @@ void GlDevice::draw(const DrawCall& drawn) {
     if (m_pass == Pass::Scene || m_pass == Pass::Probe)
         dc.flags = sceneFlags(call);
     const auto [ubuf, uoff] = ringAlloc(m_uniformRing, sizeof(dc), static_cast<std::size_t>(m_uboAlign), nullptr);
-    gl.BindBuffer(GL_COPY_WRITE_BUFFER, ubuf);
-    gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(uoff), sizeof(dc), &dc);
+    ringWrite(ubuf, uoff, &dc, sizeof(dc));
     gl.BindBufferRange(GL_UNIFORM_BUFFER, 1, ubuf, static_cast<GLintptr>(uoff), sizeof(dc));
 
     const GLenum mode = toGl(s.topology);

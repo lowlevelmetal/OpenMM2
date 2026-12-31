@@ -65,6 +65,8 @@ namespace mm2::render::gl {
     X(void, BindBufferRange, (GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size))      \
     X(void, BufferData, (GLenum target, GLsizeiptr size, const void* data, GLenum usage))                         \
     X(void, BufferSubData, (GLenum target, GLintptr offset, GLsizeiptr size, const void* data))                   \
+    X(void*, MapBufferRange, (GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access))               \
+    X(GLboolean, UnmapBuffer, (GLenum target))                                                                    \
     X(void, GenVertexArrays, (GLsizei n, GLuint * arrays))                                                        \
     X(void, DeleteVertexArrays, (GLsizei n, const GLuint* arrays))                                                \
     X(void, BindVertexArray, (GLuint array))                                                                      \
