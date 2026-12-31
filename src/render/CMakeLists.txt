@@ -26,6 +26,7 @@ openmm2_embed_shaders(mm2_render
     SOURCES
         shaders/mesh.vert
         shaders/mesh.frag
+        shaders/mesh_plain.frag
         shaders/overlay.vert
         shaders/overlay.frag
         shaders/composite.vert

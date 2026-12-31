@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
 #include <format>
 #include <string_view>
@@ -200,6 +201,8 @@ private:
     void rebuildSamplers();
     std::pair<GLuint, std::size_t> ringAlloc(Ring& ring, std::size_t size, std::size_t align, std::uint32_t* handle);
     void resetRing(Ring& ring);
+    GLuint meshProgram(const DrawCall& call) const;
+    void ringWrite(GLuint buffer, std::size_t offset, const void* data, std::size_t size);
     void applyState(const PipelineState& s, const DrawCall& call);
     void invalidateState() { m_stateValid = false; }
     std::uint32_t targetHeight() const {
@@ -228,6 +231,11 @@ private:
     GLint m_maxSamples = 1;
 
     GLuint m_progMesh = 0, m_progOverlay = 0, m_progComposite = 0;
+    // mesh_plain.frag, without and with discard (0: failed, m_progMesh draws).
+    GLuint m_progPlain = 0, m_progPlainCutout = 0;
+    // The frame constants in force use none of the effects mesh_plain.frag
+    // leaves out; grass and water are effects only of the draws that ask.
+    bool m_framePlain = false, m_frameGrass = false, m_frameWater = false;
     GLuint m_vaoMesh = 0, m_vaoOverlay = 0, m_vaoEmpty = 0;
     struct VaoBinding {
         GLuint vb = 0;
@@ -328,8 +336,8 @@ GlDevice::~GlDevice() {
     m_buffers.forEach([&](std::uint32_t, GlBuffer& b) { gl.DeleteBuffers(1, &b.id); });
     for (auto& [k, s] : m_samplers)
         gl.DeleteSamplers(1, &s);
-    for (GLuint p : {m_progMesh, m_progOverlay, m_progComposite, m_progBloom, m_progDepthCopy, m_progAo, m_progAoBlur,
-                     m_progSsr, m_progShafts, m_progBlur, m_progTaa})
+    for (GLuint p : {m_progPlain, m_progPlainCutout, m_progMesh, m_progOverlay, m_progComposite, m_progBloom,
+                     m_progDepthCopy, m_progAo, m_progAoBlur, m_progSsr, m_progShafts, m_progBlur, m_progTaa})
         if (p)
             gl.DeleteProgram(p);
     for (GLuint v : {m_vaoMesh, m_vaoOverlay, m_vaoEmpty})
@@ -409,6 +417,19 @@ bool GlDevice::init(const DeviceCreateInfo& ci, std::string* error) {
     if (!m_progComposite) {
         *error = "shader compilation failed: " + perr;
         return false;
+    }
+    // The full mesh program can draw everything, so these are optional.
+    // OPENMM2_DEBUG_FULL_SHADER keeps to it, to compare the pictures.
+    if (!std::getenv("OPENMM2_DEBUG_FULL_SHADER")) {
+        const std::string plain = MM2_SHADER_GLSL(mesh_plain_frag);
+        const std::size_t line = plain.find('\n') + 1; // after #version
+        const std::string cutout = plain.substr(0, line) + "#define MM2_CUTOUT 1\n" + plain.substr(line);
+        std::string err;
+        m_progPlain = compileProgram(MM2_SHADER_GLSL(mesh_vert), plain.c_str(), &err);
+        if (m_progPlain)
+            m_progPlainCutout = compileProgram(MM2_SHADER_GLSL(mesh_vert), cutout.c_str(), &err);
+        if (!m_progPlainCutout)
+            log::warn("gl: the plain mesh shader failed to compile: {}", err);
     }
     // OpenMM2 post-processing: a driver that rejects one of these turns
     // that effect off (runAo and runBloom check), the game runs.
@@ -681,13 +702,32 @@ void GlDevice::resetRing(Ring& ring) {
     ring.current = 0;
 }
 
+void GlDevice::ringWrite(GLuint buffer, std::size_t offset, const void* data, std::size_t size) {
+    if (size == 0)
+        return;
+    gl.BindBuffer(GL_COPY_WRITE_BUFFER, buffer);
+#ifdef __APPLE__
+    // Apple's OpenGL (on Metal) ends the render pass and submits a command
+    // buffer when glBufferSubData touches a buffer an earlier draw of the
+    // frame uses, which is every draw here. A slice is written once per frame
+    // and resetRing orphans the storage, so no synchronisation is needed.
+    if (void* dst = gl.MapBufferRange(
+            GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size),
+            GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT)) {
+        std::memcpy(dst, data, size);
+        if (gl.UnmapBuffer(GL_COPY_WRITE_BUFFER))
+            return;
+    }
+#endif
+    gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size),
+                     data);
+}
+
 BufferSlice GlDevice::uploadTransient(BufferKind kind, std::span<const std::byte> data) {
     Ring& ring = kind == BufferKind::Vertex ? m_vertexRing : m_indexRing;
     std::uint32_t handle = 0;
     const auto [buf, offset] = ringAlloc(ring, std::max<std::size_t>(data.size(), 4), 16, &handle);
-    gl.BindBuffer(GL_COPY_WRITE_BUFFER, buf);
-    gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(data.size()),
-                     data.data());
+    ringWrite(buf, offset, data.data(), data.size());
     m_stats.transientBytes += data.size();
     return {BufferHandle{handle}, static_cast<std::uint32_t>(offset)};
 }
@@ -940,8 +980,7 @@ void GlDevice::drawPostPass(const PostTarget& dst, GLuint program, GLuint tex0, 
     }
     gl.ActiveTexture(GL_TEXTURE0);
     const auto [ubuf, uoff] = ringAlloc(m_uniformRing, size, static_cast<std::size_t>(m_uboAlign), nullptr);
-    gl.BindBuffer(GL_COPY_WRITE_BUFFER, ubuf);
-    gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(uoff), static_cast<GLsizeiptr>(size), constants);
+    ringWrite(ubuf, uoff, constants, size);
     gl.BindBufferRange(GL_UNIFORM_BUFFER, 1, ubuf, static_cast<GLintptr>(uoff), static_cast<GLsizeiptr>(size));
     gl.DrawArrays(GL_TRIANGLES, 0, 3);
     m_boundTex[0] = m_boundTex[1] = ~0u;
@@ -1359,8 +1398,7 @@ void GlDevice::beginOverlay(const Vec4& clearColor) {
         gl.ActiveTexture(GL_TEXTURE0);
         m_boundShadowTex = ~0u; // the next mesh draw binds its own unit 2
         const auto [ubuf, uoff] = ringAlloc(m_uniformRing, sizeof(pc), static_cast<std::size_t>(m_uboAlign), nullptr);
-        gl.BindBuffer(GL_COPY_WRITE_BUFFER, ubuf);
-        gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(uoff), sizeof(pc), &pc);
+        ringWrite(ubuf, uoff, &pc, sizeof(pc));
         gl.BindBufferRange(GL_UNIFORM_BUFFER, 1, ubuf, static_cast<GLintptr>(uoff), sizeof(pc));
         gl.DrawArrays(GL_TRIANGLES, 0, 3);
     }
@@ -1457,10 +1495,27 @@ void GlDevice::clear(const ClearValues& cv) {
 
 void GlDevice::setFrameConstants(const FrameConstants& fc) {
     const detail::GpuFrameConstants g = detail::toGpu(fc);
+    // Sun shadows, glowing windows, haze and scene lights change any draw.
+    m_framePlain =
+        g.shadowParams[0] <= 0.0f && g.cameraPos[3] <= 0.0f && g.haze[0] <= 0.0f && g.lightInfo[0] <= 0.5f;
+    m_frameGrass = g.ground[1] > 0.0f;
+    m_frameWater = g.fogColor[3] > 0.5f;
     const auto [buf, offset] = ringAlloc(m_uniformRing, sizeof(g), static_cast<std::size_t>(m_uboAlign), nullptr);
-    gl.BindBuffer(GL_COPY_WRITE_BUFFER, buf);
-    gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(offset), sizeof(g), &g);
+    ringWrite(buf, offset, &g, sizeof(g));
     gl.BindBufferRange(GL_UNIFORM_BUFFER, 0, buf, static_cast<GLintptr>(offset), sizeof(g));
+}
+
+// mesh.frag's cheap stand-in where it gives the same picture.
+GLuint GlDevice::meshProgram(const DrawCall& call) const {
+    const std::uint32_t f = call.constants.flags;
+    std::uint32_t effects = DrawFlag::PixelLighting | DrawFlag::EnvProbe | DrawFlag::GrassShell;
+    if (m_frameGrass)
+        effects |= DrawFlag::Grass;
+    if (m_frameWater)
+        effects |= DrawFlag::Water;
+    if (!m_framePlain || !m_progPlainCutout || (f & effects) != 0)
+        return m_progMesh;
+    return (f & DrawFlag::AlphaTest) != 0 || call.constants.dither != 0.0f ? m_progPlainCutout : m_progPlain;
 }
 
 void GlDevice::applyState(const PipelineState& s, const DrawCall& call) {
@@ -1513,8 +1568,8 @@ void GlDevice::applyState(const PipelineState& s, const DrawCall& call) {
     } else if (force || o.depthBias) {
         gl.Disable(GL_POLYGON_OFFSET_FILL);
     }
-    if (force || s.vertexFormat != o.vertexFormat || m_currentProgram == m_progComposite) {
-        const GLuint prog = s.vertexFormat == VertexFormat::Mesh ? m_progMesh : m_progOverlay;
+    const GLuint prog = s.vertexFormat == VertexFormat::Mesh ? meshProgram(call) : m_progOverlay;
+    if (force || m_currentProgram != prog) {
         gl.UseProgram(prog);
         m_currentProgram = prog;
         ++m_stats.pipelineBinds;
@@ -1624,8 +1679,7 @@ void GlDevice::draw(const DrawCall& drawn) {
     if (m_pass == Pass::Scene || m_pass == Pass::Probe)
         dc.flags = sceneFlags(call);
     const auto [ubuf, uoff] = ringAlloc(m_uniformRing, sizeof(dc), static_cast<std::size_t>(m_uboAlign), nullptr);
-    gl.BindBuffer(GL_COPY_WRITE_BUFFER, ubuf);
-    gl.BufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(uoff), sizeof(dc), &dc);
+    ringWrite(ubuf, uoff, &dc, sizeof(dc));
     gl.BindBufferRange(GL_UNIFORM_BUFFER, 1, ubuf, static_cast<GLintptr>(uoff), sizeof(dc));
 
     const GLenum mode = toGl(s.topology);
